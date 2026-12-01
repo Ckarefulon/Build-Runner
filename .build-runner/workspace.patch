@@ -34989,10 +34989,10 @@ index de3f82d6..52a69fec 100644
  
 diff --git a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/HorizontalGestureLayeringTest.kt b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/HorizontalGestureLayeringTest.kt
 new file mode 100644
-index 00000000..c7b2e72b
+index 00000000..02636e53
 --- /dev/null
 +++ b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/HorizontalGestureLayeringTest.kt
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,144 @@
 +package com.xjtu.toolbox.schedule
 +
 +import androidx.compose.foundation.background
@@ -35015,6 +35015,10 @@ index 00000000..c7b2e72b
 +import androidx.compose.ui.unit.Density
 +import androidx.compose.ui.unit.dp
 +import com.xjtu.toolbox.ui.components.consumeHorizontalOverscroll
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.setMain
 +import javax.swing.SwingUtilities
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
@@ -35030,13 +35034,13 @@ index 00000000..c7b2e72b
 + *
 + * 断言两条：内层**确实能翻**（不是把整片手势禁掉），外层**一步都不动**。
 + */
-+@OptIn(ExperimentalComposeUiApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
++@OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 +class HorizontalGestureLayeringTest {
 +
 +    @Test
 +    fun innerPagerKeepsLeftoverSoOuterPagerNeverMoves() {
 +        // LaunchedEffect / snapshotFlow 要主调度器；桌面端测试没有 Android 的 Main。
-+        kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.Dispatchers.Unconfined)
++        Dispatchers.setMain(Dispatchers.Unconfined)
 +        val outerTargets = mutableListOf<Int>()
 +        val innerTargets = mutableListOf<Int>()
 +        var scene: ImageComposeScene? = null
@@ -35088,7 +35092,7 @@ index 00000000..c7b2e72b
 +            )
 +        } finally {
 +            SwingUtilities.invokeAndWait { scene?.close() }
-+            kotlinx.coroutines.Dispatchers.resetMain()
++            Dispatchers.resetMain()
 +        }
 +    }
 +
@@ -35135,10 +35139,10 @@ index 00000000..c7b2e72b
 +}
 diff --git a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/PagerTargetSyncTest.kt b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/PagerTargetSyncTest.kt
 new file mode 100644
-index 00000000..d512f880
+index 00000000..316eaf1b
 --- /dev/null
 +++ b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/PagerTargetSyncTest.kt
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,128 @@
 +package com.xjtu.toolbox.schedule
 +
 +import androidx.compose.foundation.background
@@ -35159,6 +35163,10 @@ index 00000000..d512f880
 +import androidx.compose.ui.graphics.Color
 +import androidx.compose.ui.unit.Density
 +import com.xjtu.toolbox.ui.components.PagerTargetSync
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.setMain
 +import javax.swing.SwingUtilities
 +import kotlin.math.abs
 +import kotlin.test.Test
@@ -35168,18 +35176,18 @@ index 00000000..d512f880
 +/**
 + * 「外部选中页 → 翻页器」这条同步规则的回归锁（规则见 [PagerTargetSync]）。
 + *
-+ * 对应 #724 的手感问题：**本来该流畅滑到下一页，动到一半一下就变过去了**。
++ * 对应 #724 的手感问题：本来该流畅滑到下一页，动到一半一下就变过去了。
 + * 只要有人把 `animateScrollToPage` 换回 `scrollToPage`（瞬时吸附），这个用例就会红：
 + * 它采每一帧的 `currentPage + offset`，要求途中出现「停在两页之间」的帧，
 + * 且推进过程单调、不回弹。
 + */
-+@OptIn(ExperimentalComposeUiApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
++@OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 +class PagerTargetSyncTest {
 +
 +    @Test
 +    fun targetChangeSlidesThroughIntermediateOffsetsInsteadOfJumping() {
 +        // LaunchedEffect / snapshotFlow 要主调度器；桌面端测试没有 Android 的 Main。
-+        kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.Dispatchers.Unconfined)
++        Dispatchers.setMain(Dispatchers.Unconfined)
 +        var pager: PagerState? = null
 +        var scene: ImageComposeScene? = null
 +        try {
@@ -35223,14 +35231,14 @@ index 00000000..d512f880
 +            assertTrue(backwards <= 1, "过渡中出现 $backwards 次回退：$between")
 +        } finally {
 +            SwingUtilities.invokeAndWait { scene?.close() }
-+            kotlinx.coroutines.Dispatchers.resetMain()
++            Dispatchers.resetMain()
 +        }
 +    }
 +
 +    @Test
 +    fun settledPagerNeedsNoCorrectionWhenExternalStateAlreadyMatches() {
 +        // 外面的周次已经等于翻页器停的那一页时，sync 不该再发起一次动画（否则每次落稳都多滑一下）。
-+        kotlinx.coroutines.Dispatchers.setMain(kotlinx.coroutines.Dispatchers.Unconfined)
++        Dispatchers.setMain(Dispatchers.Unconfined)
 +        var pager: PagerState? = null
 +        var scene: ImageComposeScene? = null
 +        try {
@@ -35259,7 +35267,7 @@ index 00000000..d512f880
 +            )
 +        } finally {
 +            SwingUtilities.invokeAndWait { scene?.close() }
-+            kotlinx.coroutines.Dispatchers.resetMain()
++            Dispatchers.resetMain()
 +        }
 +    }
 +}
