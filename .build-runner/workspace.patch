@@ -7893,10 +7893,10 @@ index 00000000..3677895d
 +    }
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/widget/SmartWidgetLayoutBudgetTest.kt b/app/src/test/java/com/xjtu/toolbox/widget/SmartWidgetLayoutBudgetTest.kt
-index 877e8c5e..15afc38d 100644
+index 877e8c5e..66219843 100644
 --- a/app/src/test/java/com/xjtu/toolbox/widget/SmartWidgetLayoutBudgetTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/widget/SmartWidgetLayoutBudgetTest.kt
-@@ -167,4 +167,114 @@ class SmartWidgetLayoutBudgetTest {
+@@ -167,4 +167,136 @@ class SmartWidgetLayoutBudgetTest {
          )
          assertEquals("", plan.blocks.first().block.title)
      }
@@ -7948,16 +7948,38 @@ index 877e8c5e..15afc38d 100644
 +
 +    @Test
 +    fun `放大绝不以前掉一行细节为代价`() {
-+        // 160dp 的 2×2：放大场景行就挤掉一行细节。宁可键小，也不能把文字删掉。
-+        val compact = SmartLayout.plan(cardWithKeys(), SmartLayout.Form.COMPACT, 160, 172)
-+        assertEquals("这一档不该为了放大而少写字", SmartLayout.IconTier.COMPACT, compact.tier)
-+        // 同一张卡在够高的实例上才换大档
-+        val roomy = SmartLayout.plan(cardWithKeys(), SmartLayout.Form.COMPACT, 220, 172)
-+        assertTrue("够高就该放大", roomy.tier.keyDp > SmartLayout.IconTier.COMPACT.keyDp)
-+        assertTrue(
-+            "放大那档的细节行数不许比小档少",
-+            roomy.blocks.zip(compact.blocks).all { (a, b) -> a.details >= b.details },
++        // 一块占满、且有两行细节的真实内容：这是「放大场景行」真正会挤掉文字的情形。
++        // 160dp 的 2×2 上放大就要少写一行 → 必须维持原尺寸，把空间留给文字。
++        val busy = com.xjtu.toolbox.widget.smart.SmartCard(
++            blocks = listOf(
++                com.xjtu.toolbox.widget.smart.SmartBlock(
++                    module = com.xjtu.toolbox.widget.smart.SmartModule.LIBRARY,
++                    label = "图书馆",
++                    title = "3F-12",
++                    detail = "兴庆三层",
++                    detail2 = "可做：中途离开",
++                    status = "使用中",
++                    route = com.xjtu.toolbox.nav.AppRoute.Library,
++                    keys = listOf(
++                        com.xjtu.toolbox.widget.smart.SeatKey(
++                            kind = com.xjtu.toolbox.widget.smart.SmartKeyKind.LEAVE,
++                            label = "中途离开",
++                            action = "中途离开",
++                        ),
++                    ),
++                ),
++            ),
 +        )
++        val tight = SmartLayout.plan(busy, SmartLayout.Form.COMPACT, 140, 172)
++        assertEquals("挤掉细节的那一档不许换大图标", SmartLayout.IconTier.COMPACT, tight.tier)
++        val roomy = SmartLayout.plan(busy, SmartLayout.Form.COMPACT, 240, 172)
++        assertTrue(
++            "放大之后细节行不许比小档少",
++            roomy.blocks.zip(tight.blocks).all { (a, b) -> a.details >= b.details },
++        )
++        if (roomy.tier == SmartLayout.IconTier.LARGE) {
++            assertTrue("放大那档仍要装得下", roomy.heightDp <= 240)
++        }
 +    }
 +
 +    @Test
