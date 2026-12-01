@@ -7057,10 +7057,10 @@ index c64da63e..3dbe3060 100644
          if (details >= 1) h += SmartLayout.BLOCK_GAP_DP + SmartLayout.BLOCK_DETAIL_DP
          if (details >= 2) h += SmartLayout.BLOCK_GAP_DP + SmartLayout.BLOCK_DETAIL_DP
 diff --git a/app/src/main/java/com/xjtu/toolbox/widget/smart/SmartLayout.kt b/app/src/main/java/com/xjtu/toolbox/widget/smart/SmartLayout.kt
-index 065365df..02d6e989 100644
+index 065365df..98230b36 100644
 --- a/app/src/main/java/com/xjtu/toolbox/widget/smart/SmartLayout.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/widget/smart/SmartLayout.kt
-@@ -40,16 +40,53 @@ object SmartLayout {
+@@ -40,16 +40,50 @@ object SmartLayout {
      const val TILE_PAD_V_DP = 8
      const val TILE_GAP_DP = 6
  
@@ -7110,13 +7110,10 @@ index 065365df..02d6e989 100644
 +        LARGE(keyDp = 30, refreshDp = 30, bottomDp = 30, leadDp = 30),
 +    }
 +
-+    /** 低于这个高度一律走 [IconTier.COMPACT]：再小就放不下放大后的场景行。 */
-+    const val LARGE_MIN_HEIGHT_DP = 128
-+
      /** 一个块里最多几个键。 */
      const val MAX_KEYS = 2
  
-@@ -77,14 +114,14 @@ object SmartLayout {
+@@ -77,14 +111,14 @@ object SmartLayout {
          if (minWidthDp >= WIDE_MIN_WIDTH_DP) Form.WIDE else Form.COMPACT
  
      /** 底部条 + 上下内边距的固定开销。 */
@@ -7134,7 +7131,7 @@ index 065365df..02d6e989 100644
          if (blocks <= 1) return area
          val tile = TILE_PAD_V_DP * 2
          return when (form) {
-@@ -94,15 +131,15 @@ object SmartLayout {
+@@ -94,15 +128,15 @@ object SmartLayout {
      }
  
      /** 一屏的总高度（单测用）：宽卡取最高的那个块，紧凑卡把几个块加起来。 */
@@ -7153,24 +7150,33 @@ index 065365df..02d6e989 100644
  
      /**
       * 落成一屏实际要渲染的东西。
-@@ -113,6 +150,9 @@ object SmartLayout {
+@@ -113,6 +147,12 @@ object SmartLayout {
       *    一个块独占整张卡时写两行，把卡填满，而不是把三行字摆在正中间、上下都空着；
       * 3. **底部那条**：按宽度拼提示，装不下就少一条。
       *
-+     * 图标尺寸按「排完放不放得下」自己选档：先按放大那种排，溢出了就退回小档重排。
-+     * 这样最紧的 2×2 维持原样，宽松的实例才把键和刷新放大 —— 不靠一个拍出来的阈值。
++     * 图标尺寸（[IconTier]）的取舍：**只有不损失内容才放大**。
++     * 键从 22dp 放大到 30dp，场景行也要跟着抬高，这就要从别处挪高度——挪掉的往往是
++     * 一行细节文字。那是不划算的交换：字被删掉比按钮小更难受。
++     * 所以先按大档排一遍，与常规档逐项比：块数一样、细节行也一行不少，才换成大档；
++     * 否则维持原尺寸（把空间留给文字）。
 +     *
       * @param availableHeightDp 这个实例实际分到的高度（`OPTION_APPWIDGET_MIN_HEIGHT`）。
       * @param availableWidthDp 这个实例实际的宽度（`OPTION_APPWIDGET_MIN_WIDTH`）。
       */
-@@ -123,29 +163,40 @@ object SmartLayout {
+@@ -123,29 +163,46 @@ object SmartLayout {
          availableWidthDp: Int = DEFAULT_WIDTH_DP,
      ): Plan {
          val height = availableHeightDp.coerceAtLeast(DEFAULT_HEIGHT_DP)
++        val compact = planAt(card, form, height, availableWidthDp, IconTier.COMPACT)
 +        val large = planAt(card, form, height, availableWidthDp, IconTier.LARGE)
-+        // 放大后排不进这个实例，就退回原尺寸——宁可键小，也不能把文字挤出卡外
-+        return if (large.heightDp <= height) large else planAt(card, form, height, availableWidthDp, IconTier.COMPACT)
++        // 放大必须真的装得下，而且不能把块数或细节行数换掉
++        return if (large.heightDp <= height && large.keepsContentOf(compact)) large else compact
 +    }
++
++    /** 这一屏是不是一点内容都没让出去（块数与每块的细节行数都不比 [other] 少）。 */
++    private fun Plan.keepsContentOf(other: Plan): Boolean =
++        blocks.size >= other.blocks.size &&
++            blocks.zip(other.blocks).all { (mine, theirs) -> mine.details >= theirs.details }
  
 +    private fun planAt(
 +        card: SmartCard,
@@ -7209,7 +7215,7 @@ index 065365df..02d6e989 100644
                      title = fit(b.title, textW, titleSp, TITLE_MAX).orEmpty(),
                      detail = if (details >= 1) fit(b.detail, textW, SIZE_DETAIL, DETAIL_MAX) else null,
                      detail2 = if (details >= 2) fit(b.detail2, textW, SIZE_DETAIL, DETAIL_MAX) else null,
-@@ -157,14 +208,15 @@ object SmartLayout {
+@@ -157,14 +214,15 @@ object SmartLayout {
              )
          }
  
@@ -7227,7 +7233,7 @@ index 065365df..02d6e989 100644
          )
      }
  
-@@ -252,7 +304,7 @@ object SmartLayout {
+@@ -252,7 +310,7 @@ object SmartLayout {
      }
  
      /** 一个块最少要占多高：场景行 + 标题 + 状态（没有状态时更矮）。 */
@@ -7236,7 +7242,7 @@ index 065365df..02d6e989 100644
  
      /** 渲染一个块要用的东西：块本身 + 它这次写了几行细节。 */
      data class RenderedBlock(val block: SmartBlock, val details: Int)
-@@ -266,5 +318,7 @@ object SmartLayout {
+@@ -266,5 +324,7 @@ object SmartLayout {
          val hero: Boolean,
          val hint: String?,
          val heightDp: Int,
@@ -7887,10 +7893,10 @@ index 00000000..3677895d
 +    }
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/widget/SmartWidgetLayoutBudgetTest.kt b/app/src/test/java/com/xjtu/toolbox/widget/SmartWidgetLayoutBudgetTest.kt
-index 877e8c5e..0a20d1cd 100644
+index 877e8c5e..15afc38d 100644
 --- a/app/src/test/java/com/xjtu/toolbox/widget/SmartWidgetLayoutBudgetTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/widget/SmartWidgetLayoutBudgetTest.kt
-@@ -167,4 +167,100 @@ class SmartWidgetLayoutBudgetTest {
+@@ -167,4 +167,114 @@ class SmartWidgetLayoutBudgetTest {
          )
          assertEquals("", plan.blocks.first().block.title)
      }
@@ -7929,14 +7935,29 @@ index 877e8c5e..0a20d1cd 100644
 +
 +    @Test
 +    fun `高度宽裕的实例把键与刷新一起放大`() {
-+        val plan = SmartLayout.plan(cardWithKeys(), SmartLayout.Form.COMPACT, 190, 172)
++        // 220dp 够高：放大场景行之后细节仍写得下两行，这时才换大档
++        val plan = SmartLayout.plan(cardWithKeys(), SmartLayout.Form.COMPACT, 220, 172)
 +        assertEquals(SmartLayout.IconTier.LARGE, plan.tier)
 +        val compactKey = SmartLayout.IconTier.COMPACT.keyDp
 +        val compactRefresh = SmartLayout.IconTier.COMPACT.refreshDp
 +        assertTrue("键要比原来大", plan.tier.keyDp > compactKey)
 +        assertTrue("刷新也要一起大（原来 18dp 是最小的一颗）", plan.tier.refreshDp > compactRefresh)
 +        assertTrue("场景行要跟着抬高，否则放大的图标会被行裁掉", plan.tier.leadDp >= plan.tier.keyDp)
-+        assertTrue("排出来仍要装得下", plan.heightDp <= 190)
++        assertTrue("排出来仍要装得下", plan.heightDp <= 220)
++    }
++
++    @Test
++    fun `放大绝不以前掉一行细节为代价`() {
++        // 160dp 的 2×2：放大场景行就挤掉一行细节。宁可键小，也不能把文字删掉。
++        val compact = SmartLayout.plan(cardWithKeys(), SmartLayout.Form.COMPACT, 160, 172)
++        assertEquals("这一档不该为了放大而少写字", SmartLayout.IconTier.COMPACT, compact.tier)
++        // 同一张卡在够高的实例上才换大档
++        val roomy = SmartLayout.plan(cardWithKeys(), SmartLayout.Form.COMPACT, 220, 172)
++        assertTrue("够高就该放大", roomy.tier.keyDp > SmartLayout.IconTier.COMPACT.keyDp)
++        assertTrue(
++            "放大那档的细节行数不许比小档少",
++            roomy.blocks.zip(compact.blocks).all { (a, b) -> a.details >= b.details },
++        )
 +    }
 +
 +    @Test
@@ -7969,7 +7990,6 @@ index 877e8c5e..0a20d1cd 100644
 +        assertTrue("排出来绝不能超过实例高度", plan.heightDp <= 130)
 +        assertTrue("退回小档时键就是原来的尺寸", plan.tier.keyDp <= SmartLayout.IconTier.LARGE.keyDp)
 +    }
-+
 +    @Test
 +    fun `两套布局都有场景行与底部条的 id（运行时按档位改高）`() {
 +        for (name in both) {
