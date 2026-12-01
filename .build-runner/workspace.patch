@@ -33770,18 +33770,21 @@ index bfe3d9c8..39d1dafc 100644
                      modifier = Modifier.padding(horizontal = 4.dp),
                  )
 diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
-index ee03c397..913007ea 100644
+index ee03c397..f640f544 100644
 --- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
 +++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
-@@ -33,7 +33,6 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
+@@ -32,10 +32,7 @@ import top.yukonga.miuix.kmp.basic.PopupPositionProvider
+ import top.yukonga.miuix.kmp.utils.overScrollVertical
  import androidx.compose.foundation.pager.HorizontalPager
  import androidx.compose.foundation.pager.rememberPagerState
- import androidx.compose.runtime.snapshotFlow
+-import androidx.compose.runtime.snapshotFlow
 -import androidx.compose.runtime.key
  import androidx.compose.runtime.DisposableEffect
- import kotlinx.coroutines.flow.drop
+-import kotlinx.coroutines.flow.drop
  import androidx.compose.ui.draw.alpha
-@@ -86,6 +85,8 @@ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.input.nestedscroll.nestedScroll
+@@ -86,6 +83,8 @@ import androidx.compose.ui.semantics.semantics
  import androidx.compose.ui.unit.dp
  import androidx.compose.foundation.text.selection.SelectionContainer
  import com.xjtu.toolbox.ui.components.AppSegmentedTabs
@@ -33790,7 +33793,7 @@ index ee03c397..913007ea 100644
  import com.xjtu.toolbox.ui.components.EmptyState
  import com.xjtu.toolbox.ui.components.SkeletonList
  import com.xjtu.toolbox.ui.components.ErrorState
-@@ -97,9 +98,6 @@ import androidx.compose.foundation.rememberScrollState
+@@ -97,9 +96,6 @@ import androidx.compose.foundation.rememberScrollState
  import kotlinx.coroutines.launch
  import kotlinx.coroutines.withContext
  import kotlinx.datetime.LocalDate
@@ -33800,7 +33803,7 @@ index ee03c397..913007ea 100644
  import com.xjtu.toolbox.nav.AppRoute
  import androidx.lifecycle.viewmodel.compose.viewModel
  import com.xjtu.toolbox.util.campusTimeHint
-@@ -123,8 +121,6 @@ fun ScheduleScreen(
+@@ -123,8 +119,6 @@ fun ScheduleScreen(
      onNavigate: (AppRoute) -> Unit = {},
      /** 课表壁纸取景页（只有能设壁纸的端传）：参数是全部课程、要画的周次和关闭回调。 */
      wallpaperEditor: (@Composable (courses: List<CourseItem>, week: Int, onDismiss: () -> Unit) -> Unit)? = null,
@@ -33809,7 +33812,7 @@ index ee03c397..913007ea 100644
  ) {
      // 大屏适配由屏内 Composable 自己根据 currentWindowSize() 判断
      val isWideLayout = com.xjtu.toolbox.ui.isWideLayout()
-@@ -161,17 +157,14 @@ fun ScheduleScreen(
+@@ -161,17 +155,14 @@ fun ScheduleScreen(
          onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
      }
      // 系统日历：页面在前台时监听日历库（日历 App 里增删改、账户同步完），变了就重读；退到后台即注销
@@ -33830,7 +33833,7 @@ index ee03c397..913007ea 100644
      /** 今日 / 学期两级点课后要弹的详情。周视图有自己那份，见 ScheduleTabContent。 */
      var unifiedSelectedCourse by remember { mutableStateOf<CourseItem?>(null) }
      /** 今日那一级点课时带上今天；学期那一级说不出是哪一次，保持 null。 */
-@@ -201,12 +194,8 @@ fun ScheduleScreen(
+@@ -201,12 +192,8 @@ fun ScheduleScreen(
      val filteredMergedCourses = remember(mergedCourses, vm.startOfTerm, vm.holidayDates) {
          ScheduleCache.filterByHolidays(mergedCourses, vm.startOfTerm, vm.holidayDates)
      }
@@ -33845,7 +33848,7 @@ index ee03c397..913007ea 100644
          ?: TermWeeks.DEFAULT_TOTAL_WEEKS
      val allCourseNames = remember(filteredMergedCourses) {
          filteredMergedCourses.map { it.courseName }.distinct().sorted()
-@@ -214,11 +203,8 @@ fun ScheduleScreen(
+@@ -214,11 +201,8 @@ fun ScheduleScreen(
      // 「接下来」：今日两处 TodayTimeline（窄屏 tab、宽屏常驻栏）共用
      // 取 dev 那一份（它把 `campusNow` 带进了 buildUpcoming / ExamCountdown），
      // 并保留 parity 那一条新加的「作业截止没接就带一句缺口说明」
@@ -33859,7 +33862,7 @@ index ee03c397..913007ea 100644
      }
      // 作业截止这一档没接的端，「接下来」里永远没有作业；把宿主的那一句带到时间轴底下。
      val dueHomeworkGap = remember(host) {
-@@ -226,33 +212,6 @@ fun ScheduleScreen(
+@@ -226,33 +210,6 @@ fun ScheduleScreen(
      }
      val nextExam = remember(vm.exams, campusNow.date, campusNow.hour, campusNow.minute) { ExamCountdown.next(vm.exams, campusNow) }
  
@@ -33893,7 +33896,7 @@ index ee03c397..913007ea 100644
      vm.pendingSave?.let { (entity, conflicts) ->
          val lines = conflicts.joinToString("\n") { other ->
              val weeks = CustomCourseConflicts.sharedWeeks(entity.weekBits, other.weekBits)
-@@ -284,48 +243,6 @@ fun ScheduleScreen(
+@@ -284,48 +241,6 @@ fun ScheduleScreen(
          }
      }
  
@@ -33942,7 +33945,7 @@ index ee03c397..913007ea 100644
      // 自定义日程弹窗
      if (showAddCourseDialog) {
          val showAddCourseState = remember { mutableStateOf(true) }
-@@ -477,9 +394,6 @@ fun ScheduleScreen(
+@@ -477,9 +392,6 @@ fun ScheduleScreen(
                          }
                      }
                  }
@@ -33952,7 +33955,7 @@ index ee03c397..913007ea 100644
                  // 上课自动勿扰：开 / 关直接用菜单项的「选中」样式表示（高亮 + 主题色），
                  // 不再在标题后面写「已开启 / 已关闭」。没授权时点它是去系统权限页。
                  host.autoDnd?.takeIf { ScheduleCapability.AUTO_DND in host.honored }?.let { dnd ->
-@@ -590,10 +504,7 @@ fun ScheduleScreen(
+@@ -590,10 +502,7 @@ fun ScheduleScreen(
                                  totalWeeks = pageWeeks,
                                  selectedWeek = vm.currentWeek.takeUnless { vm.showAllWeeks },
                                  thisWeek = vm.realCurrentWeek.takeIf { viewingCurrentTerm && it in 1..pageWeeks },
@@ -33964,7 +33967,7 @@ index ee03c397..913007ea 100644
                                  onPickWeek = { week ->
                                      haptics.tick()
                                      vm.showAllWeeks = false
-@@ -768,7 +679,8 @@ fun ScheduleScreen(
+@@ -768,7 +677,8 @@ fun ScheduleScreen(
                          onDismiss = { showExamSheet = false },
                      )
                  }
@@ -33974,7 +33977,7 @@ index ee03c397..913007ea 100644
                  com.xjtu.toolbox.ui.components.AppTabPager(
                      pageCount = 3 - firstTab,
                      selectedTabIndex = (selectedTab - firstTab).coerceAtLeast(0),
-@@ -779,7 +691,6 @@ fun ScheduleScreen(
+@@ -779,7 +689,6 @@ fun ScheduleScreen(
                          if (tab == 2) vm.ensureTextbooks(requireApi = false)
                      },
                      modifier = Modifier.fillMaxSize(),
@@ -33982,7 +33985,7 @@ index ee03c397..913007ea 100644
                  ) { page ->
                      when (contentOf(page + firstTab)) {
                          "week" -> {
-@@ -790,12 +701,16 @@ fun ScheduleScreen(
+@@ -790,12 +699,16 @@ fun ScheduleScreen(
                                  onRefresh = { vm.refreshSchedule(); vm.refreshExams() },
                                  scrollBehavior = topAppBarScrollBehavior,
                                  topPadding = weekTopPadding,
@@ -34001,7 +34004,7 @@ index ee03c397..913007ea 100644
                                      currentWeek = vm.currentWeek,
                                      totalWeeks = vm.totalWeeks,
                                      pageWeeks = pageWeeks,
-@@ -806,7 +721,6 @@ fun ScheduleScreen(
+@@ -806,7 +719,6 @@ fun ScheduleScreen(
                                      startOfTerm = vm.startOfTerm,
                                      currentTermCode = vm.currentTermCode,
                                      onWeekChange = { vm.currentWeek = it },
@@ -34009,7 +34012,7 @@ index ee03c397..913007ea 100644
                                      holidayDates = vm.holidayDates,
                                      customCourses = vm.customCourses,
                                      friendName = overlayFriend?.name,
-@@ -820,9 +734,7 @@ fun ScheduleScreen(
+@@ -820,9 +732,7 @@ fun ScheduleScreen(
                                      textbooksProblem = vm.textbooksBackgroundError,
                                      onRequestTextbooks = vm::requestTextbooksInBackground,
                                      onNavigate = onNavigate,
@@ -34020,7 +34023,7 @@ index ee03c397..913007ea 100644
                                      // 宽屏：周视图点课不再弹窗，写进与今日 / 学期两级同一份选中状态，
                                      // 由右栏展示。三个入口一个面板。
                                      onCourseSelected = if (isWideLayout) {
-@@ -860,11 +772,7 @@ fun ScheduleScreen(
+@@ -860,11 +770,7 @@ fun ScheduleScreen(
                                      dueHomeworkGap = dueHomeworkGap,
                                      onAddPlan = vm::addPlanItems,
                                      onNavigate = onNavigate,
@@ -34033,7 +34036,7 @@ index ee03c397..913007ea 100644
                                  )
                              }
                          }
-@@ -989,11 +897,7 @@ fun ScheduleScreen(
+@@ -989,11 +895,7 @@ fun ScheduleScreen(
                              dueHomeworkGap = dueHomeworkGap,
                              onAddPlan = vm::addPlanItems,
                              onNavigate = onNavigate,
@@ -34046,7 +34049,7 @@ index ee03c397..913007ea 100644
                          )
                      }
                  }
-@@ -1025,57 +929,6 @@ fun ScheduleScreen(
+@@ -1025,57 +927,6 @@ fun ScheduleScreen(
      }
  }
  
@@ -34104,7 +34107,7 @@ index ee03c397..913007ea 100644
  /** 没有独立的「考试」tab，全列表从倒计时横幅点开。用的是与学期栏同一套卡片和排序（ExamList.kt）。 */
  @Composable
  private fun ExamListSheet(
-@@ -1122,13 +975,6 @@ private fun ExamListSheet(
+@@ -1122,13 +973,6 @@ private fun ExamListSheet(
      }
  }
  
@@ -34118,7 +34121,7 @@ index ee03c397..913007ea 100644
  @Composable
  private fun ScheduleTabContent(
      /** 宿主槽位：考勤角标那一档从它来（见 ScheduleCapability.ATTENDANCE）。 */
-@@ -1137,8 +983,6 @@ private fun ScheduleTabContent(
+@@ -1137,8 +981,6 @@ private fun ScheduleTabContent(
      showAllWeeks: Boolean, weekNote: String? = null,
      realCurrentWeek: Int = 0, selectedTermCode: String = "", startOfTerm: LocalDate? = null, currentTermCode: String = "",
      onWeekChange: (Int) -> Unit,
@@ -34127,7 +34130,7 @@ index ee03c397..913007ea 100644
      customCourses: List<CustomCourse> = emptyList(),
      holidayDates: Map<LocalDate, String> = emptyMap(),
      /** 叠加对比的好友：null = 不叠。[friendCourses] 已按学期和节假日筛过。 */
-@@ -1160,15 +1004,12 @@ private fun ScheduleTabContent(
+@@ -1160,15 +1002,12 @@ private fun ScheduleTabContent(
       * 窄屏传 null，走下面的本地选中 + 弹窗，行为与改造前一致。
       */
      onCourseSelected: ((CourseItem, Occurrence?) -> Unit)? = null,
@@ -34145,7 +34148,7 @@ index ee03c397..913007ea 100644
      // PR T：这是独立于 ScheduleScreen 的私有 Composable，haptics 不能从外层直接闭包过来，本地再取一份。
      val haptics = com.xjtu.toolbox.ui.rememberHaptics()
      /** 两个点击入口共用：宽屏交给右栏，窄屏落回本地状态。 */
-@@ -1181,11 +1022,26 @@ private fun ScheduleTabContent(
+@@ -1181,11 +1020,26 @@ private fun ScheduleTabContent(
          }
      }
  
@@ -34174,7 +34177,7 @@ index ee03c397..913007ea 100644
          val idx = attendanceMarks ?: return null
          return when (idx.statusOf(week, slot.slotDayOfWeek, slot.slotStartSection)) {
              com.xjtu.toolbox.attendance.WaterType.ABSENCE -> com.xjtu.toolbox.schedule.SlotMark(attendanceColors.danger.foreground)
-@@ -1230,11 +1086,7 @@ private fun ScheduleTabContent(
+@@ -1230,11 +1084,7 @@ private fun ScheduleTabContent(
          // 判的是 courses（含自定义日程）而不是 totalWeeks：后者只数教务课表，
          // 教务为空时用户自己加的日程也会被这一句挡住，加了等于没加。
          // 知道开学日期时照样按周翻：系统日历的日程要按周画上去（#462），没课的周由下面的「这周没课」兜底。
@@ -34187,7 +34190,7 @@ index ee03c397..913007ea 100644
              // 空状态也要能下拉刷新（副文案就是这么引导的）：PullToRefresh 的拖动量
              // 全靠嵌套滚动分发，内容不满一屏又没有滚动容器时手势根本传不到它，
              // 垫一层 verticalScroll 只为建立滚动链，内容没有可滚的距离、视觉无变化。
-@@ -1249,147 +1101,119 @@ private fun ScheduleTabContent(
+@@ -1249,147 +1099,114 @@ private fun ScheduleTabContent(
          }
          // 主体：每周用 Pager 横滑切周；总览单页
          if (!showAllWeeks) {
@@ -34203,53 +34206,27 @@ index ee03c397..913007ea 100644
 -                    snapshotFlow { pagerState.settledPage }
 -                        .drop(1)
 -                        .collect { page ->
+-                            haptics.tick()
+-                            selectWeek(page + 1)
+-                        }
 +            val targetPage = (currentWeek - 1).coerceIn(0, pageWeeks - 1)
 +            // 翻页器**不重建**：周次、学期、realCurrentWeek 变了都只是在同一个翻页器上翻到新页。
 +            // 以前这里套着 key(selectedTermCode, realCurrentWeek)，学期时钟一刷新（每分钟、回前台）
 +            // 整个 PagerState 连同滚动位置一起重建，手指下的那一页被换掉，看起来就是突变。
 +            val pagerState = rememberPagerState(initialPage = targetPage, pageCount = { pageWeeks })
-+            val selectWeek by rememberUpdatedState(onWeekChange)
-+            val latestTargetPage by rememberUpdatedState(targetPage)
 +
-+            // 外部周次 → 翻页器：带动画，且绝不打断进行中的手势（规则见 PagerTargetSync）。
-+            PagerTargetSync(pagerState, targetPage)
-+
-+            // 翻页器 → 外部周次：以「停稳」为准（settledPage），拖到一半不算。
-+            // 第一次发射是初始值，必须跳过，否则会把调用方刚设好的周次又覆盖回去。
-+            LaunchedEffect(pagerState) {
-+                snapshotFlow { pagerState.settledPage }
-+                    .drop(1)
-+                    .collect { page ->
-+                        if (page + 1 != latestTargetPage) {
-                             haptics.tick()
-                             selectWeek(page + 1)
-                         }
--                }
--                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
--                    val weekN = page + 1
--                    val weekCourses = remember(courses, weekN) { courses.filter { it.isInWeek(weekN) } }
--                    val weekFriend = remember(friendCourses, weekN) { friendCourses.filter { it.isInWeek(weekN) } }
--                    val weekDates = remember(startOfTerm, weekN) {
--                        if (startOfTerm != null && weekN > 0) {
--                            // 第 1 周的周一是开学那一周的周一（与 TermWeeks.dateOf 同一个锚点），
--                            // kotlinx-datetime 没有 plusWeeks/plusDays，按距 1970 的天数走。
--                            val monday = civilFromEpochDay(startOfTerm.toEpochDays().toLong() + (weekN - 1) * 7L)
--                            (0..6).map { civilFromEpochDay(monday.toEpochDays().toLong() + it) }
--                        } else null
-                     }
--                    // 系统日历（#462）：按这一周去读，翻到哪周读哪周；日历库变了（calendarRevision 换了）也重读
--                    val weekEvents by produceState(emptyList<SystemCalendarEvent>(), weekDates, calendarRevision) {
--                        val days = weekDates
--                        value = if (days == null) emptyList() else {
--                            val (from, to) = SystemCalendarRules.queryWindow(days.first(), 7)
--                            try {
--                                kotlinx.coroutines.withContext(host.io) { host.systemCalendarEvents(from, to) }
--                            } catch (e: kotlinx.coroutines.CancellationException) {
--                                throw e
--                            } catch (_: Exception) {
--                                emptyList()
--                            }
-+            }
++            // 周次 ↔ 翻页器的双向同步走同一条规则（见 PagerTargetSync）：
++            // 外部周次变了带动画翻过去、手势进行中不插一脚、手势的落点反过来写回周次且不被反向纠正。
++            // 以前这里是两份各自实现（scrollToPage 瞬时定位 + settledPage 收集），
++            // 两个方向会在「拖动结束的那一帧」互相打架 —— 那就是突变感的来源。
++            PagerTargetSync(
++                pagerState = pagerState,
++                targetPage = targetPage,
++                onSettled = { page ->
++                    haptics.tick()
++                    onWeekChange(page + 1)
++                },
++            )
 +
 +            HorizontalPager(
 +                state = pagerState,
@@ -34268,7 +34245,31 @@ index ee03c397..913007ea 100644
 +                        val monday = civilFromEpochDay(startOfTerm.toEpochDays().toLong() + (weekN - 1) * 7L)
 +                        (0..6).map { civilFromEpochDay(monday.toEpochDays().toLong() + it) }
 +                    } else null
-+                }
+                 }
+-                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+-                    val weekN = page + 1
+-                    val weekCourses = remember(courses, weekN) { courses.filter { it.isInWeek(weekN) } }
+-                    val weekFriend = remember(friendCourses, weekN) { friendCourses.filter { it.isInWeek(weekN) } }
+-                    val weekDates = remember(startOfTerm, weekN) {
+-                        if (startOfTerm != null && weekN > 0) {
+-                            // 第 1 周的周一是开学那一周的周一（与 TermWeeks.dateOf 同一个锚点），
+-                            // kotlinx-datetime 没有 plusWeeks/plusDays，按距 1970 的天数走。
+-                            val monday = civilFromEpochDay(startOfTerm.toEpochDays().toLong() + (weekN - 1) * 7L)
+-                            (0..6).map { civilFromEpochDay(monday.toEpochDays().toLong() + it) }
+-                        } else null
+-                    }
+-                    // 系统日历（#462）：按这一周去读，翻到哪周读哪周；日历库变了（calendarRevision 换了）也重读
+-                    val weekEvents by produceState(emptyList<SystemCalendarEvent>(), weekDates, calendarRevision) {
+-                        val days = weekDates
+-                        value = if (days == null) emptyList() else {
+-                            val (from, to) = SystemCalendarRules.queryWindow(days.first(), 7)
+-                            try {
+-                                kotlinx.coroutines.withContext(host.io) { host.systemCalendarEvents(from, to) }
+-                            } catch (e: kotlinx.coroutines.CancellationException) {
+-                                throw e
+-                            } catch (_: Exception) {
+-                                emptyList()
+-                            }
 +                // 系统日历（#462）：按这一周去读，翻到哪周读哪周；日历库变了（calendarRevision 换了）也重读
 +                val weekEvents by produceState(emptyList<SystemCalendarEvent>(), weekDates, calendarRevision) {
 +                    val days = weekDates
@@ -34431,7 +34432,7 @@ index ee03c397..913007ea 100644
                      val customEntity = customCourses.find { it.toCourseItem().courseCode == course.courseCode }
                      if (customEntity != null) onEditCustomCourse(customEntity)
                      else {
-@@ -1419,39 +1243,6 @@ private fun ScheduleTabContent(
+@@ -1419,39 +1236,6 @@ private fun ScheduleTabContent(
              onNavigate = onNavigate,
          )
      }
@@ -35139,10 +35140,10 @@ index 00000000..02636e53
 +}
 diff --git a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/PagerTargetSyncTest.kt b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/PagerTargetSyncTest.kt
 new file mode 100644
-index 00000000..316eaf1b
+index 00000000..4109522b
 --- /dev/null
 +++ b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/PagerTargetSyncTest.kt
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,132 @@
 +package com.xjtu.toolbox.schedule
 +
 +import androidx.compose.foundation.background
@@ -35174,12 +35175,14 @@ index 00000000..316eaf1b
 +import kotlin.test.assertTrue
 +
 +/**
-+ * 「外部选中页 → 翻页器」这条同步规则的回归锁（规则见 [PagerTargetSync]）。
++ * 「外部选中页 ↔ 翻页器」这条同步规则的回归锁（规则见 [PagerTargetSync]）。
 + *
 + * 对应 #724 的手感问题：本来该流畅滑到下一页，动到一半一下就变过去了。
-+ * 只要有人把 `animateScrollToPage` 换回 `scrollToPage`（瞬时吸附），这个用例就会红：
-+ * 它采每一帧的 `currentPage + offset`，要求途中出现「停在两页之间」的帧，
-+ * 且推进过程单调、不回弹。
++ * 只要有人把 `animateScrollToPage` 换回 `scrollToPage`（瞬时吸附），
++ * 第一个用例就会红：它采每一帧的 `currentPage + offset`，要求途中出现「停在两页之间」的帧。
++ *
++ * 第二个用例锁的是另一半：外部周次已经等于页时，不许再发起一次动画。
++ * 那是「滑过去又被弹回来」的形状 —— 落点已换、外部还是旧值，同步逻辑拿旧值把人拽回去。
 + */
 +@OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 +class PagerTargetSyncTest {
@@ -35236,8 +35239,9 @@ index 00000000..316eaf1b
 +    }
 +
 +    @Test
-+    fun settledPagerNeedsNoCorrectionWhenExternalStateAlreadyMatches() {
-+        // 外面的周次已经等于翻页器停的那一页时，sync 不该再发起一次动画（否则每次落稳都多滑一下）。
++    fun matchingExternalTargetCostsNoExtraMotion() {
++        // 外部目标与翻页器当前页一致时，sync 不该再发起一次动画。
++        // 这是「滑过去又被弹回来」的最小复现形状：拿旧值反向纠正。
 +        Dispatchers.setMain(Dispatchers.Unconfined)
 +        var pager: PagerState? = null
 +        var scene: ImageComposeScene? = null
@@ -35246,8 +35250,8 @@ index 00000000..316eaf1b
 +                scene = ImageComposeScene(360, 640, Density(1f)) {
 +                    val state = rememberPagerState(initialPage = 2, pageCount = { 8 })
 +                    SideEffect { pager = state }
-+                    // 外部目标 = 初始页，两者一致
-+                    PagerTargetSync(state, targetPage = 2)
++                    var external by remember { mutableIntStateOf(2) }
++                    PagerTargetSync(state, external, onSettled = { external = it })
 +                    HorizontalPager(state = state, modifier = Modifier.fillMaxSize()) { page ->
 +                        Box(Modifier.fillMaxSize().background(if (page % 2 == 0) Color.LightGray else Color.White))
 +                    }
@@ -35256,7 +35260,7 @@ index 00000000..316eaf1b
 +            val preview = scene ?: error("scene 未创建")
 +            val state = pager ?: error("pager 未创建")
 +            var frame = 0L
-+            repeat(10) {
++            repeat(12) {
 +                frame += 16_000_000
 +                SwingUtilities.invokeAndWait { preview.render(frame) }
 +            }
@@ -35265,6 +35269,7 @@ index 00000000..316eaf1b
 +                abs(state.currentPageOffsetFraction) < 0.02f,
 +                "外部与翻页器本就一致，却还在滑（offset=${state.currentPageOffsetFraction}）",
 +            )
++            assertTrue(!state.isScrollInProgress, "一致状态下不该有滚动在跑")
 +        } finally {
 +            SwingUtilities.invokeAndWait { scene?.close() }
 +            Dispatchers.resetMain()
@@ -42664,27 +42669,27 @@ index 1242d4c0..da6386c2 100644
 - */
 -val LocalShellChromeHidden = compositionLocalOf<androidx.compose.runtime.MutableState<Boolean>?> { null }
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/AppTabPager.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/AppTabPager.kt
-index 725d0638..8a20a672 100644
+index 725d0638..9944289c 100644
 --- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/AppTabPager.kt
 +++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/AppTabPager.kt
-@@ -5,14 +5,11 @@ import androidx.compose.foundation.pager.rememberPagerState
+@@ -3,16 +3,9 @@ package com.xjtu.toolbox.ui.components
+ import androidx.compose.foundation.pager.HorizontalPager
+ import androidx.compose.foundation.pager.rememberPagerState
  import androidx.compose.runtime.Composable
- import androidx.compose.runtime.LaunchedEffect
+-import androidx.compose.runtime.LaunchedEffect
  import androidx.compose.runtime.getValue
 -import androidx.compose.runtime.mutableIntStateOf
 -import androidx.compose.runtime.mutableStateOf
 -import androidx.compose.runtime.remember
  import androidx.compose.runtime.rememberUpdatedState
- import androidx.compose.runtime.snapshotFlow
+-import androidx.compose.runtime.snapshotFlow
  import androidx.compose.ui.Modifier
 -import kotlinx.coroutines.flow.collectLatest
 -import kotlinx.coroutines.flow.filterNotNull
-+import kotlinx.coroutines.flow.distinctUntilChanged
-+import kotlinx.coroutines.flow.drop
  
  /**
   * 和 [AppSegmentedTabs] 配套的内容区：左右滑动切栏，点标签时翻页器跟着动画过去。
-@@ -22,17 +19,20 @@ import kotlinx.coroutines.flow.filterNotNull
+@@ -22,17 +15,20 @@ import kotlinx.coroutines.flow.filterNotNull
   * 不会出现手指滑过去了、标签还停在上一格的情况。
   *
   * 双向同步照搬日程页切周翻页器的写法（`ScheduleScreen` 的 `ScheduleTabContent`）：
@@ -42711,7 +42716,7 @@ index 725d0638..8a20a672 100644
   */
  @Composable
  fun AppTabPager(
-@@ -41,8 +41,6 @@ fun AppTabPager(
+@@ -41,8 +37,6 @@ fun AppTabPager(
      onTabSelected: (Int) -> Unit,
      modifier: Modifier = Modifier,
      swipeEnabled: Boolean = true,
@@ -42720,7 +42725,7 @@ index 725d0638..8a20a672 100644
      content: @Composable (page: Int) -> Unit,
  ) {
      val lastPage = (pageCount - 1).coerceAtLeast(0)
-@@ -50,55 +48,30 @@ fun AppTabPager(
+@@ -50,55 +44,21 @@ fun AppTabPager(
          initialPage = selectedTabIndex.coerceIn(0, lastPage),
          pageCount = { pageCount },
      )
@@ -42734,7 +42739,7 @@ index 725d0638..8a20a672 100644
 -    val following = remember { mutableStateOf(false) }
 -    /** 两边最近一次对上的页。按标签翻完后的 targetPage 就是它，不回写，免得盖掉刚点的下一次。 */
 -    val synced = remember { mutableIntStateOf(selectedTabIndex.coerceIn(0, lastPage)) }
- 
+-
 -    // 选中项 → 翻页器。翻到一半又点了别的标签时，collectLatest 取消上一段动画，直接翻新的
 -    LaunchedEffect(pagerState, lastPage) {
 -        snapshotFlow { selected.coerceIn(0, lastPage) }.collectLatest { target ->
@@ -42754,16 +42759,12 @@ index 725d0638..8a20a672 100644
 -            }
 -        }
 -    }
-+    // 选中项 → 翻页器：和日程页周翻页器共用一条规则（带动画、不打断手势），
-+    // 别再各写一遍 —— 两套写法分叉就会一边丝滑一边突变。
-+    PagerTargetSync(pagerState, selectedTabIndex.coerceIn(0, lastPage))
  
-     // 翻页器 → 选中项：跟 targetPage，而不是 settledPage。
-     // settledPage 要等翻页动画完全停稳才变，惯性滑动时上面的标签行总是慢半拍，
-     // 页面都滑过去了指示条才开始动。targetPage 在松手、翻页器定下目标页的那一刻就变
-     // （拖动途中过半时也会变），标签和页面同时启动。
-+    // 上面的 PagerTargetSync 在滚动进行中不动手，所以两边不会互相打架。
-     LaunchedEffect(pagerState) {
+-    // 翻页器 → 选中项：跟 targetPage，而不是 settledPage。
+-    // settledPage 要等翻页动画完全停稳才变，惯性滑动时上面的标签行总是慢半拍，
+-    // 页面都滑过去了指示条才开始动。targetPage 在松手、翻页器定下目标页的那一刻就变
+-    // （拖动途中过半时也会变），标签和页面同时启动。
+-    LaunchedEffect(pagerState) {
 -        snapshotFlow { if (following.value) null else pagerState.targetPage }
 -            .filterNotNull()
 -            .collect { page ->
@@ -42772,11 +42773,13 @@ index 725d0638..8a20a672 100644
 -                    onSelected(page)
 -                }
 -            }
-+        snapshotFlow { pagerState.targetPage }
-+            .distinctUntilChanged()
-+            .drop(1)
-+            .collect { page -> onSelected(page) }
-     }
+-    }
++    // 选中项 ↔ 翻页器的双向同步，规则见 PagerTargetSync（带动画、不打断手势、落点归手势）。
++    PagerTargetSync(
++        pagerState = pagerState,
++        targetPage = selectedTabIndex.coerceIn(0, lastPage),
++        onSettled = { page -> onSelected(page) },
++    )
  
      HorizontalPager(
          state = pagerState,
@@ -42842,10 +42845,10 @@ index 00000000..e3489224
 +}
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/PagerTargetSync.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/PagerTargetSync.kt
 new file mode 100644
-index 00000000..1b43f696
+index 00000000..bacd9c09
 --- /dev/null
 +++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/PagerTargetSync.kt
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,68 @@
 +package com.xjtu.toolbox.ui.components
 +
 +import androidx.compose.foundation.pager.PagerState
@@ -42857,35 +42860,59 @@ index 00000000..1b43f696
 +import kotlinx.coroutines.flow.distinctUntilChanged
 +
 +/**
-+ * 「外部选中的第几页」→ [PagerState]，全 app 横滑翻页器共用的一条同步规则。
++ * 「外部选中的第几页」和翻页器之间的双向同步规则，全 app 横滑翻页器共用一份。
 + *
-+ * 规则只有两条，但缺一条就会出「动到一半突然变过去」：
++ * 三条规则，缺一条就会出「动到一半突然变过去」或者「滑到头又被拽回去」：
 + *
 + * 1. **翻页一律带动画**。用 `animateScrollToPage`，不用 `scrollToPage` —— 后者是瞬时吸附，
 + *    一帧之内从手指下的位置跳到目标页，这就是突变。
-+ * 2. **绝不打断进行中的手势**。手指还按着、或惯性还没停时什么都不做；等它停稳后
-+ *    再比对一次目标页。只靠「目标页变化」触发的话，那次变化若正好落在滚动中间，
-+ *    这次请求会被永久丢掉，界面停在一个和外部状态不一致的位置上。
-+ *
-+ * 所以这里盯的是 `(目标页, 是否正在滚)` 这个组合：滚动结束的那一刻会再收到一次发射，
-+ * 于是被丢下的请求能补上，而滚动进行中又绝不会插一脚。
-+ *
-+ * 附带的好处：外部状态自己在滚动落点处更新（调用方在 `settledPage` 回调里写回）时，
-+ * 目标页已经等于落点，这里什么都不做，不会出现「同步 → 再同步」的自激。
++ * 2. **绝不打断进行中的手势**。手指还按着、或惯性还没停时不动手，等它停稳再比对。
++ *    只靠「目标页变了」触发的话，那次变化若正好落在滚动中间，这个请求会被永久丢掉。
++ * 3. **两个方向看同一个值（`targetPage`），而且在同一时刻看。**
++ *    这是「不来回抽」的关键：外部状态在 `targetPage` 一确定（松手、或拖动过半）就写回，
++ *    等翻页器停稳时外部早已等于落点，同步逻辑再跑也认「已到位」，不会反向把页翻回去。
++ *    换成「停稳后才写回」就有了那段窗口：落点已换、外部还是旧值，同步逻辑看到
++ *    「目标≠当前」立刻动画拉回旧页 —— 手感上就是滑过去又弹回来。
 + *
 + * @param pagerState 调用方自己 `rememberPagerState` 的那个状态。
-+ * @param targetPage 外部状态对应的页（0 起），越界会按页数夹取。
++ * @param targetPage 外部状态对应的页（0 起），越界按页数夹取。
++ * @param onSettled 翻页器定下新的目标页时回调（0 起），调用方在这里把页写回外部状态。
++ *   不传 = 只做「外部 → 翻页器」单向同步。
 + */
 +@Composable
-+fun PagerTargetSync(pagerState: PagerState, targetPage: Int) {
++fun PagerTargetSync(
++    pagerState: PagerState,
++    targetPage: Int,
++    onSettled: ((Int) -> Unit)? = null,
++) {
 +    val latestTarget by rememberUpdatedState(targetPage)
++    val latestOnSettled by rememberUpdatedState(onSettled)
 +    val pageCount = pagerState.pageCount
 +    LaunchedEffect(pagerState, pageCount) {
++        if (pageCount <= 0) return@LaunchedEffect
++        // 翻页器 → 外部：第一次发射是初始值，必须跳过，
++        // 否则会把调用方刚设好的选中项又覆盖回去。
++        var first = true
++        snapshotFlow { pagerState.targetPage }
++            .distinctUntilChanged()
++            .collect { page ->
++                if (first) {
++                    first = false
++                    return@collect
++                }
++                if (page != latestTarget) latestOnSettled?.invoke(page)
++            }
++    }
++    // 外部 → 翻页器：同时盯「目标页」和「是否正在滚」，滚动一结束就重新判断一次。
++    LaunchedEffect(pagerState, pageCount) {
++        if (pageCount <= 0) return@LaunchedEffect
 +        snapshotFlow { latestTarget to pagerState.isScrollInProgress }
 +            .distinctUntilChanged()
 +            .collect { (target, scrolling) ->
-+                if (scrolling || pageCount <= 0) return@collect
++                if (scrolling) return@collect
 +                val page = target.coerceIn(0, pageCount - 1)
++                // 比 currentPage：停稳后 currentPage 就是落点；比 targetPage 会把
++                // 「正在动画过去的途中」误判成已到位，动画被打断在手势外又抽一下。
 +                if (pagerState.currentPage != page) pagerState.animateScrollToPage(page)
 +            }
 +    }
