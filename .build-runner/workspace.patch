@@ -6648,10 +6648,10 @@ index b9aa6761..7c7d9bac 100644
  
 diff --git a/app/src/main/java/com/xjtu/toolbox/widget/LibraryActionState.kt b/app/src/main/java/com/xjtu/toolbox/widget/LibraryActionState.kt
 new file mode 100644
-index 00000000..f979a253
+index 00000000..41332e2d
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/widget/LibraryActionState.kt
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,101 @@
 +package com.xjtu.toolbox.widget
 +
 +import android.content.Context
@@ -6690,6 +6690,15 @@ index 00000000..f979a253
 +     * 都不该让卡片永远写着「正在…」。超时后卡片自己恢复到正常内容。
 +     */
 +    private const val WINDOW_MS = 90_000L
++
++    /**
++     * 这条状态挂多长，暴露出来给单测核对「够 Worker 跑完」。
++     *
++     * 一次动作正常情况下几秒内结束（`LibraryActionWorker` 自己的超时是 30 秒）。
++     * 90 秒是**兜底**：Worker 被系统掐掉、进程被杀、学校那边一直不回，
++     * 都不该让卡片永远写着「正在…」。超时后卡片自己恢复到正常内容。
++     */
++    internal val windowMs: Long get() = WINDOW_MS
 +
 +    private fun prefs(context: Context) =
 +        context.getSharedPreferences("$PREFS${AccountContext.safeSuffix()}", Context.MODE_PRIVATE)
@@ -7810,7 +7819,7 @@ index dc688973..2c7a155d 100644
      @Test
 diff --git a/app/src/test/java/com/xjtu/toolbox/widget/LibraryActionStateTest.kt b/app/src/test/java/com/xjtu/toolbox/widget/LibraryActionStateTest.kt
 new file mode 100644
-index 00000000..0fbc9342
+index 00000000..3677895d
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/widget/LibraryActionStateTest.kt
 @@ -0,0 +1,63 @@
@@ -7847,9 +7856,9 @@ index 00000000..0fbc9342
 +
 +    @Test
 +    fun `重开窗口至少挂满一个完整周期`() {
-+        // begin 会把到期时间推到 now + WINDOW_MS；这里确认那个周期本身够 Worker 跑完
++        // begin 会把到期时间推到 now + windowMs；这里确认那个周期本身够 Worker 跑完
 +        // （LibraryActionWorker 自己的超时是 30 秒，见那边的 TIMEOUT_MS）
-+        assertEquals(true, LibraryActionState.WINDOW_MS >= 30_000L)
++        assertEquals(true, LibraryActionState.windowMs >= 30_000L)
 +    }
 +
 +    @Test
