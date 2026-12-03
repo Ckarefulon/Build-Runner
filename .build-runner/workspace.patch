@@ -653,10 +653,33 @@ index af7a827d..b29ef83c 100644
      }
  }
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt b/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
-index e1aa3acc..b2a81d07 100644
+index e1aa3acc..7ecfdbb3 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
-@@ -148,7 +148,6 @@ import com.xjtu.toolbox.ui.glass.couiContentTrack
+@@ -124,8 +124,7 @@ import com.xjtu.toolbox.shell.ShellNavState
+ import com.xjtu.toolbox.shell.ShellTab
+ import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+ import com.xjtu.toolbox.ui.glass.LocalCouiGlassBarBackdrop
+-import com.xjtu.toolbox.ui.glass.androidBackdrop
+-import com.xjtu.toolbox.ui.glass.coui.CollapsingTopAppBar
++import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+ import com.xjtu.toolbox.ui.glass.coui.CouiCollapsingAppBarState
+ import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarButtonDefaults
+ import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarSearchState
+@@ -134,8 +133,6 @@ import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarDefaults
+ import com.xjtu.toolbox.ui.glass.coui.LocalCouiContentColor
+ import com.xjtu.toolbox.ui.glass.coui.TopAppBarSearch
+ import com.xjtu.toolbox.ui.glass.coui.TopAppBarSearchButton
+-import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
+-import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
+ import com.xjtu.toolbox.ui.glass.coui.rememberCouiCollapsingAppBarState
+ import com.xjtu.toolbox.ui.glass.coui.rememberCouiSearchBarState
+ import com.xjtu.toolbox.ui.glass.coui.rememberCouiTopAppBarSearchState
+@@ -144,11 +141,9 @@ import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+ import com.xjtu.toolbox.ui.glass.LocalCouiPageBackdrop
+ import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
+ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+-import com.xjtu.toolbox.ui.glass.couiContentTrack
  import com.xjtu.toolbox.ui.isWideLayout
  import com.xjtu.toolbox.ui.rememberHaptics
  import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
@@ -664,7 +687,26 @@ index e1aa3acc..b2a81d07 100644
  import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
  import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
  import com.xjtu.toolbox.zyxf.AndroidZyxfPreview
-@@ -804,7 +803,6 @@ internal fun MainScreen(
+@@ -318,8 +313,8 @@ internal fun MainScreen(
+     // 主 tab 的大字顶栏是 COUI 原版 LargeTopAppBar，折叠状态就是 COUI 的
+     // CouiCollapsingAppBarState（弹簧、吸附、反向展开全在原厂代码里）。
+     val coursesScrollBehavior = rememberCouiTopAppBarScrollBehavior()
+-    // 学辅用 COUI 原版 CollapsingTopAppBar（标题 + 常驻搜索同属一块表面），折叠状态由这里持有，
+-    // 行为照样走统一的位置上报。列表为空时松手要把标题放回来，否则只剩一块收起的搜索栏。
++    // 学辅和日程/我的共用同一个大标题顶栏，折叠状态由这里持有（搜索框的阴影进度要读它），
++    // 行为照样走统一的位置上报。列表为空时松手要把标题放回来，否则只剩一块收起的顶栏。
+     val toolsAppBarState = rememberCouiCollapsingAppBarState(canScroll = { zyxfVm.entries.isNotEmpty() })
+     val toolsScrollBehavior = rememberCouiTopAppBarScrollBehavior(toolsAppBarState)
+     val profileScrollBehavior = rememberCouiTopAppBarScrollBehavior()
+@@ -605,7 +600,6 @@ internal fun MainScreen(
+                 agentActions = agentHeaderActions,
+                 courseActions = courseHeaderActions,
+                 courseBottomContent = courseHeaderBottomContent,
+-                toolsAppBarState = toolsAppBarState,
+                 toolsSearchBar = toolsSearchBar,
+                 onScan = { source ->
+                     ProactiveBubbleHost.clear()
+@@ -804,7 +798,6 @@ internal fun MainScreen(
                          scrollBehavior = toolsScrollBehavior,
                          contentTopPadding = insets.contentTopPadding,
                          searchInTopBar = true,
@@ -672,20 +714,28 @@ index e1aa3acc..b2a81d07 100644
                      )
  
                      BottomTab.PROFILE.name -> ProfileTab(
-@@ -1042,9 +1040,9 @@ private fun MainTopBar(
+@@ -1035,16 +1028,15 @@ private fun MainTopBar(
+     agentActions: (@Composable RowScope.() -> Unit)?,
+     courseActions: (@Composable RowScope.() -> Unit)?,
+     courseBottomContent: (@Composable () -> Unit)?,
+-    /** 学辅 tab：标题 + 常驻搜索同属 COUI CollapsingTopAppBar。 */
+-    toolsAppBarState: CouiCollapsingAppBarState?,
++    /** 学辅 tab：标题下面挂常驻搜索 + 排序胶囊（与日程的分段控件同一个槽位）。 */
+     toolsSearchBar: (@Composable () -> Unit)?,
+     onScan: (ExpandOriginSource) -> Unit,
      onSettings: () -> Unit,
  ) {
      val color = if (glassStyle) Color.Transparent else MiuixTheme.colorScheme.surface
 -    // 底栏那几格的标题上都能左右划换模块；手势只落在标题这一小块上，
 -    // 右侧圆钮与下面的搜索框 / 分段控件各归各的
 -    val titleSwipe = Modifier.titleSwipeToSwitch()
-+    // 标题上左右滑换模块不在这里挂：`CouiPageTopAppBar` / `CollapsingTopAppBar` 内部按
-+    // `LocalTabRoot` 自己判断（底栏上的一格才挂，压栈页不挂），见 `Modifier.tabTitleSwipe`。
++    // 标题上左右滑换模块不在这里挂：`CouiPageTopAppBar` 内部按 `LocalShellTabPage`
++    // 自己判断（底栏上的一格才挂，压栈页不挂），见 `Modifier.tabTitleSwipe`。
 +    // 这样原生四格和用户从首页挑进底栏的任意子页走的是同一条路，不会漏。
      // 首页没有顶栏（标题「岱宗盒子」没有信息量）：按钮挪进首页内容里，状态栏留白由 Scaffold 的 insets 给；
      // 放到底栏上的子页自带顶栏
      if (selectedTab == null || selectedTab == BottomTab.HOME) return
-@@ -1054,7 +1052,6 @@ private fun MainTopBar(
+@@ -1054,7 +1046,6 @@ private fun MainTopBar(
              scrollBehavior = couiScrollBehavior,
              color = color,
              pageBackdrop = LocalCouiPageBackdrop.current,
@@ -693,15 +743,53 @@ index e1aa3acc..b2a81d07 100644
              navigationIcon = { agentNavIcon?.invoke() },
              actions = { agentActions?.invoke(this) },
          )
-@@ -1086,7 +1083,6 @@ private fun MainTopBar(
-                 backdrop = pageBackdrop ?: solid!!,
-                 dark = LocalIsDarkTheme.current,
-                 searchBar = toolsSearchBar,
+@@ -1065,30 +1056,21 @@ private fun MainTopBar(
+         BottomTab.TOOLS -> ZYXF_TITLE
+         else -> selectedTab.label
+     }
+-    // 学辅：COUI 原版 CollapsingTopAppBar，标题和常驻搜索同一块表面；顶栏只跟列表滚动折叠，不传 searchState。
+-    if (selectedTab == BottomTab.TOOLS && toolsAppBarState != null && toolsSearchBar != null) {
+-        val pageBackdrop = LocalCouiPageBackdrop.current.androidBackdrop()
+-        // 经典风格没有页面采样源：录一层实色底给顶栏渐变和搜索胶囊取样
+-        val solid = if (pageBackdrop == null) rememberCouiBackdrop() else null
+-        Box(Modifier.fillMaxWidth().couiContentTrack(toolsAppBarState)) {
+-            if (solid != null) {
+-                // 经典风格 = 兜底：纯白 / 纯黑实底
+-                Box(
+-                    Modifier.matchParentSize().couiBackdrop(solid)
+-                        .background(if (LocalIsDarkTheme.current) Color.Black else Color.White),
+-                )
+-            }
+-            CollapsingTopAppBar(
+-                modifier = Modifier.fillMaxWidth(),
+-                state = toolsAppBarState,
+-                title = title,
+-                color = MiuixTheme.colorScheme.onSurface,
+-                backdrop = pageBackdrop ?: solid!!,
+-                dark = LocalIsDarkTheme.current,
+-                searchBar = toolsSearchBar,
 -                titleModifier = titleSwipe,
-             )
-         }
+-            )
+-        }
++    // 学辅：和日程/我的同一个大标题顶栏，只是 bottomContent 里放的是常驻搜索 + 排序胶囊；
++    // 上滑后标题收起，搜索和排序一起悬浮在页面顶部。
++    if (selectedTab == BottomTab.TOOLS && toolsSearchBar != null) {
++        CouiPageTopAppBar(
++            title = title,
++            largeTitle = title,
++            color = color,
++            scrollBehavior = couiScrollBehavior,
++            pageBackdrop = LocalCouiPageBackdrop.current,
++            bottomContent = {
++                CompositionLocalProvider(LocalOnGlassBar provides glassStyle) {
++                    toolsSearchBar()
++                }
++            },
++        )
          return
-@@ -1099,7 +1095,6 @@ private fun MainTopBar(
+     }
+     // 日程：和其它主 tab 一样的可折叠大标题，多一行标签（今日 / 周 / 学期）挂在顶栏里
+@@ -1099,7 +1081,6 @@ private fun MainTopBar(
              color = color,
              scrollBehavior = couiScrollBehavior,
              pageBackdrop = LocalCouiPageBackdrop.current,
@@ -709,7 +797,7 @@ index e1aa3acc..b2a81d07 100644
              actions = { courseActions?.invoke(this) },
              bottomContent = {
                  // 标签行、周标题栏和顶栏是一整块玻璃，分开画接缝处会有模糊边
-@@ -1119,7 +1114,6 @@ private fun MainTopBar(
+@@ -1119,7 +1100,6 @@ private fun MainTopBar(
          largeTitle = title,
          scrollBehavior = couiScrollBehavior,
          pageBackdrop = LocalCouiPageBackdrop.current,
@@ -1845,7 +1933,7 @@ index 9ed88e8c..2c7a155d 100644
  
      @Test
 diff --git a/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBarPage.kt b/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBarPage.kt
-index 017a532c..a599ed28 100644
+index 017a532c..988b10df 100644
 --- a/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBarPage.kt
 +++ b/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBarPage.kt
 @@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Dp
@@ -1883,7 +1971,7 @@ index 017a532c..a599ed28 100644
                  if (bar != null) {
 +                    // 这一层是壳给「底栏上的一格」画的顶栏，所以这里就是判定「标题上能左右滑换模块」
 +                    // 的唯一依据：原生那几格和用户从首页挑进底栏的任意子页都走这里，压栈页不走。
-+                    // 判据只写在壳层一处，各页顶栏（CouiPageTopAppBar / CollapsingTopAppBar）
++                    // 判据只写在壳层一处，各页顶栏（`CouiPageTopAppBar`）
 +                    // 与首页刊头都从 LocalShellTabPage 取，以后新加页面不必再记得接一次。
                      CompositionLocalProvider(
                          LocalCouiPageBackdrop provides if (couiGlass) couiPageBackdrop else null,
@@ -4147,8 +4235,21 @@ index 838f5b15..dae50095 100644
      /** 读插件 APK 里的 assets 文件；不存在返回 null。 */
      fun openAsset(name: String): ByteArray?
  
+diff --git a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageBackdrop.android.kt b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageBackdrop.android.kt
+index 33c2c356..53788545 100644
+--- a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageBackdrop.android.kt
++++ b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageBackdrop.android.kt
+@@ -17,7 +17,6 @@ class AndroidCouiPageBackdrop(internal val backdrop: CouiBackdrop) : CouiPageBac
+ /**
+  * 把 commonMain 的页面采样源解回 Android 原始 [CouiBackdrop]；null = 经典风格 / 没有采样源。
+  *
+- * `CouiPageTopAppBar` 内部自己解包；直接调用 COUI 原版组件（如 `CollapsingTopAppBar`）的
+- * Android 页面需要这一个公开入口。
++ * `CouiPageTopAppBar` 内部自己解包；直接调用 COUI 原版组件的 Android 页面需要这一个公开入口。
+  */
+ fun CouiPageBackdrop?.androidBackdrop(): CouiBackdrop? = (this as? AndroidCouiPageBackdrop)?.backdrop
 diff --git a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
-index 2e5d439b..cee27ce8 100644
+index 2e5d439b..ea5e61ee 100644
 --- a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
 +++ b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
 @@ -40,6 +40,7 @@ import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
@@ -4159,6 +4260,15 @@ index 2e5d439b..cee27ce8 100644
  import top.yukonga.miuix.kmp.theme.MiuixTheme
  
  /**
+@@ -96,7 +97,7 @@ private class AndroidCouiTopBarScrollBehavior(
+ actual fun rememberCouiTopAppBarScrollBehavior(): CouiTopBarScrollBehavior =
+     rememberCouiTopAppBarScrollBehavior(rememberCouiCollapsingAppBarState())
+ 
+-/** 页面自己持有折叠状态时（带搜索的 `CollapsingTopAppBar`）用这个：位置上报与其它页同一套。 */
++/** 页面自己持有折叠状态时用这个：位置上报与其它页同一套。 */
+ @Composable
+ fun rememberCouiTopAppBarScrollBehavior(state: CouiCollapsingAppBarState): CouiTopBarScrollBehavior =
+     remember(state) { AndroidCouiTopBarScrollBehavior(CouiTopAppBarScrollBehavior(state)) }
 @@ -141,7 +142,6 @@ actual fun CouiPageTopAppBar(
      subtitle: String?,
      titleColor: Color,
@@ -4187,38 +4297,134 @@ index 2e5d439b..cee27ce8 100644
      }
      // 副标题在大标题下面占一行：展开高度跟着加高，不然会压到正文上
 diff --git a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CollapsingTopAppBar.kt b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CollapsingTopAppBar.kt
-index 695b1a08..9757ec14 100644
+deleted file mode 100644
+index 695b1a08..00000000
 --- a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CollapsingTopAppBar.kt
-+++ b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CollapsingTopAppBar.kt
-@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
- import androidx.compose.ui.semantics.heading
- import androidx.compose.ui.semantics.semantics
- import androidx.compose.ui.text.style.TextOverflow
-+import com.xjtu.toolbox.ui.components.tabTitleSwipe
- import kotlin.math.roundToInt
- 
- /**
-@@ -40,11 +41,6 @@ fun CollapsingTopAppBar(
-     },
-     dark: Boolean = CouiTheme.isDark,
-     searchBar: (@Composable () -> Unit)? = null,
++++ /dev/null
+@@ -1,123 +0,0 @@
+-package com.xjtu.toolbox.ui.glass.coui
+-
+-import android.graphics.Paint
+-import android.graphics.Typeface
+-import androidx.compose.runtime.remember
+-import androidx.compose.foundation.layout.Box
+-import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.statusBarsPadding
+-import androidx.compose.foundation.text.BasicText
+-import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.SideEffect
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.graphics.TransformOrigin
+-import androidx.compose.ui.graphics.graphicsLayer
+-import androidx.compose.ui.layout.Layout
+-import androidx.compose.ui.platform.LocalDensity
+-import androidx.compose.ui.platform.LocalLayoutDirection
+-import androidx.compose.ui.unit.LayoutDirection
+-import androidx.compose.ui.unit.dp
+-import androidx.compose.ui.semantics.heading
+-import androidx.compose.ui.semantics.semantics
+-import androidx.compose.ui.text.style.TextOverflow
+-import kotlin.math.roundToInt
+-
+-/**
+- * 大标题与可选常驻搜索槽；省略搜索槽时，标题缩小后固定在顶栏，不淡出。
+- * state 的连接须挂在实际内容滚动容器的祖先。
+- * dark 只控制本顶栏，搜索槽由宿主传入相同模式或使用共同的局部主题；标题色 alpha 与动画相乘。
+- */
+-@Composable
+-fun CollapsingTopAppBar(
+-    modifier: Modifier = Modifier,
+-    state: CouiCollapsingAppBarState,
+-    searchState: CouiSearchBarState = rememberCouiSearchBarState(false),
+-    title: String,
+-    color: Color = Color.Unspecified,
+-    backdrop: CouiBackdrop = checkNotNull(LocalCouiBackdrop.current) {
+-        "顶栏需要显式 backdrop 或 ProvideCouiBackdrop 作用域"
+-    },
+-    dark: Boolean = CouiTheme.isDark,
+-    searchBar: (@Composable () -> Unit)? = null,
 -    /**
 -     * 只为标题那一小块挂东西（主界面底栏的「标题上左右滑切模块」，见
 -     * `Modifier.titleSwipeToSwitch`）。挂在标题节点上，搜索框、圆钮的手势不受影响。
 -     */
 -    titleModifier: Modifier = Modifier,
- ) {
-     val density = LocalDensity.current
-     val layoutDirection = LocalLayoutDirection.current
-@@ -92,7 +88,7 @@ fun CollapsingTopAppBar(
-             (state.contentOffsetPx / (30 * density.density)).coerceIn(0f, 1f),
-         topExtension = { with(density) { offset.toDp() } }) {
-         Layout(modifier = Modifier.statusBarsPadding(), content = {
+-) {
+-    val density = LocalDensity.current
+-    val layoutDirection = LocalLayoutDirection.current
+-    val hasSearchBar = searchBar != null
+-    val searchActive = hasSearchBar && searchState.active
+-    val titleColor = if (color == Color.Unspecified) CouiTheme.colorSchemeFor(dark).onSurface else color
+-    val titleStyle = if (hasSearchBar) CouiTopAppBarDefaults.expandedTitleTextStyle() else remember(density) {
+-        val typeface = Typeface.create(Typeface.create("sans-serif-semibold", Typeface.NORMAL), 700, false)
+-        couiTextStyle(typeface, 700, with(density) { CouiCollapsingAppBarDefaults.expandedTitleSize.toPx() },
+-            1f, includeFontPadding = false, density = density)
+-    }
+-    val descent = remember(titleStyle, density) { Paint().apply {
+-        typeface = Typeface.create(Typeface.create("sans-serif-semibold", Typeface.NORMAL),
+-            titleStyle.fontWeight?.weight ?: 700, false)
+-        textSize = with(density) { titleStyle.fontSize.toPx() }
+-    }.fontMetrics.descent }
+-    val titleHeight = with(density) {
+-        (if (hasSearchBar) CouiCollapsingAppBarDefaults.titleHeight else CouiCollapsingAppBarDefaults.titleOnlyHeight)
+-            .roundToPx().toFloat()
+-    }
+-    val collapsedHeight = with(density) { CouiCollapsingAppBarDefaults.collapsedTitleHeight.roundToPx().toFloat() }
+-    val titleBottom = with(density) { CouiCollapsingAppBarDefaults.titleBottom.toPx().toInt().toFloat() }
+-    val start = with(density) {
+-        (if (hasSearchBar) CouiCollapsingAppBarDefaults.titleStart else CouiCollapsingAppBarDefaults.titleOnlyStart)
+-            .toPx().toInt().toFloat()
+-    }
+-    val offset = state.offsetPx.coerceIn(0f, if (hasSearchBar) titleHeight else titleHeight - collapsedHeight)
+-    val f = (offset / (titleHeight - collapsedHeight)).coerceIn(0f, 1f)
+-    val titleFraction = if (hasSearchBar) f else CouiCollapsingAppBarDefaults.titleEasing.transform(f)
+-    val collapsedScale = if (hasSearchBar) .7f else
+-        CouiCollapsingAppBarDefaults.collapsedTitleSize / CouiCollapsingAppBarDefaults.expandedTitleSize
+-    val p = if (hasSearchBar) searchState.pageProgress.coerceIn(0f, 1f) else 0f
+-    SideEffect {
+-        state.updateRange(density, hasSearchBar, CouiCollapsingAppBarDefaults.titleOnlyHeight,
+-            CouiCollapsingAppBarDefaults.collapsedTitleHeight)
+-        state.updateSearch(hasSearchBar && searchState.expanded, searchActive)
+-    }
+-    CouiTopAppBarSurface(modifier.fillMaxWidth(), backdrop,
+-        referenceBlurRadius = with(density) { CouiCollapsingAppBarDefaults.referenceBlurRadiusPx.toDp() },
+-        bottomExtension = if (hasSearchBar) CouiCollapsingAppBarDefaults.searchBlurExtension
+-            else CouiCollapsingAppBarDefaults.titleOnlyBlurExtension,
+-        gradientSpeed = 3f,
+-        // 正文直接跟随已接受的滚动，标题保留弹簧跟随；模糊不能等标题追上后才补亮。
+-        backgroundAlpha = if (!hasSearchBar || searchActive) 1f else
+-            (state.contentOffsetPx / (30 * density.density)).coerceIn(0f, 1f),
+-        topExtension = { with(density) { offset.toDp() } }) {
+-        Layout(modifier = Modifier.statusBarsPadding(), content = {
 -            BasicText(title, titleModifier.semantics { heading() }.graphicsLayer {
-+            BasicText(title, Modifier.tabTitleSwipe().semantics { heading() }.graphicsLayer {
-                 alpha = if (hasSearchBar) (1f - f) * searchState.contentAlpha else 1f
-                 scaleX = (1f - (1f - collapsedScale) * titleFraction) *
-                     (if (hasSearchBar) .8f + .2f * searchState.contentAlpha else 1f)
+-                alpha = if (hasSearchBar) (1f - f) * searchState.contentAlpha else 1f
+-                scaleX = (1f - (1f - collapsedScale) * titleFraction) *
+-                    (if (hasSearchBar) .8f + .2f * searchState.contentAlpha else 1f)
+-                scaleY = scaleX
+-                translationY = -200f * p
+-                transformOrigin = TransformOrigin(if (layoutDirection == LayoutDirection.Rtl) 1f else 0f, 0f)
+-            }, style = titleStyle.copy(color = titleColor),
+-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+-            if (searchBar != null) Box(propagateMinConstraints = true) { searchBar() }
+-        }) { children, constraints ->
+-            val titleNode = children[0].measure(constraints.copy(minWidth = 0, minHeight = 0,
+-                maxWidth = (constraints.maxWidth - 2 * start.roundToInt()).coerceAtLeast(0)))
+-            val search = children.getOrNull(1)?.measure(constraints.copy(minWidth = constraints.maxWidth, minHeight = 0))
+-            val remainingTitle = (titleHeight - offset).coerceAtLeast(if (hasSearchBar) 0f else collapsedHeight)
+-            val searchY = remainingTitle
+-            layout(constraints.maxWidth, (searchY + (search?.height ?: 0)).roundToInt()) {
+-                val expandedY = if (hasSearchBar) titleHeight - titleBottom - titleNode.height + descent
+-                    else with(density) { CouiCollapsingAppBarDefaults.titleOnlyTop.toPx() }
+-                val collapsedY = titleHeight - collapsedHeight +
+-                    (collapsedHeight - titleNode.height * (if (hasSearchBar) 1f else collapsedScale)) / 2
+-                val titleY = expandedY + (collapsedY - expandedY) * titleFraction - offset
+-                titleNode.placeRelative((start - if (hasSearchBar) (8 * density.density) * f else 0f).roundToInt(),
+-                    titleY.roundToInt())
+-                search?.placeRelative(0, searchY.roundToInt())
+-            }
+-        }
+-    }
+-}
 diff --git a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/SegmentedControl.kt b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/SegmentedControl.kt
 index fc99c5b1..6079297c 100644
 --- a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/SegmentedControl.kt
