@@ -1,279 +1,1627 @@
+diff --git a/app/src/main/java/com/xjtu/toolbox/lms/LmsDownloadStore.kt b/app/src/main/java/com/xjtu/toolbox/lms/LmsDownloadStore.kt
+index 42766f2f..1afafffe 100644
+--- a/app/src/main/java/com/xjtu/toolbox/lms/LmsDownloadStore.kt
++++ b/app/src/main/java/com/xjtu/toolbox/lms/LmsDownloadStore.kt
+@@ -15,8 +15,6 @@ typealias LmsDownloadRecord = DownloadedFile
+ object LmsDownloadStore {
+     private const val PREFS = "lms_downloads"
+     private const val KEY_RECORDS = "records"
+-    private const val ZYXF_IDS_PREFS = "zyxf_download_ids"
+-    private const val HISTORY_LIMIT = 100
+     const val CATEGORY_LMS = DownloadedFile.CATEGORY_LMS
+     const val CATEGORY_TRANSCRIPT = DownloadedFile.CATEGORY_TRANSCRIPT
+     const val CATEGORY_OTHER = DownloadedFile.CATEGORY_OTHER
+@@ -28,22 +26,7 @@ object LmsDownloadStore {
+     const val RELATIVE_PATH_WITH_SLASH = "$RELATIVE_PATH/"
+     private const val LEGACY_RELATIVE_PATH = "Download/岱宗盒子/"
+ 
+-    fun getAll(context: Context): List<LmsDownloadRecord> =
+-        readDownloads(context, publishedOnly = false, includeOlderZyxf = false).orEmpty()
+-
+-    fun listForDownloadManager(context: Context): List<LmsDownloadRecord> =
+-        readDownloads(context, publishedOnly = false, includeOlderZyxf = true).orEmpty()
+-
+-    /** null 表示扫描失败，调用方应继续使用上一份结果。 */
+-    fun scanPublished(context: Context): List<LmsDownloadRecord>? =
+-        readDownloads(context, publishedOnly = true, includeOlderZyxf = true)
+-
+-    @Synchronized
+-    private fun readDownloads(
+-        context: Context,
+-        publishedOnly: Boolean,
+-        includeOlderZyxf: Boolean,
+-    ): List<LmsDownloadRecord>? {
++    fun getAll(context: Context): List<LmsDownloadRecord> {
+         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+             .getString(KEY_RECORDS, "[]") ?: "[]"
+         val stored = runCatching {
+@@ -59,51 +42,29 @@ object LmsDownloadStore {
+                             savedAt = item.optLong("savedAt"),
+                             category = item.optString("category", inferCategory(item.optString("name"), item.optString("mimeType"))),
+                             size = item.optLong("size"),
+-                            zyxfFileId = item.optInt("zyxfFileId").takeIf { it > 0 },
+                         )
+                     )
+                 }
+             }.sortedByDescending { it.savedAt }
+         }.getOrDefault(emptyList())
+-        val discovered = discoverDownloads(context) ?: return if (publishedOnly) null else stored
+-        val sourceIds = context.getSharedPreferences(ZYXF_IDS_PREFS, Context.MODE_PRIVATE).all
+-        val published = discovered.associateBy { it.uri }
+-        val history = stored.filter { (it.zyxfFileId == null && it.uri !in sourceIds) || it.uri in published }
+-        val merged = (history + discovered)
++        val discovered = discoverDownloads(context)
++        val merged = (stored + discovered)
+             .distinctBy { it.uri }
+-            .map { record ->
+-                val id = sourceIds[record.uri] as? Int ?: return@map record
+-                record.copy(category = CATEGORY_ZYXF, zyxfFileId = id)
+-            }
+             .sortedByDescending { it.savedAt }
+-        val capped = merged.take(HISTORY_LIMIT)
+-        if (capped != stored) save(context, capped)
+-
+-        // 通用历史有容量上限，学辅文件只要仍在下载目录中就可以打开和定位。
+-        return merged.mapIndexedNotNull { index, record ->
+-            if (index >= HISTORY_LIMIT && (!includeOlderZyxf || record.zyxfFileId == null)) {
+-                return@mapIndexedNotNull null
+-            }
+-            if (!publishedOnly) return@mapIndexedNotNull record
+-            val current = published[record.uri] ?: return@mapIndexedNotNull null
+-            record.copy(size = current.size)
++            .take(100)
++        if (merged.size != stored.size || merged.any { record -> stored.none { it.uri == record.uri } }) {
++            save(context, merged)
+         }
++        return merged
+     }
+ 
+-    @Synchronized
+     fun add(context: Context, record: LmsDownloadRecord) {
+-        val records = (listOf(record) + getAll(context).filterNot { it.uri == record.uri }).take(HISTORY_LIMIT)
++        val records = (listOf(record) + getAll(context).filterNot { it.uri == record.uri }).take(100)
+         save(context, records)
+     }
+ 
+-    @Synchronized
+-    fun remove(context: Context, uri: String, fileDeleted: Boolean) {
+-        if (fileDeleted) forgetZyxfId(context, uri)
+-        save(context, getAll(context).filterNot { it.uri == uri }.take(HISTORY_LIMIT))
+-    }
+-
+-    private fun forgetZyxfId(context: Context, uri: String) {
+-        context.getSharedPreferences(ZYXF_IDS_PREFS, Context.MODE_PRIVATE).edit().remove(uri).apply()
++    fun remove(context: Context, uri: String) {
++        save(context, getAll(context).filterNot { it.uri == uri })
+     }
+ 
+     /**
+@@ -137,7 +98,6 @@ object LmsDownloadStore {
+         fileName: String,
+         mimeType: String,
+         category: String = CATEGORY_OTHER,
+-        zyxfFileId: Int? = null,
+         write: (OutputStream) -> Long,
+     ): String? {
+         val mime = mimeType.ifBlank { "application/octet-stream" }
+@@ -149,50 +109,27 @@ object LmsDownloadStore {
+         }
+         val resolver = context.contentResolver
+         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: return null
+-        var published = false
+-        var registered = false
+         return try {
+             val size = resolver.openOutputStream(uri)?.use(write)
+                 ?: throw IOException("openOutputStream returned null")
+-            val record = LmsDownloadRecord(
+-                name = fileName,
+-                mimeType = mime,
+-                uri = uri.toString(),
+-                savedAt = System.currentTimeMillis(),
+-                category = category,
+-                size = size,
+-                zyxfFileId = zyxfFileId,
+-            )
+             cv.clear()
+             cv.put(MediaStore.Downloads.IS_PENDING, 0)
+-            synchronized(this) {
+-                if (zyxfFileId != null) {
+-                    // 资料 ID 写入独立登记表，通用历史只会从已发布文件中导入这条记录。
+-                    registered = true
+-                    val ids = context.getSharedPreferences(ZYXF_IDS_PREFS, Context.MODE_PRIVATE)
+-                    if (!ids.edit().putInt(record.uri, zyxfFileId).commit()) {
+-                        throw IOException("Could not persist the download record")
+-                    }
+-                }
+-                if (resolver.update(uri, cv, null, null) != 1) {
+-                    throw IOException("Could not publish the download")
+-                }
+-                if (zyxfFileId == null) {
+-                    add(context, record)
+-                } else {
+-                    // 发布成功后也更新历史，供之后 MediaStore 查询失败时读取。
+-                    // 学辅 ID 已持久化，历史写入失败仍能从 MediaStore 恢复。
+-                    runCatching { add(context, record) }
+-                }
+-                published = true
+-            }
++            resolver.update(uri, cv, null, null)
++            add(
++                context,
++                LmsDownloadRecord(
++                    name = fileName,
++                    mimeType = mime,
++                    uri = uri.toString(),
++                    savedAt = System.currentTimeMillis(),
++                    category = category,
++                    size = size,
++                )
++            )
+             uri.toString()
+-        } catch (_: Exception) {
++        } catch (e: Exception) {
++            resolver.delete(uri, null, null)
+             null
+-        } finally {
+-            if (!published && runCatching { resolver.delete(uri, null, null) }.isSuccess && registered) {
+-                forgetZyxfId(context, uri.toString())
+-            }
+         }
+     }
+ 
+@@ -207,7 +144,6 @@ object LmsDownloadStore {
+                     .put("savedAt", record.savedAt)
+                     .put("category", record.category)
+                     .put("size", record.size)
+-                    .put("zyxfFileId", record.zyxfFileId)
+             )
+         }
+         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+@@ -216,7 +152,7 @@ object LmsDownloadStore {
+             .apply()
+     }
+ 
+-    private fun discoverDownloads(context: Context): List<LmsDownloadRecord>? = runCatching {
++    private fun discoverDownloads(context: Context): List<LmsDownloadRecord> = runCatching {
+         val projection = arrayOf(
+             MediaStore.Downloads._ID,
+             MediaStore.Downloads.DISPLAY_NAME,
+@@ -230,7 +166,7 @@ object LmsDownloadStore {
+         context.contentResolver.query(
+             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+             projection,
+-            "${MediaStore.Downloads.RELATIVE_PATH} IN (?, ?) AND ${MediaStore.Downloads.IS_PENDING} = 0",
++            "${MediaStore.Downloads.RELATIVE_PATH} IN (?, ?)",
+             arrayOf(RELATIVE_PATH_WITH_SLASH, LEGACY_RELATIVE_PATH),
+             "${MediaStore.Downloads.DATE_ADDED} DESC"
+         )?.use { cursor ->
+@@ -261,8 +197,8 @@ object LmsDownloadStore {
+                     )
+                 }
+             }
+-        }
+-    }.getOrNull()
++        }.orEmpty()
++    }.getOrDefault(emptyList())
+ 
+     fun publicDisplayPath(): String = "${Environment.DIRECTORY_DOWNLOADS}/$PUBLIC_DIR_NAME/"
+ 
+diff --git a/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt b/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt
+index af7a827d..b29ef83c 100644
+--- a/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt
++++ b/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt
+@@ -320,7 +320,7 @@ internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute)
+ 
+ /** 移出底栏的学辅资料站。 */
+ @Composable
+-internal fun ZyxfRoutePage(onBack: () -> Unit, onLocateDownload: (String) -> Unit) {
++internal fun ZyxfRoutePage(onBack: () -> Unit) {
+     val tabBottomPadding = LocalTabBottomPadding.current
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+     val context = LocalContext.current
+@@ -347,7 +347,6 @@ internal fun ZyxfRoutePage(onBack: () -> Unit, onLocateDownload: (String) -> Uni
+             contentPadding = PaddingValues(bottom = tabBottomPadding),
+             scrollBehavior = scrollBehavior,
+             contentTopPadding = topPadding,
+-            onLocateDownload = onLocateDownload,
+         )
+     }
+ }
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt b/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
-index d61d860a..8ddd681c 100644
+index e1aa3acc..b2a81d07 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
-@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableLongStateOf
- import androidx.compose.runtime.mutableStateOf
- import androidx.compose.runtime.remember
- import androidx.compose.runtime.rememberCoroutineScope
-+import androidx.compose.runtime.rememberUpdatedState
- import androidx.compose.runtime.setValue
- import androidx.compose.ui.Alignment
- import androidx.compose.ui.input.pointer.pointerInput
-@@ -147,6 +148,7 @@ import com.xjtu.toolbox.ui.glass.couiContentTrack
+@@ -148,7 +148,6 @@ import com.xjtu.toolbox.ui.glass.couiContentTrack
  import com.xjtu.toolbox.ui.isWideLayout
  import com.xjtu.toolbox.ui.rememberHaptics
  import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-+import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
+-import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
  import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
  import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
  import com.xjtu.toolbox.zyxf.AndroidZyxfPreview
-@@ -423,6 +425,33 @@ internal fun MainScreen(
-         }
-     }
+@@ -804,7 +803,6 @@ internal fun MainScreen(
+                         scrollBehavior = toolsScrollBehavior,
+                         contentTopPadding = insets.contentTopPadding,
+                         searchInTopBar = true,
+-                        onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) },
+                     )
  
-+    /**
-+     * 标题上左右划切模块：`+1` = 去右边那一格，`-1` = 回左边那一格，到头了原地不动。
-+     *
-+     * 按**当前底栏的实际顺序**走（用户可以把格子移进移出、改顺序），不按 `BottomTab` 的枚举序：
-+     * 那样「往右划」在改过底栏之后会跳到看起来在左边的格子上去。选中的是放上来的子页时
-+     * （不在 `bar` 里）也按它的 id 找不到位置，就什么都不做——子页自带顶栏，没有这一档。
-+     *
-+     * 底下这个 lambda 的身份必须稳定（它进的是 `staticCompositionLocalOf`，一换就会让整页重组），
-+     * 所以闭包里读的一律是 `rememberUpdatedState` 的转发，**不直接捕获**任何非 state 的引用：
-+     * `bar` / 当前格 / [onSelectTab] 三者都会随底栏配置变化而变，只冻住前两个的话，
-+     * 划到某一格时跑的仍是旧回调（它内部判的是旧的当前格），打开的样子会和点底栏不一致。
-+     */
-+    val barNow by rememberUpdatedState(bar)
-+    val selectedIdNow by rememberUpdatedState(selectedBarTab().id)
-+    val onSelectNow by rememberUpdatedState(onSelectTab)
-+    val titleSwipeStep: ((Int) -> Unit)? = if (bar.size > 1) {
-+        remember {
-+            { step: Int ->
-+                val ids = barNow.map { it.id }
-+                val from = ids.indexOf(selectedIdNow)
-+                val to = if (from < 0) -1 else (from + step).coerceIn(0, ids.lastIndex)
-+                // 走和点底栏那一格同一条回调（它收的是共享壳那边的格子），这里转一手
-+                if (to >= 0 && to != from) barNow.getOrNull(to)?.let { onSelectNow(it.shellTab()) }
-+            }
-+        }
-+    } else null
-+
-     // 小岱那一格的自绘（会动的机器人 + 气泡的锚点）；小岱不在栏上时锚点作废
-     var pidaiAnchor by remember { mutableStateOf<Rect?>(null) }
-     val tabArt = remember(shellTabs) {
-@@ -508,6 +537,8 @@ internal fun MainScreen(
-         }
-     }
- 
-+    // 标题上左右滑切模块这一档只在这几格之间成立，宿主把「怎么走」交给它们（见 LocalTitleSwipeStep）
-+    CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalTitleSwipeStep provides titleSwipeStep) {
-     AppShell(
-         nav = navState,
-         rootModifier = Modifier
-@@ -795,6 +826,7 @@ internal fun MainScreen(
-             }
-         },
-     )
-+    }
- }
- 
- /** 选中的那一格；选中的 id 已不在底栏上（刚被移走）时按第一格算。 */
-@@ -1009,6 +1041,9 @@ private fun MainTopBar(
+                     BottomTab.PROFILE.name -> ProfileTab(
+@@ -1042,9 +1040,9 @@ private fun MainTopBar(
      onSettings: () -> Unit,
  ) {
      val color = if (glassStyle) Color.Transparent else MiuixTheme.colorScheme.surface
-+    // 底栏那几格的标题上都能左右划换模块；手势只落在标题这一小块上，
-+    // 右侧圆钮与下面的搜索框 / 分段控件各归各的
-+    val titleSwipe = Modifier.titleSwipeToSwitch()
+-    // 底栏那几格的标题上都能左右划换模块；手势只落在标题这一小块上，
+-    // 右侧圆钮与下面的搜索框 / 分段控件各归各的
+-    val titleSwipe = Modifier.titleSwipeToSwitch()
++    // 标题上左右滑换模块不在这里挂：`CouiPageTopAppBar` / `CollapsingTopAppBar` 内部按
++    // `LocalTabRoot` 自己判断（底栏上的一格才挂，压栈页不挂），见 `Modifier.tabTitleSwipe`。
++    // 这样原生四格和用户从首页挑进底栏的任意子页走的是同一条路，不会漏。
      // 首页没有顶栏（标题「岱宗盒子」没有信息量）：按钮挪进首页内容里，状态栏留白由 Scaffold 的 insets 给；
      // 放到底栏上的子页自带顶栏
      if (selectedTab == null || selectedTab == BottomTab.HOME) return
-@@ -1018,6 +1053,7 @@ private fun MainTopBar(
+@@ -1054,7 +1052,6 @@ private fun MainTopBar(
              scrollBehavior = couiScrollBehavior,
              color = color,
              pageBackdrop = LocalCouiPageBackdrop.current,
-+            titleModifier = titleSwipe,
+-            titleModifier = titleSwipe,
              navigationIcon = { agentNavIcon?.invoke() },
              actions = { agentActions?.invoke(this) },
          )
-@@ -1049,6 +1085,7 @@ private fun MainTopBar(
+@@ -1086,7 +1083,6 @@ private fun MainTopBar(
                  backdrop = pageBackdrop ?: solid!!,
                  dark = LocalIsDarkTheme.current,
                  searchBar = toolsSearchBar,
-+                titleModifier = titleSwipe,
+-                titleModifier = titleSwipe,
              )
          }
          return
-@@ -1061,6 +1098,7 @@ private fun MainTopBar(
+@@ -1099,7 +1095,6 @@ private fun MainTopBar(
              color = color,
              scrollBehavior = couiScrollBehavior,
              pageBackdrop = LocalCouiPageBackdrop.current,
-+            titleModifier = titleSwipe,
+-            titleModifier = titleSwipe,
              actions = { courseActions?.invoke(this) },
              bottomContent = {
                  // 标签行、周标题栏和顶栏是一整块玻璃，分开画接缝处会有模糊边
-@@ -1080,6 +1118,7 @@ private fun MainTopBar(
+@@ -1119,7 +1114,6 @@ private fun MainTopBar(
          largeTitle = title,
          scrollBehavior = couiScrollBehavior,
          pageBackdrop = LocalCouiPageBackdrop.current,
-+        titleModifier = titleSwipe,
+-        titleModifier = titleSwipe,
          actions = {
              if (selectedTab == BottomTab.PROFILE) {
                  ScanAction(onScan = onScan)
+diff --git a/app/src/main/java/com/xjtu/toolbox/media/AppDownloadManagerScreen.kt b/app/src/main/java/com/xjtu/toolbox/media/AppDownloadManagerScreen.kt
+index a1b10880..477a5f47 100644
+--- a/app/src/main/java/com/xjtu/toolbox/media/AppDownloadManagerScreen.kt
++++ b/app/src/main/java/com/xjtu/toolbox/media/AppDownloadManagerScreen.kt
+@@ -6,7 +6,7 @@ import androidx.compose.ui.platform.LocalContext
+ 
+ /** 下载管理那一屏在 Android 侧的装配 —— `:core` 的 [DownloadManagerScreen] 由这里填上宿主能力。 */
+ @Composable
+-fun AppDownloadManagerScreen(onBack: () -> Unit, focusFileUri: String? = null) {
++fun AppDownloadManagerScreen(onBack: () -> Unit) {
+     val context = LocalContext.current
+     val manager = remember(context) { AppDownloadManager.getInstance(context) }
+     val files = remember(context) { AppDownloadedFilesHost(context) }
+@@ -18,6 +18,5 @@ fun AppDownloadManagerScreen(onBack: () -> Unit, focusFileUri: String? = null) {
+         dirInfo = dirInfo,
+         files = files,
+         onPlayTask = { openReplayFile(context, it) },
+-        focusFileUri = focusFileUri,
+     )
+ }
+diff --git a/app/src/main/java/com/xjtu/toolbox/media/AppDownloadedFilesHost.kt b/app/src/main/java/com/xjtu/toolbox/media/AppDownloadedFilesHost.kt
+index 02120164..be5590c3 100644
+--- a/app/src/main/java/com/xjtu/toolbox/media/AppDownloadedFilesHost.kt
++++ b/app/src/main/java/com/xjtu/toolbox/media/AppDownloadedFilesHost.kt
+@@ -18,7 +18,7 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
+     private val appContext = context.applicationContext
+ 
+     override suspend fun list(): List<DownloadedFile> = withContext(Dispatchers.IO) {
+-        LmsDownloadStore.listForDownloadManager(appContext)
++        LmsDownloadStore.getAll(appContext)
+     }
+ 
+     /** 思源附件卡用它判「这份已经下过了」，判中了就打开而不是再下一份。 */
+@@ -27,20 +27,14 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
+             LmsDownloadStore.getAll(appContext).firstOrNull { it.matchesUpload(name, size) }
+         }
+ 
+-    override fun open(record: DownloadedFile) {
+-        openDownloadedFile(appContext, android.net.Uri.parse(record.uri), record.mimeType)
+-    }
+-
+-    fun openUri(ref: String): Boolean {
+-        val uri = android.net.Uri.parse(ref)
+-        val mimeType = runCatching { appContext.contentResolver.getType(uri) }.getOrNull() ?: return false
+-        return openDownloadedFile(appContext, uri, mimeType)
+-    }
++    override fun open(record: DownloadedFile) = openDownloadedFile(appContext, record)
+ 
+     override suspend fun delete(record: DownloadedFile) {
+         withContext(Dispatchers.IO) {
+-            val deleted = appContext.contentResolver.delete(android.net.Uri.parse(record.uri), null, null) > 0
+-            LmsDownloadStore.remove(appContext, record.uri, fileDeleted = deleted)
++            runCatching {
++                appContext.contentResolver.delete(android.net.Uri.parse(record.uri), null, null)
++            }
++            LmsDownloadStore.remove(appContext, record.uri)
+         }
+     }
+ }
+@@ -57,20 +51,21 @@ fun appDownloadDirInfo(): DownloadDirInfo = DownloadDirInfo(
+ )
+ 
+ /** 打开一个文件类下载。[context] 是 Application，启动选择器必须带 NEW_TASK，否则直接抛异常。 */
+-private fun openDownloadedFile(context: Context, uri: android.net.Uri, mimeType: String?): Boolean =
++private fun openDownloadedFile(context: Context, record: DownloadedFile) {
+     runCatching {
+         val intent = Intent(Intent.ACTION_VIEW).apply {
+             setDataAndType(
+-                uri,
+-                mimeType.orEmpty().ifBlank { "*/*" },
++                android.net.Uri.parse(record.uri),
++                record.mimeType.ifBlank { "*/*" },
+             )
+             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+         }
+         context.startActivity(Intent.createChooser(intent, "打开文件").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+     }.onFailure {
+-        Log.w(TAG, "open $uri failed", it)
++        Log.w(TAG, "open ${record.uri} failed", it)
+         android.widget.Toast.makeText(context, "文件已被移动或删除", android.widget.Toast.LENGTH_SHORT).show()
+-    }.isSuccess
++    }
++}
+ 
+ /** 播放一个已下载完的回放文件。 */
+ fun openReplayFile(context: Context, task: DownloadTask) {
+diff --git a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
+index baa2101c..30657474 100644
+--- a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
++++ b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
+@@ -161,8 +161,7 @@ class AppPageDeps(
+  */
+ fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
+     is AppRoute.Main, is AppRoute.PaymentCode, is AppRoute.Schedule, is AppRoute.Agent, is AppRoute.Zyxf -> false
+-    is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail,
+-    is AppRoute.GrowthBusiness, is AppRoute.DownloadManager -> true
++    is AppRoute.Lms, is AppRoute.Jiaocai1Reader, is AppRoute.Browser, is AppRoute.CommunityPost, is AppRoute.NoticeDetail, is AppRoute.GrowthBusiness -> true
+     else -> route in standaloneHostedRoutes
+ }
+ 
+@@ -171,7 +170,7 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
+     AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport, AppRoute.SuperApp,
+     AppRoute.StudentGrowth, AppRoute.GrowthMessages, AppRoute.GrowthServices, AppRoute.HolidayRegistration, AppRoute.OffCampusHousing,
+     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
+-    AppRoute.Transcript, AppRoute.Venue, AppRoute.Jiaocai,
++    AppRoute.Transcript, AppRoute.Venue, AppRoute.DownloadManager, AppRoute.Jiaocai,
+     AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
+     AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
+     AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
+@@ -361,7 +360,7 @@ fun NavEntryBuilder.appPageEntries(
+             AgentRoutePage(loginState, onNavigate = router::open, onBack = back)
+         }
+         page<AppRoute.Zyxf>(transition = expand(AppRoute.Zyxf::class)) {
+-            ZyxfRoutePage(onBack = back, onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) })
++            ZyxfRoutePage(onBack = back)
+         }
+ 
+         page<AppRoute.EmptyRoom>(transition = expand(AppRoute.EmptyRoom::class)) {
+@@ -611,8 +610,8 @@ fun NavEntryBuilder.appPageEntries(
+                 )
+             }
+         }
+-        page<AppRoute.DownloadManager>(transition = expand(AppRoute.DownloadManager::class)) { route ->
+-            AppDownloadManagerScreen(onBack = back, focusFileUri = route.focusFileUri)
++        page<AppRoute.DownloadManager>(transition = expand(AppRoute.DownloadManager::class)) {
++            AppDownloadManagerScreen(onBack = back)
+         }
+         page<AppRoute.Lms>(transition = expand(AppRoute.Lms::class)) { route ->
+             val manager = loginState.sessionManager
 diff --git a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-index af069828..318476fd 100644
+index a85a7159..318476fd 100644
 --- a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-@@ -40,10 +40,9 @@ object AppChangelog {
+@@ -40,9 +40,6 @@ object AppChangelog {
                  "🏫" to "新增「成长支持」原生服务目录、学校事务消息和各类业务页面；支持假期、住宿、资料维护、奖助贷款、问卷评价、课程与成长记录等，使用学校动态字段及独立会话，开放状态与可办事项以页面提示为准",
                  "⭐" to "成长支持采用与移动交大一致的分类宫格；点击服务直接进入，长按收藏或取消收藏，收藏以同款分类宫格展示并同步学校；事务消息统一纳入消息收纳",
                  "📅" to "系统日历可在日程页「更多」里开关、选择要显示的日历；点日程能跳到系统日历或存成自建日程，支持导入 ICS；首页下一项、总览也会显示，小组件和小岱按需打开",
 -                "📥" to "下载管理支持左滑删除、按来源折叠和按组全选",
+-                "📂" to "学辅资料下载完成后会显示提示，可通过文件夹按钮在下载管理中定位，再点文件时用本机应用打开",
 -                "📅" to "日程切换今日、周视图和学期时，顶部标签栏随切周箭头平滑伸缩",
                  "🧩" to "安装、更新插件时立即弹窗，显示新旧版本、更新说明和进度",
                  "🛠️" to "修复连续点标签会停在原来那一页；修整一批代码扫描发现的小问题；校历原图会重新下载一次",
-+                "👆" to "同一时间有几门课时，往那个格子里划只翻这几门课，课表不再跟着跳到隔壁周；首页和日程、学辅、我的的标题左右划就能换模块",
+                 "👆" to "同一时间有几门课时，往那个格子里划只翻这几门课，课表不再跟着跳到隔壁周；首页和日程、学辅、我的的标题左右划就能换模块",
+diff --git a/app/src/main/java/com/xjtu/toolbox/update/AppUpdater.kt b/app/src/main/java/com/xjtu/toolbox/update/AppUpdater.kt
+index 19689cc0..19309313 100644
+--- a/app/src/main/java/com/xjtu/toolbox/update/AppUpdater.kt
++++ b/app/src/main/java/com/xjtu/toolbox/update/AppUpdater.kt
+@@ -41,13 +41,6 @@ enum class UpdateTrack(
+     val includesBeta: Boolean get() = this == BETA || this == DEV
+     val includesDev: Boolean get() = this == DEV
+ 
+-    /**
+-     * 是否读 Cloudflare 上的 `preview.json`。
+-     * 那份清单装的是 beta：dev 只挂 GitHub Releases、不传 R2，所以 DEV 轨道不能把它并进候选，
+-     * 否则同核心的 beta 会按语义号（dev < beta）把更靠前的 dev 顶掉。
+-     */
+-    val readsPreviewManifest: Boolean get() = this == BETA
+-
+     companion object {
+         fun fromKey(raw: String?): UpdateTrack = when (raw?.trim()?.lowercase()) {
+             "beta", "preview" -> BETA
+@@ -154,10 +147,9 @@ object AppUpdater {
+         if (normalizeChannel(channel) == CHANNEL_GITHUB) {
+             fetchGithubLatest(track)
+         } else {
+-            val r2 = fetchCloudflareLatest(track.readsPreviewManifest)
++            val r2 = fetchCloudflareLatest(track.includesBeta)
+             if (track.includesDev) {
+                 // dev 仅托管在 GitHub Releases（不传 Cloudflare R2），因此需额外查 GitHub 并与 R2 结果取新者。
+-                // R2 这边只贡献 stable.json：dev 轨道不读 preview.json，那份是 beta 的清单。
+                 val gh = fetchFallbackLatest(UpdateTrack.DEV)
+                 pickNewerUpdateInfo(r2, gh) ?: error("检查更新失败")
+             } else {
+@@ -272,7 +264,7 @@ object AppUpdater {
+     ): AppUpdateInfo? {
+         val latest = fetchLatest(channel, track)
+         return latest.takeIf {
+-            isNewerUpdate(BuildConfig.VERSION_NAME, it, track)
++            isNewerUpdate(BuildConfig.VERSION_NAME, it)
+         }
+     }
+ 
+@@ -282,44 +274,8 @@ object AppUpdater {
+         includePreview: Boolean,
+     ): AppUpdateInfo? = check(channel, if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE)
+ 
+-    /**
+-     * 远端是否比本机新。
+-     *
+-     * [UpdateTrack.DEV] 下，同一核心版本的 dev 一律比 beta 新：beta 是从 dev 某次提交切出来的
+-     * 快照，同核心内 dev 只会更靠前。这条只影响「本机装的是 beta、切到 dev 轨道」的场景，
+-     * 跨核心仍按核心号比。语义号比较器把 dev 排在 beta 前面（dev < beta），公告也在用它，
+-     * 所以在这里单独处理，不去改 [BulletinRules.compareVersions]。
+-     */
+-    internal fun isNewerUpdate(
+-        current: String,
+-        candidate: AppUpdateInfo,
+-        track: UpdateTrack = UpdateTrack.STABLE,
+-    ): Boolean {
+-        if (track == UpdateTrack.DEV) {
+-            compareDevAheadOfBeta(current, candidate.version)?.let { return it < 0 }
+-        }
+-        return BulletinRules.compareVersions(current, candidate.version) < 0
+-    }
+-
+-    /**
+-     * 同核心、两边都带预发布后缀时按「dev 比 beta 新」给序；跨核心或有一边是正式版时返回 null，
+-     * 交给语义号比较（正式版同核心仍高于任何预发布版）。
+-     */
+-    private fun compareDevAheadOfBeta(current: String, candidate: String): Int? {
+-        val a = current.trim()
+-        val b = candidate.trim()
+-        val dashA = a.indexOf('-')
+-        val dashB = b.indexOf('-')
+-        if (dashA < 0 || dashB < 0) return null
+-        if (a.substring(0, dashA) != b.substring(0, dashB)) return null
+-        val stageA = a.substring(dashA + 1).substringBefore('.').lowercase()
+-        val stageB = b.substring(dashB + 1).substringBefore('.').lowercase()
+-        return when {
+-            stageA == "dev" && stageB == "beta" -> 1   // 本机是 dev、候选是 beta：候选更旧
+-            stageA == "beta" && stageB == "dev" -> -1  // 本机是 beta、候选是 dev：候选更新
+-            else -> null
+-        }
+-    }
++    internal fun isNewerUpdate(current: String, candidate: AppUpdateInfo): Boolean =
++        BulletinRules.compareVersions(current, candidate.version) < 0
+ 
+     internal fun isDevPrerelease(version: String, tagName: String = ""): Boolean {
+         val v = version.trim().lowercase()
+@@ -327,29 +283,6 @@ object AppUpdater {
+         return "-dev." in v || v.endsWith("-dev") || t.startsWith("dev-")
+     }
+ 
+-    /**
+-     * 预发布版在当前轨道里该不该进候选；该进就返回版本号（CI 约定 name 是完整版本号，
+-     * 如 6.3.1-beta.1 / 6.3.1-dev.1），不该进返回 null。
+-     *
+-     * DEV 轨道只收 dev：beta 是 dev 某次提交切出来的快照，同核心内比最新的 dev 旧，
+-     * 放进候选会被语义号（dev < beta）顶掉，表现为「dev 新版本检测不到」和 beta/dev 之间横跳。
+-     */
+-    private fun prereleaseVersionFor(
+-        track: UpdateTrack,
+-        name: String,
+-        tagName: String,
+-        hasApk: Boolean,
+-    ): String? {
+-        if (track == UpdateTrack.STABLE) return null
+-        // 预览版必须有 apk asset
+-        if (!hasApk) return null
+-        if (name.isBlank()) return null
+-        val isDev = isDevPrerelease(name, tagName)
+-        if (isDev && !track.includesDev) return null
+-        if (!isDev && track == UpdateTrack.DEV) return null
+-        return name
+-    }
+-
+     /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
+     fun pickRelease(
+         releases: JsonArray,
+@@ -396,12 +329,13 @@ object AppUpdater {
+ 
+             val version: String
+             if (isPrerelease) {
+-                version = prereleaseVersionFor(
+-                    track = track,
+-                    name = name,
+-                    tagName = tagName,
+-                    hasApk = apkAsset != null && !downloadUrl.isNullOrBlank(),
+-                ) ?: continue
++                if (track == UpdateTrack.STABLE) continue
++                // 预览版必须有 apk asset
++                if (apkAsset == null || downloadUrl.isNullOrBlank()) continue
++                // 预览版版本号从 name 取（CI 约定 name 为完整版本号，如 6.3.1-beta.1 / 6.3.1-dev.1）
++                if (name.isBlank()) continue
++                if (isDevPrerelease(name, tagName) && !track.includesDev) continue
++                version = name
+             } else {
+                 // 正式版
+                 val ver = tagName.removePrefix("v").trim()
+diff --git a/app/src/main/java/com/xjtu/toolbox/zyxf/AndroidZyxf.kt b/app/src/main/java/com/xjtu/toolbox/zyxf/AndroidZyxf.kt
+index e2a5b81d..3410426d 100644
+--- a/app/src/main/java/com/xjtu/toolbox/zyxf/AndroidZyxf.kt
++++ b/app/src/main/java/com/xjtu/toolbox/zyxf/AndroidZyxf.kt
+@@ -4,10 +4,8 @@ import android.content.Context
+ import android.content.Intent
+ import android.net.Uri
+ import android.webkit.MimeTypeMap
+-import android.widget.Toast
+ import androidx.compose.runtime.Composable
+ import com.xjtu.toolbox.lms.LmsDownloadStore
+-import com.xjtu.toolbox.media.AppDownloadedFilesHost
+ import java.io.OutputStream
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Box
+@@ -29,13 +27,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
+ class AndroidZyxfSaver(
+     context: Context,
+     private val category: String = LmsDownloadStore.CATEGORY_ZYXF,
+-    private val fileId: Int? = null,
+ ) : ZyxfSaver {
+ 
+     private val appContext = context.applicationContext
+ 
+     override fun save(fileName: String, mimeType: String, write: (OutputStream) -> Long): String? =
+-        LmsDownloadStore.saveStream(appContext, fileName, mimeType, category, fileId, write)
++        LmsDownloadStore.saveStream(appContext, fileName, mimeType, category, write)
+ }
+ 
+ /** 学辅页在 Android 上的差异：下载进公共 Downloads，分享走系统分享面板。 */
+@@ -43,20 +40,6 @@ fun androidZyxfHost(context: Context): ZyxfBrowseHost {
+     val app = context.applicationContext
+     return object : ZyxfBrowseHost {
+         override val saver: ZyxfSaver = AndroidZyxfSaver(app)
+-        private val downloadedFilesHost = AppDownloadedFilesHost(app)
+-
+-        override fun saverFor(entry: ZyxfApi.Entry): ZyxfSaver = AndroidZyxfSaver(app, fileId = entry.id)
+-
+-        override fun downloadedFiles(): List<ZyxfLocalFile>? =
+-            LmsDownloadStore.scanPublished(app)
+-                ?.filter { it.category == LmsDownloadStore.CATEGORY_ZYXF }
+-                ?.map { ZyxfLocalFile(it.zyxfFileId, it.name, it.size, it.uri) }
+-
+-        override fun openDownloaded(ref: String): Boolean = downloadedFilesHost.openUri(ref)
+-
+-        override fun notifyDownloadComplete() {
+-            Toast.makeText(app, "下载完成，已保存到下载", Toast.LENGTH_SHORT).show()
+-        }
+ 
+         override val share: (ZyxfApi.Entry, String) -> Unit = { entry, uri ->
+             val send = Intent(Intent.ACTION_SEND).apply {
+@@ -81,18 +64,11 @@ object AndroidZyxfPreview : ZyxfPreviewHost {
+         file: ZyxfApi.Entry?,
+         onDismiss: () -> Unit,
+         onDownload: (ZyxfApi.Entry) -> Unit,
+-        downloadState: (ZyxfApi.Entry) -> String?,
+-        locateDownload: (ZyxfApi.Entry) -> (() -> Unit)?,
+-    ) = ZyxfPreviewSheet(file, onDismiss, onDownload, downloadState, locateDownload)
++        downloadState: (Int) -> String?,
++    ) = ZyxfPreviewSheet(file = file, onDismiss = onDismiss, onDownload = onDownload, downloadState = downloadState)
+ 
+     @Composable
+-    override fun Pane(
+-        file: ZyxfApi.Entry,
+-        onBack: () -> Unit,
+-        onDownload: () -> Unit,
+-        downloadState: String?,
+-        onLocateDownload: (() -> Unit)?,
+-    ) =
++    override fun Pane(file: ZyxfApi.Entry, onBack: () -> Unit, onDownload: () -> Unit, downloadState: String?) =
+         PreviewContent(
+             fileId = file.id,
+             fileName = file.name,
+@@ -100,7 +76,6 @@ object AndroidZyxfPreview : ZyxfPreviewHost {
+             onBack = onBack,
+             onDownload = onDownload,
+             downloadState = downloadState,
+-            onLocateDownload = onLocateDownload,
+             embedded = true,
+         )
+ }
+diff --git a/app/src/main/java/com/xjtu/toolbox/zyxf/ZyxfPreviewScreen.kt b/app/src/main/java/com/xjtu/toolbox/zyxf/ZyxfPreviewScreen.kt
+index 3537c4b6..40aaf185 100644
+--- a/app/src/main/java/com/xjtu/toolbox/zyxf/ZyxfPreviewScreen.kt
++++ b/app/src/main/java/com/xjtu/toolbox/zyxf/ZyxfPreviewScreen.kt
+@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.filled.Close
++import androidx.compose.material.icons.filled.CheckCircle
+ import androidx.compose.material.icons.filled.Download
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+@@ -96,8 +97,7 @@ fun ZyxfPreviewSheet(
+     file: ZyxfApi.Entry?,
+     onDismiss: () -> Unit,
+     onDownload: (ZyxfApi.Entry) -> Unit,
+-    downloadState: (ZyxfApi.Entry) -> String?,
+-    locateDownload: (ZyxfApi.Entry) -> (() -> Unit)?,
++    downloadState: (Int) -> String? = { null },
+ ) {
+     var last by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<ZyxfApi.Entry?>(null) }
+     if (file != null) last = file
+@@ -119,8 +119,7 @@ fun ZyxfPreviewSheet(
+                     sizeBytes = shown.sizeBytes,
+                     onBack = onDismiss,
+                     onDownload = { onDownload(shown) },
+-                    downloadState = downloadState(shown),
+-                    onLocateDownload = locateDownload(shown),
++                    downloadState = downloadState(shown.id),
+                     embedded = true,
+                     showClose = false,
+                 )
+@@ -145,7 +144,6 @@ internal fun PreviewContent(
+     onBack: () -> Unit,
+     onDownload: () -> Unit,
+     downloadState: String? = null,
+-    onLocateDownload: (() -> Unit)? = null,
+     embedded: Boolean = false,
+     showClose: Boolean = true,
+ ) {
+@@ -266,17 +264,17 @@ internal fun PreviewContent(
+                     }
+                 }
+             }
+-            PreviewDownloadBar(downloadState, onDownload, onLocateDownload)
++            PreviewDownloadBar(downloadState, onDownload)
+         }
+     }
+ }
+ 
+ /** 在预览所在层显示持久反馈，弹窗不会把列表里的下载结果盖住。 */
+ @Composable
+-private fun PreviewDownloadBar(state: String?, onDownload: () -> Unit, onLocateDownload: (() -> Unit)?) {
++private fun PreviewDownloadBar(state: String?, onDownload: () -> Unit) {
+     val downloading = state == DOWNLOADING
+     val failed = state == "下载失败"
+-    val saved = state == ZYXF_DOWNLOADED && onLocateDownload != null
++    val saved = state != null && !downloading && !failed
+     HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.5f))
+     Row(
+         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+@@ -290,7 +288,7 @@ private fun PreviewDownloadBar(state: String?, onDownload: () -> Unit, onLocateD
+             Text(
+                 when {
+                     downloading -> "正在下载原文件…"
+-                    saved -> ZYXF_DOWNLOADED
++                    saved -> "下载成功"
+                     failed -> "下载失败，请重试"
+                     else -> "下载原文件"
+                 },
+@@ -308,9 +306,7 @@ private fun PreviewDownloadBar(state: String?, onDownload: () -> Unit, onLocateD
+                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
              )
-         ),
-         "6.3.0" to VersionChangelog(
-diff --git a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/TitleSwipeGestureJvmTest.kt b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/TitleSwipeGestureJvmTest.kt
-new file mode 100644
-index 00000000..ddf2cdf6
---- /dev/null
-+++ b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/TitleSwipeGestureJvmTest.kt
-@@ -0,0 +1,97 @@
-+package com.xjtu.toolbox.desktop
-+
-+import androidx.compose.foundation.background
-+import androidx.compose.foundation.layout.Box
-+import androidx.compose.foundation.layout.Column
-+import androidx.compose.foundation.layout.fillMaxSize
-+import androidx.compose.foundation.layout.fillMaxWidth
-+import androidx.compose.foundation.layout.height
-+import androidx.compose.runtime.CompositionLocalProvider
-+import androidx.compose.ui.ExperimentalComposeUiApi
-+import androidx.compose.ui.ImageComposeScene
-+import androidx.compose.ui.Modifier
-+import androidx.compose.ui.geometry.Offset
-+import androidx.compose.ui.graphics.Color
-+import androidx.compose.ui.input.pointer.PointerEventType
-+import androidx.compose.ui.input.pointer.PointerType
-+import androidx.compose.ui.unit.Density
-+import androidx.compose.ui.unit.dp
-+import com.xjtu.toolbox.ui.components.LocalTitleSwipeStep
-+import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
-+import javax.swing.SwingUtilities
-+import kotlin.test.Test
-+import kotlin.test.assertEquals
-+
-+/**
-+ * 「标题上左右划切模块」的手势边界（#724）：手势只认从标题起手的那一笔。
-+ *
-+ * 钉三件事：
-+ * 1. 从标题起手、横向划够阈值 → 切一次；向左划是去后一格（`+1`），向右划是回前一格（`-1`）；
-+ * 2. 从内容区起手划同样的距离 → 一次都不切（日程、校园卡那些横划不被抢走）；
-+ * 3. 同一笔划得再长也只切一次（不许一路连跳好几格）。
-+ */
-+@OptIn(ExperimentalComposeUiApi::class)
-+class TitleSwipeGestureJvmTest {
-+
-+    @Test
-+    fun `标题上横划切模块，内容区横划一动不动，一笔只切一次`() {
-+        val steps = mutableListOf<Int>()
-+        lateinit var scene: ImageComposeScene
-+        SwingUtilities.invokeAndWait {
-+            scene = ImageComposeScene(412, 915, Density(1f)) {
-+                CompositionLocalProvider(LocalTitleSwipeStep provides { steps += it }) {
-+                    Column(Modifier.fillMaxSize().background(Color.White)) {
-+                        // 标题：只有这一条挂了手势
-+                        Box(Modifier.fillMaxWidth().height(120.dp).titleSwipeToSwitch().background(Color(0xFFEEEEEE)))
-+                        // 内容区：模拟课表/卡片，一个手势都不挂
-+                        Box(Modifier.fillMaxWidth().height(600.dp).background(Color(0xFFDDDDDD)))
+         }
+-        if (saved && onLocateDownload != null) {
+-            ZyxfLocateDownloadButton(onLocateDownload)
+-        } else Button(
++        Button(
+             onClick = onDownload,
+             enabled = !downloading,
+             colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
+@@ -320,7 +316,7 @@ private fun PreviewDownloadBar(state: String?, onDownload: () -> Unit, onLocateD
+                     CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                 } else {
+                     Icon(
+-                        Icons.Default.Download,
++                        if (saved) Icons.Default.CheckCircle else Icons.Default.Download,
+                         contentDescription = null,
+                         tint = MiuixTheme.colorScheme.primary,
+                         modifier = Modifier.size(18.dp),
+@@ -329,6 +325,7 @@ private fun PreviewDownloadBar(state: String?, onDownload: () -> Unit, onLocateD
+                 Text(
+                     when {
+                         downloading -> "下载中"
++                        saved -> "重新下载"
+                         failed -> "重试"
+                         else -> "下载"
+                     },
+diff --git a/app/src/test/java/com/xjtu/toolbox/update/AppUpdaterPickReleaseTest.kt b/app/src/test/java/com/xjtu/toolbox/update/AppUpdaterPickReleaseTest.kt
+index 9ed88e8c..2c7a155d 100644
+--- a/app/src/test/java/com/xjtu/toolbox/update/AppUpdaterPickReleaseTest.kt
++++ b/app/src/test/java/com/xjtu/toolbox/update/AppUpdaterPickReleaseTest.kt
+@@ -95,40 +95,14 @@ class AppUpdaterPickReleaseTest {
+         assertEquals("6.3.1-dev.3", devPick!!.version)
+         assertTrue(devPick.isPreview)
+ 
+-        // 同基号下 beta 不进 dev 轨道：beta 是 dev 某次提交切出来的快照，比同核心最新的 dev 旧。
+-        // 以前这里断言「dev 平滑升到 beta」——那正是 #725 里 beta/dev 横跳的根源，现已改成只收 dev。
++        // 同基号下 beta 高于 dev：同时有 6.3.1-dev.5 和 6.3.1-beta.1 时，dev 轨道也能平滑升到 beta.1
+         val mixed = buildJsonArray {
+             add(buildReleaseJson(tagName = "v6.3.1-dev.5", name = "6.3.1-dev.5", prerelease = true))
+             add(buildReleaseJson(tagName = "v6.3.1-beta.1", name = "6.3.1-beta.1", prerelease = true))
+         }
+-        val devPickMixed = AppUpdater.pickRelease(mixed, "6.3.1-dev.4", UpdateTrack.DEV)
+-        assertEquals("6.3.1-dev.5", devPickMixed!!.version)
+-        // beta 轨道照旧只收 beta，dev 依旧被跳过
+-        val betaPickMixed = AppUpdater.pickRelease(mixed, "6.3.1-beta.1", UpdateTrack.BETA)
+-        assertEquals("6.3.1-beta.1", betaPickMixed!!.version)
+-    }
+-
+-    @Test
+-    fun devTrackTreatsNewerDevAsUpdateOverInstalledBeta() {
+-        fun info(version: String, isPreview: Boolean = true) = AppUpdateInfo(
+-            version = version,
+-            notes = "",
+-            downloadUrl = "https://example.com/$version.apk",
+-            releaseUrl = "https://example.com/$version",
+-            isPreview = isPreview,
+-        )
+-
+-        // 装 beta.2、切到 dev 轨道：同核心的 dev 不落后于 beta（beta 是 dev 的快照），应当提示更新
+-        assertTrue(AppUpdater.isNewerUpdate("6.3.1-beta.2", info("6.3.1-dev.9"), UpdateTrack.DEV))
+-        // 反向：本机已是更新的 dev 时，同核心的 beta 不能把用户拉回去
+-        assertFalse(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.1-beta.2"), UpdateTrack.DEV))
+-        // 跨核心仍按核心号：核心更高的 beta 比本机的 dev 新
+-        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.2-beta.1"), UpdateTrack.DEV))
+-        // 同核心的正式版仍高于任何预发布（晋升正常）
+-        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.1", isPreview = false), UpdateTrack.DEV))
+-        // dev 之间照常按序号比
+-        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.1-dev.10"), UpdateTrack.DEV))
+-        assertFalse(AppUpdater.isNewerUpdate("6.3.1-dev.10", info("6.3.1-dev.9"), UpdateTrack.DEV))
++        val devToBeta = AppUpdater.pickRelease(mixed, "6.3.1-dev.5", UpdateTrack.DEV)
++        assertEquals("6.3.1-beta.1", devToBeta!!.version)
++        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.5", devToBeta))
+     }
+ 
+     @Test
+diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentTool.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentTool.kt
+index a015c340..a947018c 100644
+--- a/data/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentTool.kt
++++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentTool.kt
+@@ -381,7 +381,7 @@ class AgentToolRegistry(
+             "get_notifications" -> getNotifications(
+                 args.argStr("source"),
+                 args.argInt("limit") ?: 10,
+-                args.argStr("keyword")?.trim()?.takeIf { it.isNotEmpty() },
++                (args.argStr("keyword"))?.trim()?.takeIf { it.isNotEmpty() },
+             )
+             "search_yellow_page" -> searchYellowPage(
+                 query = args.argStr("query"),
+@@ -412,7 +412,7 @@ class AgentToolRegistry(
+             )
+             // 给关键词就检索，不给就按目录浏览
+             "list_zyxf" -> {
+-                val keyword = args.argStr("keyword").orEmpty()
++                val keyword = (args.argStr("keyword")).orEmpty()
+                 if (keyword.isNotBlank()) searchZyxf(keyword)
+                 else browseZyxf(args.argInt("folder_id") ?: 0)
+             }
+@@ -429,7 +429,7 @@ class AgentToolRegistry(
+             "activity" -> ssActivity(args.argStr("action"), args.argStr("keyword"), args.argStr("id"), args.argStr("order"),
+                 confirmed = args.argBool(USER_CONFIRMED_ARG) == true)
+             "get_lms" -> {
+-                val course = args.argStr("course").orEmpty()
++                val course = (args.argStr("course")).orEmpty()
+                 when {
+                     args.argStr("scope") == "assignments" -> getLmsAssignments()
+                     course.isBlank() -> getLmsCourses()
+@@ -437,15 +437,15 @@ class AgentToolRegistry(
+                 }
+             }
+             "get_lms_activity" -> {
+-                val file = args.argStr("file").orEmpty()
++                val file = (args.argStr("file")).orEmpty()
+                 if (file.isNotBlank()) readLmsAttachment(args.argStr("course"), args.argStr("activity"), file, docOptions(args))
+                 else getLmsActivityDetail(args.argStr("course"), args.argStr("activity"))
+             }
+             "get_fitness_score" -> getFitnessScore(args.argStr("year"))
+             // 给了 key 和 value 是改，否则列出全部设置
+             "app_setting" -> {
+-                val key = args.argStr("key").orEmpty()
+-                val value = args.argStr("value").orEmpty()
++                val key = (args.argStr("key")).orEmpty()
++                val value = (args.argStr("value")).orEmpty()
+                 if (key.isBlank() || value.isBlank()) host.readAppSettings() else host.writeAppSetting(key, value)
+             }
+             "open_page" -> openPage(args.argStr("page"), args.argStr("service"))
+@@ -909,7 +909,7 @@ class AgentToolRegistry(
+             val day = from.plusDays(offset.toLong())
+             com.xjtu.toolbox.schedule.calendarSlicesOn(day.toKx(), events).map { slice ->
+                 val time = if (slice.allDay) "全天" else hhmm(slice.startMinute) +
+-                    if (slice.endMinute > slice.startMinute) "–" + hhmm(slice.endMinute) else ""
++                    (if (slice.endMinute > slice.startMinute) "–" + hhmm(slice.endMinute) else "")
+                 listOfNotNull(slice.event.title, "$day $time", slice.event.location.ifBlank { null }).joinToString("｜")
+             }
+         }
+@@ -1559,7 +1559,7 @@ class AgentToolRegistry(
+                     it.textbookName.contains(key, ignoreCase = true)
+             }
+             if (filtered.isEmpty()) {
+-                return ToolReply.empty("textbooks; term: $termCode" + if (key.isBlank()) "" else "; course: $key")
++                return ToolReply.empty("textbooks; term: $termCode" + (if (key.isBlank()) "" else "; course: $key"))
+             }
+             return buildString {
+                 if (cached) append("source: cache\n")
+@@ -2042,7 +2042,7 @@ class AgentToolRegistry(
+             "ok: added; term: $termCode; title: $name; weekday: ${entity.dayOfWeek}; " +
+                 "time: ${"%02d:%02d".format(startTime.hour, startTime.minute)}-${"%02d:%02d".format(endTime.hour, endTime.minute)}; " +
+                 "weeks: ${com.xjtu.toolbox.schedule.CustomCourseConflicts.describeWeeks(weekList.sorted())}" +
+-                if (conflicts.isNotEmpty()) "; overlaps_kept: ${conflicts.joinToString("；")}" else ""
++                (if (conflicts.isNotEmpty()) "; overlaps_kept: ${conflicts.joinToString("；")}" else "")
+         } catch (e: Exception) {
+             ToolReply.failed("add_schedule_event", e.message)
+         }
+diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseScreen.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseScreen.kt
+index 00bb97a4..dd516010 100644
+--- a/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseScreen.kt
++++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseScreen.kt
+@@ -91,7 +91,6 @@ fun ZyxfBrowseScreen(
+     contentTopPadding: androidx.compose.ui.unit.Dp = 0.dp,
+     /** 顶栏是否已经承载搜索（学辅 tab）。true 时列表顶部不再重复一只搜索框。 */
+     searchInTopBar: Boolean = false,
+-    onLocateDownload: ((String) -> Unit)? = null,
+ ) {
+     val focus = androidx.compose.ui.platform.LocalFocusManager.current
+     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+@@ -107,9 +106,6 @@ fun ZyxfBrowseScreen(
+             vm.runSearch()
+         }
+     }
+-    LaunchedEffect(visible, vm) {
+-        if (visible && onLocateDownload != null) vm.refreshDownloadedFiles()
+-    }
+     val stack = vm.stack
+     val entries = vm.entries
+     val searching = vm.searching
+@@ -138,39 +134,6 @@ fun ZyxfBrowseScreen(
+     }
+ 
+     val isWide = com.xjtu.toolbox.ui.isWideLayout()
+-    fun locateDownload(entry: ZyxfApi.Entry): (() -> Unit)? {
+-        val locate = onLocateDownload ?: return null
+-        val ref = vm.downloadLocation(entry) ?: return null
+-        return { vm.previewing = null; locate(ref) }
+-    }
+-    fun openEntry(entry: ZyxfApi.Entry) {
+-        if (entry.isFolder) {
+-            vm.openFolder(entry)
+-            return
+-        }
+-        if (onLocateDownload != null) {
+-            when (vm.openDownloaded(entry)) {
+-                ZyxfLocalOpenResult.OPENED -> {
+-                    vm.previewing = null
+-                    return
+-                }
+-                ZyxfLocalOpenResult.NO_VERIFIED_COPY -> {
+-                    // 同名同大小的旧文件由用户在下载管理中确认后打开。
+-                    locateDownload(entry)?.let { locate ->
+-                        locate()
+-                        return
+-                    }
+-                }
+-                ZyxfLocalOpenResult.FAILED -> Unit
+-            }
+-        }
+-        if (preview.canPreview(entry)) {
+-            vm.previewing = entry
+-            vm.previewFromSplit = isWide
+-        } else {
+-            vm.download(entry)
+-        }
+-    }
+ 
+     // 目录内返回上一级；已在根目录时交给宿主。
+     // 宽屏右栏的预览不算一层：返回不先关预览（和教师主页、日程的分屏同一个约定）。
+@@ -195,8 +158,7 @@ fun ZyxfBrowseScreen(
+         file = if (!isWide && !splitPreviewStale) vm.previewing else null,
+         onDismiss = { vm.previewing = null },
+         onDownload = vm::download,
+-        downloadState = vm::stateFor,
+-        locateDownload = ::locateDownload,
++        downloadState = { vm.downloadState[it] },
+     )
+ 
+     // 宽屏：左栏列表、右栏预览。窄屏下 TwoPane 只渲染列表，预览走上面那个底部弹窗。
+@@ -238,10 +200,9 @@ fun ZyxfBrowseScreen(
+                 item(key = "pidai_picks", contentType = "pidai") {
+                     ZyxfPicksCard(
+                         cache = cache,
+-                        onPreview = ::openEntry,
++                        onPreview = { vm.previewing = it; vm.previewFromSplit = isWide },
+                         onDownload = vm::download,
+-                        downloadState = vm::stateFor,
+-                        locateDownload = ::locateDownload,
++                        downloadState = { vm.downloadState[it] },
+                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
+                             .enterOnce(0),
+                     )
+@@ -341,7 +302,13 @@ fun ZyxfBrowseScreen(
+                     // 以前每一项都是一张独立的灰卡片，一长串看着像随手堆上去的。
+                     val folders = entries.filter { it.isFolder }
+                     val files = entries.filterNot { it.isFolder }
+-                    val onEntryClick: (ZyxfApi.Entry) -> Unit = ::openEntry
++                    val onEntryClick: (ZyxfApi.Entry) -> Unit = { entry ->
++                        if (entry.isFolder) vm.openFolder(entry)
++                        else if (preview.canPreview(entry)) {
++                            vm.previewing = entry
++                            vm.previewFromSplit = isWide
++                        } else vm.download(entry)
 +                    }
-+                }
-+            }
-+            scene.render(0L)
-+        }
-+        try {
-+            // 从内容区（y = 400）起手划：不该切
-+            drag(scene, fromY = 400f, from = 300f, to = 60f)
-+            assertEquals(emptyList(), steps, "内容区起手不该切模块")
-+
-+            // 从标题（y = 60）起手向左划 240px：去后一格
-+            drag(scene, fromY = 60f, from = 340f, to = 100f)
-+            assertEquals(listOf(1), steps, "标题上向左划应去后一格")
-+
-+            // 向右划：回前一格
-+            drag(scene, fromY = 60f, from = 80f, to = 340f)
-+            assertEquals(listOf(1, -1), steps, "标题上向右划应回前一格")
-+
-+            // 一笔划得再长也只切一次
-+            steps.clear()
-+            drag(scene, fromY = 60f, from = 400f, to = 10f, steps = 16)
-+            assertEquals(1, steps.size, "一笔手势只该切一次，实际 $steps")
-+        } finally {
-+            SwingUtilities.invokeAndWait { scene.close() }
-+        }
-+    }
-+
-+    private fun drag(scene: ImageComposeScene, fromY: Float, from: Float, to: Float, steps: Int = 8) {
-+        SwingUtilities.invokeAndWait {
-+            val t0 = System.nanoTime() / 1_000_000
-+            scene.sendPointerEvent(PointerEventType.Press, Offset(from, fromY), timeMillis = t0, type = PointerType.Touch)
-+            for (i in 1..steps) {
-+                val x = from + (to - from) * i / steps
-+                scene.sendPointerEvent(
-+                    PointerEventType.Move,
-+                    Offset(x, fromY),
-+                    timeMillis = t0 + i * 16L,
-+                    type = PointerType.Touch,
-+                )
-+            }
-+            scene.sendPointerEvent(
-+                PointerEventType.Release,
-+                Offset(to, fromY),
-+                timeMillis = t0 + steps * 16L + 8,
-+                type = PointerType.Touch,
-+            )
-+            scene.render(System.nanoTime())
-+        }
-+    }
-+}
+                     val listView = vm.listView
+                     // 视图切换（#199）挂在第一个分区标题右边
+                     val viewToggle: @Composable () -> Unit = { ViewToggle(listView, vm::toggleView) }
+@@ -387,24 +354,22 @@ fun ZyxfBrowseScreen(
+                                 if (listView) {
+                                     FileLine(
+                                         entry = entry,
+-                                        state = vm.stateFor(entry),
++                                        state = vm.downloadState[entry.id],
+                                         first = i == 0,
+                                         last = i == files.lastIndex,
+                                         onClick = { onEntryClick(entry) },
+                                         onLongClick = { menuEntry = entry },
+                                         onDownload = { vm.download(entry) },
+-                                        onLocateDownload = locateDownload(entry),
+                                     )
+                                 } else {
+                                     FileRow(
+                                         entry = entry,
+-                                        state = vm.stateFor(entry),
++                                        state = vm.downloadState[entry.id],
+                                         first = i == 0,
+                                         last = i == files.lastIndex,
+                                         onClick = { onEntryClick(entry) },
+                                         onLongClick = { menuEntry = entry },
+                                         onDownload = { vm.download(entry) },
+-                                        onLocateDownload = locateDownload(entry),
+                                     )
+                                 }
+                             }
+@@ -428,8 +393,7 @@ fun ZyxfBrowseScreen(
+                     file = file,
+                     onBack = { vm.previewing = null },
+                     onDownload = { vm.download(file) },
+-                    downloadState = vm.stateFor(file),
+-                    onLocateDownload = locateDownload(file),
++                    downloadState = vm.downloadState[file.id],
+                 )
+             } else {
+                 Box(
+@@ -452,7 +416,7 @@ fun ZyxfBrowseScreen(
+ 
+     ZyxfEntrySheet(
+         entry = menuEntry,
+-        downloadState = menuEntry?.let(vm::stateFor),
++        downloadState = menuEntry?.let { vm.downloadState[it.id] },
+         location = vm.location(),
+         onTodo = {
+             menuEntry?.let { e ->
+@@ -462,9 +426,6 @@ fun ZyxfBrowseScreen(
+             menuEntry = null
+         },
+         onDownload = { menuEntry?.let(vm::download); menuEntry = null },
+-        onLocateDownload = menuEntry?.let(::locateDownload)?.let { locate ->
+-            { menuEntry = null; locate() }
+-        },
+         onShare = if (vm.canShare) {
+             { menuEntry?.let(vm::share); menuEntry = null }
+         } else null,
+@@ -701,7 +662,6 @@ private fun FileRow(
+     onClick: () -> Unit,
+     onLongClick: () -> Unit,
+     onDownload: () -> Unit,
+-    onLocateDownload: (() -> Unit)?,
+ ) {
+     val r = 18.dp
+     val shape = RoundedCornerShape(
+@@ -781,8 +741,7 @@ private fun FileRow(
+             Spacer(Modifier.width(8.dp))
+             when {
+                 state == DOWNLOADING -> CircularProgressIndicator(size = 22.dp, strokeWidth = 2.dp, progress = null)
+-                onLocateDownload != null -> ZyxfLocateDownloadButton(onLocateDownload)
+-                state == ZYXF_DOWNLOADED -> Text(
++                state != null -> Text(
+                     state,
+                     style = MiuixTheme.textStyles.footnote2,
+                     color = MiuixTheme.colorScheme.primary,
+@@ -791,7 +750,7 @@ private fun FileRow(
+                 else -> IconButton(onClick = onDownload, modifier = Modifier.size(34.dp)) {
+                     Icon(
+                         Icons.Default.Download,
+-                        contentDescription = if (state == ZYXF_DOWNLOAD_FAILED) "下载失败，重试" else "下载",
++                        contentDescription = "下载",
+                         tint = MiuixTheme.colorScheme.primary,
+                         modifier = Modifier.size(19.dp),
+                     )
+diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseViewModel.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseViewModel.kt
+index 3cb9a735..0f1edd50 100644
+--- a/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseViewModel.kt
++++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseViewModel.kt
+@@ -21,28 +21,17 @@ import kotlinx.coroutines.withContext
+ data class Crumb(val id: Int, val name: String)
+ 
+ const val DOWNLOADING = "下载中…"
+-internal const val ZYXF_DOWNLOAD_FAILED = "下载失败"
+-const val ZYXF_DOWNLOADED = "已保存到下载"
+ private const val TAG = "ZyxfBrowse"
+ 
+ /** 学辅页在各端的差异：下载落哪儿、有没有系统分享。 */
+ interface ZyxfBrowseHost {
+ 
+     val saver: ZyxfSaver
+-    fun saverFor(entry: ZyxfApi.Entry): ZyxfSaver = saver
+-    /** null 表示无法读取下载列表。 */
+-    fun downloadedFiles(): List<ZyxfLocalFile>? = emptyList()
+-    fun openDownloaded(ref: String): Boolean = false
+-    fun notifyDownloadComplete() = Unit
+ 
+     /** 把一份已下载的资料（[ref] 见 [ZyxfSaver.save]）交给系统分享；null = 这一端没有「分享」。 */
+     val share: ((entry: ZyxfApi.Entry, ref: String) -> Unit)?
+ }
+ 
+-data class ZyxfLocalFile(val id: Int?, val name: String, val size: Long, val ref: String)
+-
+-internal enum class ZyxfLocalOpenResult { OPENED, NO_VERIFIED_COPY, FAILED }
+-
+ /** 仲英学辅资料站：目录栈浏览、检索、排序、下载。每次只跑一个加载，新的顶掉旧的。 */
+ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
+ 
+@@ -64,36 +53,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
+     var desc by mutableStateOf(false); private set
+ 
+     /** 每个文件的下载状态，key 是文件 ID。 */
+-    private val downloadState = mutableStateMapOf<Int, String>()
+-    private val savedInSession = mutableStateMapOf<Int, String>()
+-    private var localFiles by mutableStateOf(emptyList<ZyxfLocalFile>())
+-
+-    suspend fun refreshDownloadedFiles() {
+-        val beforeRefresh = savedInSession.toMap()
+-        localFiles = withContext(Dispatchers.IO) { host.downloadedFiles() } ?: return
+-        for ((id, ref) in beforeRefresh) {
+-            if (savedInSession[id] == ref) savedInSession.remove(id)
+-        }
+-    }
+-
+-    private fun verifiedDownloadRef(entry: ZyxfApi.Entry): String? =
+-        savedInSession[entry.id] ?: localFiles.firstOrNull { it.id == entry.id }?.ref
+-
+-    fun downloadLocation(entry: ZyxfApi.Entry): String? =
+-        verifiedDownloadRef(entry) ?: localFiles.singleOrNull {
+-            it.id == null && it.size > 0 && it.size == entry.sizeBytes && it.name == entry.name
+-        }?.ref
+-
+-    fun stateFor(entry: ZyxfApi.Entry): String? =
+-        downloadState[entry.id] ?: downloadLocation(entry)?.let { ZYXF_DOWNLOADED }
+-
+-    internal fun openDownloaded(entry: ZyxfApi.Entry): ZyxfLocalOpenResult {
+-        val ref = verifiedDownloadRef(entry) ?: return ZyxfLocalOpenResult.NO_VERIFIED_COPY
+-        if (host.openDownloaded(ref)) return ZyxfLocalOpenResult.OPENED
+-        savedInSession.remove(entry.id)
+-        localFiles = localFiles.filterNot { it.ref == ref }
+-        return ZyxfLocalOpenResult.FAILED
+-    }
++    val downloadState = mutableStateMapOf<Int, String>()
+ 
+     private var previewingState by mutableStateOf<ZyxfApi.Entry?>(null)
+ 
+@@ -252,31 +212,17 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
+ 
+     /** 下载这一份；[then] 在落盘成功后拿到引用（手机 uri / 桌面路径）。 */
+     fun download(entry: ZyxfApi.Entry, then: ((ref: String) -> Unit)? = null) {
++        if (downloadState[entry.id] == DOWNLOADING) return
++        downloadState[entry.id] = DOWNLOADING
+         viewModelScope.launch {
+-            if (downloadState[entry.id] == DOWNLOADING) return@launch
+-            downloadState[entry.id] = DOWNLOADING
+-            val saved = try {
+-                withContext(Dispatchers.IO) { ZyxfApi.download(host.saverFor(entry), entry.id) }
+-            } catch (error: CancellationException) {
+-                throw error
+-            } catch (error: Exception) {
+-                Log.w(TAG, "Failed to download file ${entry.id}", error)
+-                null
+-            } finally {
+-                downloadState.remove(entry.id)
+-            }
+-            if (saved == null) {
+-                downloadState[entry.id] = ZYXF_DOWNLOAD_FAILED
+-            } else {
+-                savedInSession[entry.id] = saved.ref
+-                recordUse(entry, "download")
+-                host.notifyDownloadComplete()
+-                then?.invoke(saved.ref)
+-            }
++            val saved = withContext(Dispatchers.IO) { runCatching { ZyxfApi.download(host.saver, entry.id) }.getOrNull() }
++            downloadState[entry.id] = if (saved != null) "已保存到下载" else "下载失败"
++            if (saved != null) recordUse(entry, "download")
++            if (saved != null) then?.invoke(saved.ref)
+         }
+     }
+ 
+-    /** 长按「分享」：下载选中的资料，再交给系统分享。 */
++    /** 长按「分享」：先下载，下完弹系统分享（这一端没有分享时菜单不画这一行）。 */
+     fun share(entry: ZyxfApi.Entry) {
+         val send = host.share ?: return
+         download(entry) { ref -> send(entry, ref) }
+diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfEntryRows.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfEntryRows.kt
+index fb50f7f9..bf4fd833 100644
+--- a/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfEntryRows.kt
++++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfEntryRows.kt
+@@ -98,7 +98,6 @@ internal fun FileLine(
+     onClick: () -> Unit,
+     onLongClick: () -> Unit,
+     onDownload: () -> Unit,
+-    onLocateDownload: (() -> Unit)?,
+ ) {
+     val (tone, label) = extTone(entry.ext)
+     val color = Color(tone)
+@@ -148,8 +147,7 @@ internal fun FileLine(
+             Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                 when {
+                     state == DOWNLOADING -> CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp, progress = null)
+-                    onLocateDownload != null -> ZyxfLocateDownloadButton(onLocateDownload)
+-                    else -> IconButton(onClick = onDownload, enabled = state != ZYXF_DOWNLOADED, modifier = Modifier.size(34.dp)) {
++                    else -> IconButton(onClick = onDownload, enabled = state == null, modifier = Modifier.size(34.dp)) {
+                         Icon(
+                             Icons.Default.Download,
+                             contentDescription = state ?: "下载",
+@@ -164,18 +162,6 @@ internal fun FileLine(
+     }
+ }
+ 
+-@Composable
+-fun ZyxfLocateDownloadButton(onClick: () -> Unit) {
+-    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+-        Icon(
+-            Icons.Default.Folder,
+-            contentDescription = "在下载管理中定位",
+-            tint = MiuixTheme.colorScheme.primary,
+-            modifier = Modifier.size(19.dp),
+-        )
+-    }
+-}
+-
+ /** 大小标签的颜色：按量级分档，扫一眼就分得出大文件。 */
+ private fun sizeTone(bytes: Long): Color = Color(
+     when {
+@@ -197,7 +183,6 @@ internal fun ZyxfEntrySheet(
+     location: String,
+     onTodo: () -> Unit,
+     onDownload: () -> Unit,
+-    onLocateDownload: (() -> Unit)?,
+     /** null = 这一端没有系统分享，不画这一行。 */
+     onShare: (() -> Unit)?,
+     onAsk: () -> Unit,
+@@ -218,17 +203,7 @@ internal fun ZyxfEntrySheet(
+             Spacer(Modifier.height(10.dp))
+             SheetAction(Icons.AutoMirrored.Filled.EventNote, "加入待办", onTodo)
+             if (!e.isFolder) {
+-                if (onLocateDownload != null && downloadState != DOWNLOADING) {
+-                    SheetAction(Icons.Filled.Folder, "在下载管理中定位", onLocateDownload)
+-                } else {
+-                    val retrying = downloadState == ZYXF_DOWNLOAD_FAILED
+-                    SheetAction(
+-                        Icons.Filled.Download,
+-                        if (retrying) "下载失败，重试" else downloadState ?: "下载",
+-                        onDownload,
+-                        enabled = downloadState == null || retrying,
+-                    )
+-                }
++                SheetAction(Icons.Filled.Download, downloadState ?: "下载", onDownload, enabled = downloadState == null)
+                 if (onShare != null) SheetAction(Icons.Filled.Share, "分享", onShare, enabled = downloadState != DOWNLOADING)
+             }
+             SheetAction(Icons.AutoMirrored.Filled.Chat, "小岱解读", onAsk)
+diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfPicks.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfPicks.kt
+index 84790185..4f23f1ca 100644
+--- a/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfPicks.kt
++++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfPicks.kt
+@@ -73,8 +73,7 @@ internal fun ZyxfPicksCard(
+     cache: ScheduleCacheStore,
+     onPreview: (ZyxfApi.Entry) -> Unit,
+     onDownload: (ZyxfApi.Entry) -> Unit,
+-    downloadState: (ZyxfApi.Entry) -> String?,
+-    locateDownload: (ZyxfApi.Entry) -> (() -> Unit)?,
++    downloadState: (Int) -> String?,
+     modifier: Modifier = Modifier,
+ ) {
+     val input = remember(cache) { zyxfPicksInput(cache) }
+@@ -100,7 +99,7 @@ internal fun ZyxfPicksCard(
+                 detail = item["why"].safeStringOrNull().orEmpty(),
+                 onClick = { onPreview(entry) },
+                 leading = { FileIcon(entry, MiuixTheme.colorScheme.primary) },
+-                trailing = { DownloadAction(entry, onDownload, downloadState(entry), locateDownload(entry)) },
++                trailing = { DownloadAction(entry, onDownload, downloadState) },
+             )
+         }
+         PidaiList(list.drop(1)) { (item, entry) ->
+@@ -111,7 +110,7 @@ internal fun ZyxfPicksCard(
+                 onClick = { onPreview(entry) },
+                 leading = { FileIcon(entry, MiuixTheme.colorScheme.onSurfaceVariantSummary) },
+                 trailing = {
+-                    DownloadAction(entry, onDownload, downloadState(entry), locateDownload(entry))
++                    DownloadAction(entry, onDownload, downloadState)
+                     PidaiIconAction(Icons.AutoMirrored.Filled.Chat, "让小岱讲", onClick = { explain(entry) })
+                 },
+             )
+@@ -144,21 +143,11 @@ private fun FileIcon(entry: ZyxfApi.Entry, tint: androidx.compose.ui.graphics.Co
+ 
+ /** 下载：进行中 / 已下载时换成状态字。 */
+ @Composable
+-private fun DownloadAction(
+-    entry: ZyxfApi.Entry,
+-    onDownload: (ZyxfApi.Entry) -> Unit,
+-    status: String?,
+-    onLocateDownload: (() -> Unit)?,
+-) {
+-    if (onLocateDownload != null && status != DOWNLOADING) {
+-        ZyxfLocateDownloadButton(onLocateDownload)
+-    } else if (status != null && status != ZYXF_DOWNLOAD_FAILED) {
++private fun DownloadAction(entry: ZyxfApi.Entry, onDownload: (ZyxfApi.Entry) -> Unit, downloadState: (Int) -> String?) {
++    val status = downloadState(entry.id)
++    if (status != null) {
+         Text(status, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+     } else {
+-        PidaiIconAction(
+-            Icons.Filled.Download,
+-            if (status == ZYXF_DOWNLOAD_FAILED) "下载失败，重试" else "下载",
+-            onClick = { onDownload(entry) },
+-        )
++        PidaiIconAction(Icons.Filled.Download, "下载", onClick = { onDownload(entry) })
+     }
+ }
+diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfPreviewHost.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfPreviewHost.kt
+index fdb423d3..55035d62 100644
+--- a/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfPreviewHost.kt
++++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfPreviewHost.kt
+@@ -14,8 +14,7 @@ interface ZyxfPreviewHost {
+         file: ZyxfApi.Entry?,
+         onDismiss: () -> Unit,
+         onDownload: (ZyxfApi.Entry) -> Unit,
+-        downloadState: (ZyxfApi.Entry) -> String?,
+-        locateDownload: (ZyxfApi.Entry) -> (() -> Unit)?,
++        downloadState: (Int) -> String?,
+     )
+ 
+     /** 宽屏右栏里直接嵌着的预览。 */
+@@ -25,6 +24,5 @@ interface ZyxfPreviewHost {
+         onBack: () -> Unit,
+         onDownload: () -> Unit,
+         downloadState: String?,
+-        onLocateDownload: (() -> Unit)?,
+     )
+ }
+diff --git a/data/src/jvmTest/kotlin/com/xjtu/toolbox/zyxf/ZyxfLocalDownloadTest.kt b/data/src/jvmTest/kotlin/com/xjtu/toolbox/zyxf/ZyxfLocalDownloadTest.kt
+deleted file mode 100644
+index 724044c5..00000000
+--- a/data/src/jvmTest/kotlin/com/xjtu/toolbox/zyxf/ZyxfLocalDownloadTest.kt
++++ /dev/null
+@@ -1,106 +0,0 @@
+-package com.xjtu.toolbox.zyxf
+-
+-import androidx.lifecycle.viewModelScope
+-import java.io.IOException
+-import java.util.concurrent.atomic.AtomicInteger
+-import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.ExperimentalCoroutinesApi
+-import kotlinx.coroutines.job
+-import kotlinx.coroutines.joinAll
+-import kotlinx.coroutines.runBlocking
+-import kotlinx.coroutines.test.resetMain
+-import kotlinx.coroutines.test.setMain
+-import kotlinx.coroutines.withTimeout
+-import kotlin.test.Test
+-import kotlin.test.assertEquals
+-import kotlin.test.assertNull
+-
+-class ZyxfLocalDownloadTest {
+-    private val entry = ZyxfApi.Entry(id = 42, name = "讲义.pdf", isFolder = false, sizeBytes = 2048)
+-    private val legacy = ZyxfLocalFile(null, entry.name, entry.sizeBytes, "legacy")
+-
+-    @Test
+-    fun looksUpByIdAndDropsAReferenceThatFailsToOpen() = runBlocking {
+-        val viewModel = ZyxfBrowseViewModel(object : ZyxfBrowseHost {
+-            override val saver: ZyxfSaver get() = error("Download must not start")
+-            override val share = null
+-            override fun downloadedFiles() = listOf(
+-                ZyxfLocalFile(42, "讲义 (1).pdf", entry.sizeBytes, "unavailable"),
+-                ZyxfLocalFile(43, entry.name, entry.sizeBytes, "other"),
+-                legacy,
+-                legacy.copy(ref = "duplicate"),
+-            )
+-        })
+-
+-        viewModel.refreshDownloadedFiles()
+-        assertNull(viewModel.downloadLocation(entry.copy(id = 44)))
+-        assertEquals("unavailable", viewModel.downloadLocation(entry))
+-        assertEquals(ZyxfLocalOpenResult.FAILED, viewModel.openDownloaded(entry))
+-        assertNull(viewModel.downloadLocation(entry))
+-        assertEquals("other", viewModel.downloadLocation(entry.copy(id = 43)))
+-    }
+-
+-    @Test
+-    fun keepsLocationsAfterFailedScanAndNeverOpensAnUnverifiedLegacyFile() = runBlocking {
+-        val verified = ZyxfLocalFile(entry.id, "讲义 (1).pdf", entry.sizeBytes, "verified")
+-        var scan: List<ZyxfLocalFile>? = listOf(verified, legacy)
+-        val viewModel = ZyxfBrowseViewModel(object : ZyxfBrowseHost {
+-            override val saver: ZyxfSaver get() = error("Download must not start")
+-            override val share = null
+-            override fun downloadedFiles() = scan
+-            override fun openDownloaded(ref: String): Boolean {
+-                assertEquals(verified.ref, ref)
+-                return false
+-            }
+-        })
+-        val legacyEntry = entry.copy(id = 43)
+-
+-        viewModel.refreshDownloadedFiles()
+-        scan = null
+-        viewModel.refreshDownloadedFiles()
+-        assertEquals(verified.ref, viewModel.downloadLocation(entry))
+-        assertEquals(legacy.ref, viewModel.downloadLocation(legacyEntry))
+-        assertEquals(ZyxfLocalOpenResult.NO_VERIFIED_COPY, viewModel.openDownloaded(legacyEntry))
+-        assertEquals(ZyxfLocalOpenResult.FAILED, viewModel.openDownloaded(entry))
+-        assertEquals(legacy.ref, viewModel.downloadLocation(entry))
+-
+-        scan = emptyList()
+-        viewModel.refreshDownloadedFiles()
+-        assertNull(viewModel.downloadLocation(entry))
+-        assertNull(viewModel.downloadLocation(legacyEntry))
+-    }
+-
+-    @OptIn(ExperimentalCoroutinesApi::class)
+-    @Test
+-    fun aThrowingSaverDoesNotBlockRetryOrShareAnExistingReference() = runBlocking {
+-        Dispatchers.setMain(Dispatchers.Unconfined)
+-        try {
+-            val attempts = AtomicInteger()
+-            val shares = AtomicInteger()
+-            val viewModel = ZyxfBrowseViewModel(object : ZyxfBrowseHost {
+-                override val saver: ZyxfSaver
+-                    get() {
+-                        attempts.incrementAndGet()
+-                        throw IOException("Could not create saver")
+-                    }
+-                override val share: (ZyxfApi.Entry, String) -> Unit = { _, _ -> shares.incrementAndGet() }
+-                override fun downloadedFiles() = listOf(legacy)
+-            })
+-            viewModel.refreshDownloadedFiles()
+-
+-            viewModel.share(entry)
+-            withTimeout(10_000) { viewModel.viewModelScope.coroutineContext.job.children.toList().joinAll() }
+-            assertEquals(ZYXF_DOWNLOAD_FAILED, viewModel.stateFor(entry))
+-            assertEquals(1, attempts.get())
+-            assertEquals(0, shares.get())
+-            assertEquals("legacy", viewModel.downloadLocation(entry))
+-
+-            viewModel.download(entry)
+-            withTimeout(10_000) { viewModel.viewModelScope.coroutineContext.job.children.toList().joinAll() }
+-            assertEquals(ZYXF_DOWNLOAD_FAILED, viewModel.stateFor(entry))
+-            assertEquals(2, attempts.get())
+-        } finally {
+-            Dispatchers.resetMain()
+-        }
+-    }
+-}
+diff --git a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopZyxf.kt b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopZyxf.kt
+index 08a26404..b77c3d69 100644
+--- a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopZyxf.kt
++++ b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopZyxf.kt
+@@ -144,8 +144,7 @@ internal object DesktopZyxfPreview : ZyxfPreviewHost {
+         file: ZyxfApi.Entry?,
+         onDismiss: () -> Unit,
+         onDownload: (ZyxfApi.Entry) -> Unit,
+-        downloadState: (ZyxfApi.Entry) -> String?,
+-        locateDownload: (ZyxfApi.Entry) -> (() -> Unit)?,
++        downloadState: (Int) -> String?,
+     ) {
+         // 收起动画期间 file 已是 null，内容仍画刚才那份
+         var last by remember { mutableStateOf<ZyxfApi.Entry?>(null) }
+@@ -154,20 +153,14 @@ internal object DesktopZyxfPreview : ZyxfPreviewHost {
+         OverlayBottomSheet(show = file != null, title = shown?.name.orEmpty(), onDismissRequest = onDismiss) {
+             if (shown != null) {
+                 Box(Modifier.heightIn(max = 560.dp)) {
+-                    Pane(shown, onDismiss, { onDownload(shown) }, downloadState(shown), locateDownload(shown))
++                    Pane(shown, onDismiss, { onDownload(shown) }, downloadState(shown.id))
+                 }
+             }
+         }
+     }
+ 
+     @Composable
+-    override fun Pane(
+-        file: ZyxfApi.Entry,
+-        onBack: () -> Unit,
+-        onDownload: () -> Unit,
+-        downloadState: String?,
+-        onLocateDownload: (() -> Unit)?,
+-    ) {
++    override fun Pane(file: ZyxfApi.Entry, onBack: () -> Unit, onDownload: () -> Unit, downloadState: String?) {
+         val ext = file.extNormalized
+         val body by produceState<PreviewBody>(PreviewBody.Loading, file.id) {
+             value = withContext(Dispatchers.IO) { loadBody(file, ext) }
+diff --git a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt
+index 1bc5f65f..616e11be 100644
+--- a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt
++++ b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt
+@@ -380,7 +380,7 @@ internal val DESKTOP_SUPPORTED_ROUTES = listOf(
+     AppRoute.Transcript to "电子成绩单",
+     AppRoute.Coupon to "加餐券",
+ 
+-    AppRoute.DownloadManager() to "下载管理",
++    AppRoute.DownloadManager to "下载管理",
+ 
+     AppRoute.Attendance to "考勤",
+     // `Lms` 是带 `courseId` 的 data class（其余多数是 data object）⇒ 这一栏要用**默认实例**
+@@ -809,14 +809,13 @@ private fun DesktopPage(
+                 onBack = back,
+             )
+         }
+-        is AppRoute.DownloadManager -> DownloadManagerScreen(
+-            host = DesktopDownloads.manager,
++        AppRoute.DownloadManager -> DownloadManagerScreen(
++                host = DesktopDownloads.manager,
+             onBack = back,
+             dirInfo = DesktopDownloads.dirInfo,
+             // 文件那一组：桌面的「登记表」就是 ~/Downloads 这个目录本身（见那个 object 的 KDoc）
+             files = DesktopDownloadedFilesHost,
+             onPlayTask = { task -> DesktopDownloads.openDownloadedFile(task.filePath) },
+-            focusFileUri = route.focusFileUri,
+         )
+         // 设置：屏与手机同一份，这一端只给偏好存储与宿主槽位（声明真会照着办的行，见 DesktopSettingsHost）
+         AppRoute.Settings -> SettingsScreen(
+diff --git a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/RenderScreens.kt b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/RenderScreens.kt
+index f514948e..b82e5055 100644
+--- a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/RenderScreens.kt
++++ b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/RenderScreens.kt
+@@ -514,7 +514,7 @@ fun main(args: Array<String>) {
+             onFrame = { frame, scene ->
+                 if (!downloadShown && frame >= 4) downloadShown = hasText(scene, DownloadFakeUpstream.ACTIVITY_TITLE)
+             },
+-        ) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.DownloadManager())) }
++        ) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.DownloadManager)) }
+         check(downloadShown) {
+             "download_manager.png：屏上没有夹具那场活动（${DownloadFakeUpstream.ACTIVITY_TITLE}）—— 多半没取到队列"
+         }
+diff --git a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileComponents.kt b/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileComponents.kt
+index 6f1886aa..fa4c3013 100644
+--- a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileComponents.kt
++++ b/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileComponents.kt
+@@ -308,9 +308,9 @@ fun ProfileAccountsRow(tint: Color, accountCount: Int, onNavigate: (AppRoute) ->
+ fun ProfileDownloadsRow(tint: Color, summary: String?, onNavigate: (AppRoute) -> Unit) =
+     ProfileMenuRow(
+         Icons.Default.Download, tint, "下载管理",
+-        onClick = { onNavigate(AppRoute.DownloadManager()) },
++        onClick = { onNavigate(AppRoute.DownloadManager) },
+         subtitle = summary ?: "查看下载进度和记录",
+-        route = AppRoute.DownloadManager(),
++        route = AppRoute.DownloadManager,
+     )
+ 
+ @Composable
 diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardGroupScreen.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardGroupScreen.kt
-index 8bf7f5c9..db5e4b53 100644
+index e493dd2c..7c496531 100644
 --- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardGroupScreen.kt
 +++ b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardGroupScreen.kt
-@@ -130,6 +130,7 @@ import com.xjtu.toolbox.ui.components.LiquidBackground
+@@ -130,7 +130,7 @@ import com.xjtu.toolbox.ui.components.LiquidBackground
  import com.xjtu.toolbox.ui.components.LocalPageVisible
  import com.xjtu.toolbox.ui.components.enterOnce
  import com.xjtu.toolbox.ui.components.rememberLiquidMood
-+import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
+-import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
++import com.xjtu.toolbox.ui.components.tabTitleSwipe
  import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
  import com.xjtu.toolbox.schedule.CourseColors
  import com.xjtu.toolbox.ui.theme.Editorial
-@@ -1523,6 +1524,9 @@ private fun EditorialMasthead(
-     val headline = if (name.isBlank()) greeting else "$greeting，$name"
+@@ -1021,7 +1021,7 @@ fun HomeCardGroupScreen(
+         Box(
+             Modifier
+                 .matchParentSize()
+-                .then(if (collapsible) pageBackdrop?.recordInto(Modifier) ?: Modifier else Modifier),
++                .then(if (collapsible) (pageBackdrop?.recordInto(Modifier) ?: Modifier) else Modifier),
+         ) {
+             // ── 背景层：主题底色 +（可选）主题色渐变 / 壁纸。卡片的柔光玻璃采它糊好的副本 ──
+             // 只在「液态玻璃开着、且背景上真有壁纸」时才录（见 `recordTileLayer`）。
+@@ -1525,8 +1525,9 @@ private fun EditorialMasthead(
      Row(
          modifier.fillMaxWidth()
-+            // 首页没有顶栏，整页唯一像「标题」的就是这行问候：左右划换模块落在它身上
-+            // （内容区里那些横划各有各的主人，见 `Modifier.titleSwipeToSwitch` 的说明）
-+            .titleSwipeToSwitch()
+             // 首页没有顶栏，整页唯一像「标题」的就是这行问候：左右划换模块落在它身上
+-            // （内容区里那些横划各有各的主人，见 `Modifier.titleSwipeToSwitch` 的说明）
+-            .titleSwipeToSwitch()
++            // （内容区里那些横划各有各的主人，见 `Modifier.tabTitleSwipe` 的说明）。
++            // 走统一入口：只有首页作为底栏上的一格时才挂
++            .tabTitleSwipe()
              .padding(horizontal = 20.dp)
              .padding(top = 8.dp, bottom = 20.dp),
          verticalAlignment = Alignment.CenterVertically,
 diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeClassicScreen.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeClassicScreen.kt
-index db07bbf5..b37accd8 100644
+index b37accd8..8a0b91cb 100644
 --- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeClassicScreen.kt
 +++ b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeClassicScreen.kt
-@@ -91,6 +91,7 @@ import com.xjtu.toolbox.ui.components.LiquidBackground
+@@ -91,7 +91,7 @@ import com.xjtu.toolbox.ui.components.LiquidBackground
  import com.xjtu.toolbox.ui.components.appCardShadow
  import com.xjtu.toolbox.ui.components.enterOnce
  import com.xjtu.toolbox.ui.components.rememberLiquidMood
-+import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
+-import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
++import com.xjtu.toolbox.ui.components.tabTitleSwipe
  import com.xjtu.toolbox.ui.isWideLayout
  import com.xjtu.toolbox.ui.theme.Editorial
  import com.xjtu.toolbox.ui.theme.EditorialRule
-@@ -384,6 +385,9 @@ private fun EditorialMasthead(
-     val headline = if (name.isBlank()) greeting else "$greeting，$name"
+@@ -386,8 +386,9 @@ private fun EditorialMasthead(
      Row(
          modifier.fillMaxWidth()
-+            // 首页没有顶栏，整页唯一像「标题」的就是这行问候：左右划换模块落在它身上
-+            // （内容区里那些横划各有各的主人，见 `Modifier.titleSwipeToSwitch` 的说明）
-+            .titleSwipeToSwitch()
+             // 首页没有顶栏，整页唯一像「标题」的就是这行问候：左右划换模块落在它身上
+-            // （内容区里那些横划各有各的主人，见 `Modifier.titleSwipeToSwitch` 的说明）
+-            .titleSwipeToSwitch()
++            // （内容区里那些横划各有各的主人，见 `Modifier.tabTitleSwipe` 的说明）。
++            // 走统一入口：只有首页作为底栏上的一格时才挂
++            .tabTitleSwipe()
              .padding(horizontal = 20.dp)
              .padding(top = 8.dp, bottom = 20.dp),
          verticalAlignment = Alignment.CenterVertically,
+diff --git a/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt b/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt
+index e1568de9..1e44782b 100644
+--- a/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt
++++ b/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt
+@@ -61,7 +61,7 @@ class Jiaocai1LocalPdfAndDedupTest {
+ 
+         override suspend fun openBook(ssno: String): Jiaocai1BookHandle? {
+             opened.add(ssno)
+-            return Jiaocai1BookHandle(ssno, "远程教材", "", listOf(IntRange.EMPTY, IntRange.EMPTY, IntRange.EMPTY, IntRange.EMPTY, IntRange.EMPTY, 1..10, IntRange.EMPTY, IntRange.EMPTY), 10)
++            return Jiaocai1BookHandle(ssno, "远程教材", "", listOf(1..0, 1..0, 1..0, 1..0, 1..0, 1..10, 1..0, 1..0), 10)
+         }
+         override suspend fun pageBytes(handle: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? = byteArrayOf(1)
+         override suspend fun coverBytes(url: String): ByteArray? = null
+@@ -75,7 +75,7 @@ class Jiaocai1LocalPdfAndDedupTest {
+         val evicted = mutableListOf<String>()
+         override suspend fun openBook(ssno: String): Jiaocai1BookHandle? {
+             opened.add(ssno)
+-            return Jiaocai1BookHandle(ssno, "", "", listOf(IntRange.EMPTY, IntRange.EMPTY, IntRange.EMPTY, IntRange.EMPTY, IntRange.EMPTY, 1..5, IntRange.EMPTY, IntRange.EMPTY), 5)
++            return Jiaocai1BookHandle(ssno, "", "", listOf(1..0, 1..0, 1..0, 1..0, 1..0, 1..5, 1..0, 1..0), 5)
+         }
+         override suspend fun pageBytes(handle: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? = byteArrayOf(9, page.index.toByte())
+         override suspend fun coverBytes(url: String): ByteArray? = null
+diff --git a/feature/library/src/commonMain/kotlin/com/xjtu/toolbox/library/LibraryScreen.kt b/feature/library/src/commonMain/kotlin/com/xjtu/toolbox/library/LibraryScreen.kt
+index 0d0dd2c8..9fc88673 100644
+--- a/feature/library/src/commonMain/kotlin/com/xjtu/toolbox/library/LibraryScreen.kt
++++ b/feature/library/src/commonMain/kotlin/com/xjtu/toolbox/library/LibraryScreen.kt
+@@ -198,8 +198,10 @@ fun LibraryScreen(
+         }
+         val bookedArea = booking.area
+         if (source.isForeignArea(bookedArea)) {
+-            confirmDialog = "你在「$bookedArea」有预约（$existing），不在${campus.displayName}。\n" +
+-                    "跨校区不能直接换座，需要先取消原预约。\n是否现在取消？" to {
++            confirmDialog = (
++                "你在「$bookedArea」有预约（$existing），不在${campus.displayName}。\n" +
++                    "跨校区不能直接换座，需要先取消原预约。\n是否现在取消？"
++            ) to {
+                 val cancelUrl = vm.myBooking?.actionUrls?.get("取消预约")
+                 if (cancelUrl != null) vm.executeAction("取消预约", cancelUrl)
+                 else vm.bookingResult = BookResult(false, "没找到取消入口，请到「我的预约」里手动取消")
 diff --git a/feature/lms/build.gradle.kts b/feature/lms/build.gradle.kts
 index ca42bd42..90bdd64c 100644
 --- a/feature/lms/build.gradle.kts
@@ -289,7 +1637,7 @@ index ca42bd42..90bdd64c 100644
              api(project(":shared:model"))
              api(project(":shared:navigation"))
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt
-index 75d4f475..d261769c 100644
+index f2715822..d261769c 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt
 +++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt
 @@ -23,8 +23,6 @@ import androidx.compose.foundation.verticalScroll
@@ -301,7 +1649,7 @@ index 75d4f475..d261769c 100644
  import androidx.compose.material.icons.filled.Close
  import androidx.compose.material.icons.filled.DeleteOutline
  import androidx.compose.material.icons.filled.DeleteSweep
-@@ -41,10 +39,10 @@ import androidx.compose.material.icons.filled.SelectAll
+@@ -41,23 +39,18 @@ import androidx.compose.material.icons.filled.SelectAll
  import androidx.compose.material.icons.outlined.CloudOff
  import androidx.compose.material.icons.outlined.ErrorOutline
  import androidx.compose.runtime.Composable
@@ -313,7 +1661,8 @@ index 75d4f475..d261769c 100644
  import androidx.compose.runtime.mutableStateListOf
  import androidx.compose.runtime.mutableStateOf
  import androidx.compose.runtime.remember
-@@ -52,11 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
+-import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.runtime.rememberCoroutineScope
  import androidx.compose.runtime.setValue
  import androidx.compose.ui.Alignment
  import androidx.compose.ui.Modifier
@@ -325,7 +1674,7 @@ index 75d4f475..d261769c 100644
  import androidx.compose.ui.input.nestedscroll.nestedScroll
  import androidx.compose.ui.state.ToggleableState
  import androidx.compose.ui.text.font.FontWeight
-@@ -67,13 +61,6 @@ import com.xjtu.toolbox.ui.glass.tabContentPadding
+@@ -68,13 +61,6 @@ import com.xjtu.toolbox.ui.glass.tabContentPadding
  import com.xjtu.toolbox.platform.BackHandler
  import com.xjtu.toolbox.ui.adaptive.readableWidth
  import com.xjtu.toolbox.ui.components.EmptyState
@@ -339,7 +1688,11 @@ index 75d4f475..d261769c 100644
  import com.xjtu.toolbox.ui.glass.GlassTopAppBar
  import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
  import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
-@@ -123,38 +110,17 @@ fun DownloadManagerScreen(
+@@ -121,43 +107,20 @@ fun DownloadManagerScreen(
+     dirInfo: DownloadDirInfo,
+     files: DownloadedFilesHost? = null,
+     onPlayTask: ((DownloadTask) -> Unit)? = null,
+-    focusFileUri: String? = null,
  ) {
      val scope = rememberCoroutineScope()
  
@@ -355,6 +1708,7 @@ index 75d4f475..d261769c 100644
 -    val selectedTaskIds = remember(host, accountId) { mutableStateListOf<Long>() }
 -    val selectedFileUris = remember(host, accountId) { mutableStateListOf<String>() }
 -    var collapsedGroups by remember(host, accountId) { mutableStateOf(emptySet<String>()) }
+-    var pendingFocus by rememberSaveable(focusFileUri) { mutableStateOf(focusFileUri) }
 -    var pendingDelete by remember(host, accountId) { mutableStateOf<DownloadDeletion?>(null) }
 -    var isDeleting by remember(host, accountId) { mutableStateOf(false) }
 -    var deletePromptGeneration by remember(host, accountId) { mutableIntStateOf(0) }
@@ -388,7 +1742,7 @@ index 75d4f475..d261769c 100644
  
      // 显示下载目录信息弹窗
      val showDirInfo = remember { mutableStateOf(false) }
-@@ -166,58 +132,42 @@ fun DownloadManagerScreen(
+@@ -169,58 +132,42 @@ fun DownloadManagerScreen(
      // 批量管理模式下换成 COUI 钉死的小标题顶栏，同样要玻璃化。
      val glass = rememberPageGlass()
  
@@ -471,7 +1825,7 @@ index 75d4f475..d261769c 100644
              }
          }
      }
-@@ -232,7 +182,7 @@ fun DownloadManagerScreen(
+@@ -235,7 +182,7 @@ fun DownloadManagerScreen(
                      pageBackdrop = couiPageBackdropFor(glass),
                      scrollBehavior = scrollBehavior,
                      navigationIcon = {
@@ -480,7 +1834,7 @@ index 75d4f475..d261769c 100644
                              Icon(Icons.Default.Close, contentDescription = "取消清理")
                          }
                      },
-@@ -325,17 +275,21 @@ fun DownloadManagerScreen(
+@@ -328,17 +275,21 @@ fun DownloadManagerScreen(
                          Spacer(Modifier.height(10.dp))
                          Button(
                              onClick = {
@@ -509,7 +1863,7 @@ index 75d4f475..d261769c 100644
                          ) {
                              Text("删除选中")
                          }
-@@ -353,16 +307,13 @@ fun DownloadManagerScreen(
+@@ -356,51 +307,20 @@ fun DownloadManagerScreen(
                      modifier = Modifier.align(Alignment.Center),
                  )
              } else {
@@ -524,10 +1878,47 @@ index 75d4f475..d261769c 100644
 -                val groupedDownloads = fileDownloads.groupBy {
 -                    it.category.takeIf(knownCategories::contains) ?: DownloadedFile.CATEGORY_OTHER
 -                }
+-                val listState = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior)
+-                val showGlobalControls = (stats?.activeCount ?: 0) > 0 && !isCleanupMode
+-                val targetCategory = pendingFocus?.let { uri ->
+-                    groupedDownloads.entries.firstOrNull { group -> group.value.any { it.uri == uri } }?.key
+-                }
+-                LaunchedEffect(listState, pendingFocus, targetCategory, groupedDownloads, collapsedGroups, showGlobalControls, allTasks.size) {
+-                    val uri = pendingFocus ?: return@LaunchedEffect
+-                    val category = targetCategory ?: return@LaunchedEffect
+-                    if (category in collapsedGroups) {
+-                        collapsedGroups = collapsedGroups - category
+-                        return@LaunchedEffect
+-                    }
+-                    var index = if (showGlobalControls) 1 else 0
+-                    if (allTasks.isNotEmpty()) {
+-                        index += 1 + if (REPLAY_GROUP in collapsedGroups) 0 else allTasks.size
+-                    }
+-                    for ((group, _) in fileGroups) {
+-                        val records = groupedDownloads[group].orEmpty()
+-                        if (records.isEmpty()) continue
+-                        index++
+-                        if (group == category) {
+-                            listState.scrollToItem(index + records.indexOfFirst { it.uri == uri })
+-                            pendingFocus = null
+-                            break
+-                        }
+-                        if (group !in collapsedGroups) index += records.size
+-                    }
+-                }
                  LazyColumn(
                      Modifier.fillMaxSize().overScrollVertical(),
-                     state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior),
-@@ -381,57 +332,40 @@ fun DownloadManagerScreen(
+-                    state = listState,
++                    state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior),
+                     contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = glassTop, bottom = 24.dp)),
+                     verticalArrangement = Arrangement.spacedBy(8.dp),
+                 ) {
+-                    if (showGlobalControls) {
++                    if (stats != null && stats!!.activeCount > 0 && !isCleanupMode) {
+                         item(key = "global_controls") {
+                             GlobalControls(
+                                 stats = stats!!,
+@@ -412,57 +332,40 @@ fun DownloadManagerScreen(
  
                      if (allTasks.isNotEmpty()) {
                          item(key = "replay_title") {
@@ -616,7 +2007,7 @@ index 75d4f475..d261769c 100644
                          }
                      }
  
-@@ -439,34 +373,28 @@ fun DownloadManagerScreen(
+@@ -470,34 +373,28 @@ fun DownloadManagerScreen(
                          val records = groupedDownloads[category].orEmpty()
                          if (records.isEmpty()) return@forEach
                          item(key = "${category}_title") {
@@ -672,7 +2063,7 @@ index 75d4f475..d261769c 100644
                          }
                      }
                  }
-@@ -479,109 +407,30 @@ fun DownloadManagerScreen(
+@@ -510,109 +407,30 @@ fun DownloadManagerScreen(
  
              // 「没做成」那一句（见 [DownloadsHost.notices]）
              DownloadNoticeDialog(message = notice, onDismiss = { notice = null })
@@ -795,6 +2186,18 @@ index 75d4f475..d261769c 100644
  @Composable
  private fun SelectMark(selected: Boolean) {
      Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadModels.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadModels.kt
+index 9bdbc7cf..aadf10a7 100644
+--- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadModels.kt
++++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadModels.kt
+@@ -109,7 +109,6 @@ data class DownloadedFile(
+      * 只比大小又认不出改过名的同一份。两个一起比才是「文件相同」。
+      */
+     val size: Long = 0,
+-    val zyxfFileId: Int? = null,
+ ) {
+     /** 屏上分组用的一行小字。 */
+     val categoryLabel: String
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadsHost.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadsHost.kt
 index 7ed57a5f..aeee83fa 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadsHost.kt
@@ -812,10 +2215,10 @@ index 7ed57a5f..aeee83fa 100644
 +data class DownloadsSnapshot(val tasks: List<DownloadTask>, val stats: DownloadStats)
 diff --git a/feature/lms/src/jvmTest/kotlin/com/xjtu/toolbox/media/DownloadManagementLayoutTest.kt b/feature/lms/src/jvmTest/kotlin/com/xjtu/toolbox/media/DownloadManagementLayoutTest.kt
 deleted file mode 100644
-index 2fb4b480..00000000
+index 4fa0800f..00000000
 --- a/feature/lms/src/jvmTest/kotlin/com/xjtu/toolbox/media/DownloadManagementLayoutTest.kt
 +++ /dev/null
-@@ -1,198 +0,0 @@
+@@ -1,252 +0,0 @@
 -package com.xjtu.toolbox.media
 -
 -import androidx.compose.runtime.mutableStateOf
@@ -842,6 +2245,60 @@ index 2fb4b480..00000000
 -
 -@OptIn(ExperimentalComposeUiApi::class)
 -class DownloadManagementLayoutTest {
+-    @Test
+-    fun focusesDownloadedFileAfterTheFileListLoads() {
+-        SwingUtilities.invokeAndWait {
+-            val records = List(24) { index ->
+-                DownloadedFile(
+-                    name = "学辅讲义 ${index + 1}",
+-                    mimeType = "application/pdf",
+-                    uri = "fixture:$index",
+-                    savedAt = 0,
+-                    category = DownloadedFile.CATEGORY_ZYXF,
+-                )
+-            }
+-            val target = records[18]
+-            val scan = CompletableDeferred<Unit>()
+-            val tasks = FixtureTasks(null)
+-            val files = FixtureFiles(records, scan)
+-            val scene = ImageComposeScene(390, 820, Density(1f)) {
+-                XJTUToolBoxTheme(darkModeOverride = "light") {
+-                    DownloadManagerScreen(
+-                        host = tasks,
+-                        onBack = {},
+-                        dirInfo = DownloadDirInfo("fixture", emptyList()),
+-                        files = files,
+-                        focusFileUri = target.uri,
+-                    )
+-                }
+-            }
+-            try {
+-                var time = 0L
+-                fun render() {
+-                    repeat(30) {
+-                        time += 16_000_000L
+-                        scene.render(time)
+-                    }
+-                }
+-                fun displayed(name: String) = scene.semanticsOwners
+-                    .flatMap { descendants(it.rootSemanticsNode) }
+-                    .any { name in it.labels() && it.boundsInRoot.height > 0f }
+-
+-                render()
+-                assertFalse(displayed(target.name))
+-                scan.complete(Unit)
+-                render()
+-                assertTrue(displayed(target.name))
+-                assertFalse(displayed(records.first().name))
+-                val screenshot = File("build/reports/layout/download-file-location.png")
+-                screenshot.parentFile.mkdirs()
+-                screenshot.writeBytes(assertNotNull(scene.render(time).encodeToData()).bytes)
+-            } finally {
+-                scene.close()
+-            }
+-        }
+-    }
+-
 -    @Test
 -    fun collapsedGroupCanBeSelectedAndSwipeRequiresConfirmation() {
 -        SwingUtilities.invokeAndWait {
@@ -981,7 +2438,7 @@ index 2fb4b480..00000000
 -        }
 -    }
 -
--    private class FixtureTasks(private val task: DownloadTask) : DownloadsHost {
+-    private class FixtureTasks(private val task: DownloadTask?) : DownloadsHost {
 -        override val videoDirPath = "fixture"
 -        override val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 -        private var failed = false
@@ -999,7 +2456,7 @@ index 2fb4b480..00000000
 -                failedSnapshots++
 -                return DownloadsSnapshot(emptyList(), DownloadStats(0, 0, 0), isFresh = false)
 -            }
--            val available = listOfNotNull(task.takeUnless { candidate -> deletedTasks.any { it.first == candidate.id } })
+-            val available = listOfNotNull(task?.takeUnless { candidate -> deletedTasks.any { it.first == candidate.id } })
 -            return DownloadsSnapshot(available, DownloadStats(0, available.size, 0))
 -        }
 -
@@ -1201,135 +2658,8 @@ index c73b33c0..b268a54c 100644
 +
 +/** 甩动的速度门槛（px/s）。 */
 +private const val FLING_VELOCITY = 1500f
-diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/HorizontalSwipeGuard.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/HorizontalSwipeGuard.kt
-new file mode 100644
-index 00000000..c8864903
---- /dev/null
-+++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/HorizontalSwipeGuard.kt
-@@ -0,0 +1,82 @@
-+package com.xjtu.toolbox.schedule
-+
-+import androidx.compose.ui.geometry.Offset
-+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-+import androidx.compose.ui.unit.LayoutDirection
-+import androidx.compose.ui.unit.Velocity
-+
-+/**
-+ * 横向位移 [dx] 是不是已经越过了内层翻页器的边界（true = 外层得把它吃下来）。
-+ *
-+ * 约定与 Compose 的滚动量一致：`dx > 0` 是把内容往「起始边」方向推，`dx < 0` 是往「结束边」。
-+ * 哪一边算「还能往回翻」取决于排版方向，**不能按 LTR 写死**：
-+ *
-+ * - LTR：`dx > 0` 手指右滑、想看上一页 ⇒ 看 [canBackward]；`dx < 0` 看 [canForward]。
-+ * - RTL：左右是镜像的，`dx > 0` 已经把内容推过了起始边，那正是「往下一页去」的方向
-+ *   ⇒ 看 [canForward]；`dx < 0` 看 [canBackward]。
-+ *
-+ * 写反的后果不对等：LTR 下写错只是该放行时拦了一下（还能忍），
-+ * 但 RTL 下写死成 LTR 会让**首页/末页那一张永远划不动**（#724 的审查就抓到了这一条）。
-+ */
-+internal fun horizontalSwipeOverflows(
-+    dx: Float,
-+    canForward: Boolean,
-+    canBackward: Boolean,
-+    direction: LayoutDirection = LayoutDirection.Ltr,
-+): Boolean {
-+    val towardsStart = dx > 0f
-+    return when (direction) {
-+        LayoutDirection.Ltr -> if (towardsStart) !canBackward else !canForward
-+        LayoutDirection.Rtl -> if (towardsStart) !canForward else !canBackward
-+    }
-+}
-+
-+/**
-+ * 只认横向的嵌套滚动连接：内层翻页器吃剩的横向位移由这一层收下，不再传给外面的翻页器。
-+ *
-+ * 为什么要它：周视图里一格塞着几门同时间的课时，那一格自己是一个横向翻页器（`FlippableCourseCell`），
-+ * 外面还套着横滑切周的翻页器。翻到这一格的最后一张还继续划，内层已经滚不动了，
-+ * 没被吃掉的位移就一路冒到外层——**划的是这一格的日程，动的却是整张课表**（#724）。
-+ *
-+ * 判据是「内层还能不能往这个方向翻」：还能翻就让开（pre 阶段返回 0，位移照常进内层，
-+ * 自己翻页一点不受影响）；已经到头就吞下来，外层一个像素都收不到。纵向一律不碰。
-+ *
-+ * 两个阶段都要拦：pre 阶段是外层先吃（不拦的话外层在拖动一开始就把量拿走了），
-+ * post 阶段是内层吃剩的余额。惯性（fling）同理，`onPostFling` 把剩下的全收掉，
-+ * 否则松手那一下仍会把课表甩到隔壁周。
-+ *
-+ * [direction] 由调用方从 `LocalLayoutDirection` 读进来（见 [layoutDirection]）。
-+ */
-+internal class HorizontalSwipeGuard(
-+    private val canForward: () -> Boolean,
-+    private val canBackward: () -> Boolean,
-+    private val layoutDirection: () -> LayoutDirection = { LayoutDirection.Ltr },
-+) : NestedScrollConnection {
-+
-+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-+        val dx = available.x
-+        if (dx == 0f) return Offset.Zero
-+        return if (horizontalSwipeOverflows(dx, canForward(), canBackward(), layoutDirection())) {
-+            Offset(dx, 0f)
-+        } else {
-+            Offset.Zero
-+        }
-+    }
-+
-+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-+        if (available.x == 0f) Offset.Zero else Offset(available.x, 0f)
-+
-+    override suspend fun onPreFling(available: Velocity): Velocity {
-+        val vx = available.x
-+        if (vx == 0f) return Velocity.Zero
-+        return if (horizontalSwipeOverflows(vx, canForward(), canBackward(), layoutDirection())) {
-+            Velocity(vx, 0f)
-+        } else {
-+            Velocity.Zero
-+        }
-+    }
-+
-+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
-+        if (available.x == 0f) Velocity.Zero else Velocity(available.x, 0f)
-+}
-diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt
-index bfe3d9c8..1276d762 100644
---- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt
-+++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt
-@@ -34,7 +34,9 @@ import androidx.compose.ui.draw.drawBehind
- import androidx.compose.ui.geometry.Offset
- import androidx.compose.ui.graphics.Color
- import androidx.compose.ui.graphics.compositeOver
-+import androidx.compose.ui.input.nestedscroll.nestedScroll
- import androidx.compose.ui.platform.LocalDensity
-+import androidx.compose.ui.platform.LocalLayoutDirection
- import androidx.compose.ui.semantics.Role
- import androidx.compose.ui.text.font.FontWeight
- import androidx.compose.ui.text.style.TextAlign
-@@ -505,8 +507,23 @@ private fun FlippableCourseCell(
- ) {
-     val pagerState = rememberPagerState(pageCount = { slots.size })
-     val groupY = yOf(groupStart)
-+    // 这一格的横划只管这一格：翻到最后一张还继续划时，剩下的位移与惯性在边界上被吞掉，
-+    // 不再冒到外层「横滑切周」那一层去（#724：划的是同时间的两门课，动的却是整张课表）。
-+    // 还能翻的时候一律让开，内层翻页的手感一点不变。单张的格子（slots.size == 1）两头都到头，
-+    // 这里的横向手势整片不接——那种格子里的横划本来就该交给外层的周翻页。
-+    //
-+    // 方向要按 RTL 折算：横向位移的正负在镜像排版下语义是反的，写死 LTR 会让首页 / 末页划不动。
-+    // 排版方向是本页的组合期常量（运行中变它必然整体重组），直接进 remember 的 key 就行
-+    val layoutDirection = LocalLayoutDirection.current
-+    val swipeGuard = remember(pagerState, slots.size, layoutDirection) {
-+        HorizontalSwipeGuard(
-+            canForward = { pagerState.canScrollForward },
-+            canBackward = { pagerState.canScrollBackward },
-+            layoutDirection = { layoutDirection },
-+        )
-+    }
- 
--    Box(Modifier.fillMaxSize()) {
-+    Box(Modifier.fillMaxSize().then(if (slots.size > 1) Modifier.nestedScroll(swipeGuard) else Modifier)) {
-         HorizontalPager(
-             state = pagerState,
-             modifier = Modifier.fillMaxSize()
 diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
-index 859f2699..ee03c397 100644
+index 5afc0053..ee03c397 100644
 --- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
 +++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
 @@ -42,7 +42,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -1348,6 +2678,15 @@ index 859f2699..ee03c397 100644
  import androidx.compose.ui.semantics.contentDescription
  import androidx.compose.ui.semantics.semantics
  import androidx.compose.ui.unit.dp
+@@ -312,7 +310,7 @@ fun ScheduleScreen(
+             title = "导入 ${preview.courses.size} 条日程",
+             summary = preview.courses.take(6).joinToString("\n") { "· ${it.courseName}" } +
+                 (if (preview.courses.size > 6) "\n…" else "") +
+-                if (preview.skipped > 0) "\n\n另有 ${preview.skipped} 条全天、跨天或已有的跳过" else "",
++                (if (preview.skipped > 0) "\n\n另有 ${preview.skipped} 条全天、跨天或已有的跳过" else ""),
+             onDismissRequest = dismiss,
+         ) {
+             Row(Modifier.fillMaxWidth()) {
 @@ -550,8 +548,10 @@ fun ScheduleScreen(
              val showWeekArrows = currentContent == "week" && !vm.showAllWeeks &&
                  (filteredMergedCourses.isNotEmpty() || vm.startOfTerm != null)
@@ -1374,6 +2713,24 @@ index 859f2699..ee03c397 100644
                  }
              }
              campusTimeHint()?.let {
+@@ -1231,7 +1233,7 @@ private fun ScheduleTabContent(
+         // 总览里的考试块：按周拼好，weekBits 标出是哪一周
+         val termExam = remember(exams, startOfTerm) { ExamSchedule.termExams(exams, startOfTerm) }
+         val nothingToShow = courses.isEmpty() &&
+-            if (showAllWeeks) termExam.slots.isEmpty() else exams.isEmpty() && startOfTerm == null
++            (if (showAllWeeks) termExam.slots.isEmpty() else exams.isEmpty() && startOfTerm == null)
+         if (nothingToShow) {
+             // 空状态也要能下拉刷新（副文案就是这么引导的）：PullToRefresh 的拖动量
+             // 全靠嵌套滚动分发，内容不满一屏又没有滚动容器时手势根本传不到它，
+@@ -1319,7 +1321,7 @@ private fun ScheduleTabContent(
+                     } else {
+                         ScheduleGrid(
+                             weekSlots, allNames,
+-                            isCurrentWeek = weekN == realCurrentWeek && selectedTermCode == currentTermCode,
++                            isCurrentWeek = (weekN == realCurrentWeek && selectedTermCode == currentTermCode),
+                             weekDates = weekDates,
+                             holidayNames = holidayDates,
+                             allDayEvents = weekAllDay,
 @@ -1453,36 +1455,23 @@ private fun ScheduleTabContent(
  }
  
@@ -1422,115 +2779,35 @@ index 859f2699..ee03c397 100644
      }
  }
  
-diff --git a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/HorizontalSwipeGuardTest.kt b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/HorizontalSwipeGuardTest.kt
-new file mode 100644
-index 00000000..76af8660
---- /dev/null
-+++ b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/HorizontalSwipeGuardTest.kt
-@@ -0,0 +1,103 @@
-+package com.xjtu.toolbox.schedule
-+
-+import androidx.compose.ui.geometry.Offset
-+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-+import androidx.compose.ui.unit.LayoutDirection
-+import androidx.compose.ui.unit.Velocity
-+import kotlinx.coroutines.test.runTest
-+import kotlin.test.Test
-+import kotlin.test.assertEquals
-+import kotlin.test.assertFalse
-+import kotlin.test.assertTrue
-+
-+/**
-+ * 冲突课程格子的横划守卫（#724）：这一格的日程划到头，剩下的位移不许再冒到外层切周去。
-+ *
-+ * 判据都在纯函数 [horizontalSwipeOverflows] 上，守卫本身只负责按阶段转发——
-+ * 所以这里既验证判据的两个方向，也验证守卫在「还能翻 / 已到头」两态下真的让开或吞掉。
-+ */
-+class HorizontalSwipeGuardTest {
-+
-+    @Test
-+    fun `LTR 下还能往这个方向翻时不越界`() {
-+        // 正位移 = 想看上一页：还能往回翻就不算越界
-+        assertFalse(horizontalSwipeOverflows(1f, canForward = false, canBackward = true))
-+        // 负位移 = 想看下一页
-+        assertFalse(horizontalSwipeOverflows(-1f, canForward = true, canBackward = false))
-+    }
-+
-+    @Test
-+    fun `LTR 下翻到头就认定越界`() {
-+        assertTrue(horizontalSwipeOverflows(-1f, canForward = false, canBackward = true))
-+        assertTrue(horizontalSwipeOverflows(1f, canForward = true, canBackward = false))
-+        // 两头都到头（单张的格子）两个方向都算越界
-+        assertTrue(horizontalSwipeOverflows(1f, canForward = false, canBackward = false))
-+        assertTrue(horizontalSwipeOverflows(-1f, canForward = false, canBackward = false))
-+    }
-+
-+    /**
-+     * RTL 不许按 LTR 写死：镜像排版下正位移指的是「往后一页」。
-+     * 写错的症状是首页 / 末页那一张永远划不动（审查在 #764 上抓到的那条）。
-+     */
-+    @Test
-+    fun `RTL 下方向是镜像的、首页和末页都不会卡住`() {
-+        val rtl = LayoutDirection.Rtl
-+        // 末页：不能往后翻，正位移（往结束边）就该判越界并吞下来
-+        assertTrue(horizontalSwipeOverflows(1f, canForward = false, canBackward = true, direction = rtl))
-+        // 末页：负位移是往回翻，还能翻 ⇒ 让开
-+        assertFalse(horizontalSwipeOverflows(-1f, canForward = false, canBackward = true, direction = rtl))
-+        // 首页：不能往回翻，负位移就该判越界
-+        assertTrue(horizontalSwipeOverflows(-1f, canForward = true, canBackward = false, direction = rtl))
-+        // 首页：正位移是往后翻，还能翻 ⇒ 让开
-+        assertFalse(horizontalSwipeOverflows(1f, canForward = true, canBackward = false, direction = rtl))
-+    }
-+
-+    @Test
-+    fun `还能翻的时候 pre 阶段一个像素都不拿`() {
-+        val guard = HorizontalSwipeGuard(canForward = { true }, canBackward = { true })
-+        assertEquals(Offset.Zero, guard.onPreScroll(Offset(-30f, 0f), NestedScrollSource.UserInput))
-+        assertEquals(Offset.Zero, guard.onPreScroll(Offset(30f, 0f), NestedScrollSource.UserInput))
-+    }
-+
-+    @Test
-+    fun `翻到头时 pre 阶段把横向位移收下来、纵向不碰`() {
-+        val guard = HorizontalSwipeGuard(canForward = { false }, canBackward = { false })
-+        // 只吞横向：同一事件里的纵向位移仍要往下走，页面还得能上下滚
-+        val consumed = guard.onPreScroll(Offset(-12f, 34f), NestedScrollSource.UserInput)
-+        assertEquals(-12f, consumed.x)
-+        assertEquals(0f, consumed.y)
-+    }
-+
-+    @Test
-+    fun `RTL 下守卫也让末页的往后一划被吞掉`() {
-+        // 末页：canForward = false，RTL 里正位移就是「往后」
-+        val guard = HorizontalSwipeGuard(
-+            canForward = { false },
-+            canBackward = { true },
-+            layoutDirection = { LayoutDirection.Rtl },
-+        )
-+        assertEquals(20f, guard.onPreScroll(Offset(20f, 0f), NestedScrollSource.UserInput).x)
-+        // 反向还能翻 ⇒ 放行
-+        assertEquals(Offset.Zero, guard.onPreScroll(Offset(-20f, 0f), NestedScrollSource.UserInput))
-+    }
-+
-+    @Test
-+    fun `内层吃剩的横向余额一律不往上冒`() = runTest {
-+        val guard = HorizontalSwipeGuard(canForward = { true }, canBackward = { true })
-+        // post 阶段不看还能不能翻：内层已经处理完，剩下的余额不该再落到外层
-+        val rest = guard.onPostScroll(Offset(-40f, 0f), Offset(-5f, 0f), NestedScrollSource.UserInput)
-+        assertEquals(-5f, rest.x)
-+        assertEquals(0f, rest.y)
-+    }
-+
-+    @Test
-+    fun `松手那一下的惯性也被拦住`() = runTest {
-+        val guard = HorizontalSwipeGuard(canForward = { false }, canBackward = { true })
-+        // 还能往回翻：这一下的惯性让给内层，自己不抢
-+        assertEquals(0f, guard.onPreFling(Velocity(800f, 0f)).x)
-+        // 往前翻已经到底：这一下的惯性不许把课表甩到下一周
-+        assertEquals(-800f, guard.onPreFling(Velocity(-800f, 0f)).x)
-+        // 内层吃剩的余额一律不往上冒
-+        assertEquals(-900f, guard.onPostFling(Velocity.Zero, Velocity(-900f, 0f)).x)
-+    }
-+}
+@@ -1522,14 +1511,12 @@ private fun WeekPickerMenu(
+     Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+         WeekPickerAction(Icons.Default.GridView, "全学期总览", overview, Modifier.fillMaxWidth(), onOverview)
+         if (thisWeek != null && thisWeek != selectedWeek) {
+-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+-                com.xjtu.toolbox.ui.components.TextLink(text = "回本周", onClick = {
+-                    onPickWeek(thisWeek)
+-                })
++            WeekPickerAction(Icons.Default.CalendarMonth, "回本周", false, Modifier.fillMaxWidth()) {
++                onPickWeek(thisWeek)
+             }
+         }
+         Spacer(Modifier.height(8.dp))
+-        for (row in (1..totalWeeks).chunked(6)) {
++        (1..totalWeeks).chunked(6).forEach { row ->
+             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) {
+                 row.forEach { week ->
+                     val selected = week == selectedWeek
+@@ -1922,8 +1909,8 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
+                     androidx.compose.animation.AnimatedContent(
+                         targetState = next.label,
+                         transitionSpec = {
+-                            androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn() togetherWith
+-                                androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut()
++                            (androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn()) togetherWith
++                                (androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut())
+                         },
+                         label = "examDays",
+                     ) { label ->
 diff --git a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleTabMotionTest.kt b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleTabMotionTest.kt
 deleted file mode 100644
 index aaef5e2c..00000000
@@ -1627,71 +2904,79 @@ index aaef5e2c..00000000
 -    }
 -}
 diff --git a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
-index 22b4cd05..2e5d439b 100644
+index 2e5d439b..07342e12 100644
 --- a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
 +++ b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
-@@ -141,6 +141,7 @@ actual fun CouiPageTopAppBar(
+@@ -40,6 +40,7 @@ import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
+ import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
+ import com.xjtu.toolbox.ui.glass.coui.rememberCouiSystemTextStyle
+ import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
++import com.xjtu.toolbox.ui.components.tabTitleSwipe
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
+ 
+ /**
+@@ -141,6 +142,11 @@ actual fun CouiPageTopAppBar(
      subtitle: String?,
      titleColor: Color,
      pinned: Boolean,
-+    titleModifier: Modifier,
++    /**
++     * 额外的标题手势。默认 `Modifier` 时顶栏自己判断：**底栏上的一格**
++     * （`LocalTabRoot`，原生四格与用户自定放上底栏的任意子页都算）标题可左右滑换模块，
++     * 压栈打开的二级页不挂。判据只在 `Modifier.tabTitleSwipe()` 里写一处。
++     */
+     titleModifier: Modifier,
      navigationIcon: @Composable () -> Unit,
      actions: @Composable RowScope.() -> Unit,
-     bottomContent: @Composable () -> Unit,
-@@ -172,6 +173,7 @@ actual fun CouiPageTopAppBar(
+@@ -158,6 +164,10 @@ actual fun CouiPageTopAppBar(
+     val resolvedTitle = if (pinned) title.ifBlank { largeTitle } else largeTitle.ifBlank { title }
+     val resolvedSubtitle = subtitle?.takeIf { it.isNotBlank() }
+     val resolvedTitleColor = titleColor.takeOrElse { MiuixTheme.colorScheme.onSurface }
++    // 底栏上那一格才挂标题手势（判据见 `Modifier.tabTitleSwipe`）：原生四格与用户从首页挑进底栏的
++    // 任意子页都走同一个顶栏，所以这一条写在组件内部，调用方不必（也无法）逐个记得接。
++    // 显式传进来的 titleModifier 叠在后面，留给个别页加自己的东西。
++    val resolvedTitleModifier = Modifier.tabTitleSwipe().then(titleModifier)
+     val subtitleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+     // 顶栏底色：玻璃页传进来的 color 是 Transparent，经典风格是不透明底色。
+     // 渐隐色层已从 CouiTopAppBarSurface 摘掉，这里只算给经典风格的实底兜底用。
+@@ -173,7 +183,7 @@ actual fun CouiPageTopAppBar(
              subtitleColor = subtitleColor,
              fontSize = titleSize,
              collapsedFraction = { if (pinned) 0f else behavior?.state?.collapsedFraction ?: 0f },
-+            modifier = titleModifier,
+-            modifier = titleModifier,
++            modifier = resolvedTitleModifier,
          )
      }
      // 副标题在大标题下面占一行：展开高度跟着加高，不然会压到正文上
-@@ -290,6 +292,8 @@ private fun CouiPageTitle(
-     fontSize: TextUnit? = null,
-     /** 顶栏折叠进度：副标题随它淡出并收起高度，收起后只剩居中的小标题（布局阶段读）。 */
-     collapsedFraction: () -> Float = { 0f },
-+    /** 挂在这一块标题上的手势（主界面「标题上左右滑切模块」），默认不动 → 版式与从前一致。 */
-+    modifier: Modifier = Modifier,
- ) {
-     // 覆盖字号时按 COUI 的 HomeTitle 排版重新算一遍（字号变了行高要跟着变），
-     // 这样和「大标题收起后」的标题字形、字重完全一致。
-@@ -321,10 +325,12 @@ private fun CouiPageTitle(
-         )
-     }
-     if (subtitle == null) {
--        titleText()
-+        // 手势挂在这一层、并且铺满顶栏分给标题的那一条：划的落点和看得见的标题对得上，
-+        // 也不至于只剩一个字的宽度能划到（外层的测量只按标题区给约束，不会变宽）
-+        Box(Modifier.then(modifier).fillMaxWidth()) { titleText() }
-         return
-     }
--    Column {
-+    Column(Modifier.then(modifier)) {
-         titleText()
-         // 副标题不跟着标题一起缩小（那样收起后是一行看不清的小字）：折叠前半程淡掉，高度同步收起
-         Box(
 diff --git a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CollapsingTopAppBar.kt b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CollapsingTopAppBar.kt
-index 1c86672a..695b1a08 100644
+index 695b1a08..da530918 100644
 --- a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CollapsingTopAppBar.kt
 +++ b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CollapsingTopAppBar.kt
-@@ -40,6 +40,11 @@ fun CollapsingTopAppBar(
-     },
+@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.semantics.heading
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.text.style.TextOverflow
++import com.xjtu.toolbox.ui.components.tabTitleSwipe
+ import kotlin.math.roundToInt
+ 
+ /**
+@@ -41,8 +42,9 @@ fun CollapsingTopAppBar(
      dark: Boolean = CouiTheme.isDark,
      searchBar: (@Composable () -> Unit)? = null,
-+    /**
-+     * 只为标题那一小块挂东西（主界面底栏的「标题上左右滑切模块」，见
-+     * `Modifier.titleSwipeToSwitch`）。挂在标题节点上，搜索框、圆钮的手势不受影响。
-+     */
-+    titleModifier: Modifier = Modifier,
+     /**
+-     * 只为标题那一小块挂东西（主界面底栏的「标题上左右滑切模块」，见
+-     * `Modifier.titleSwipeToSwitch`）。挂在标题节点上，搜索框、圆钮的手势不受影响。
++     * 额外的标题手势。默认 `Modifier` 时顶栏自己判断：**底栏上的一格**
++     * （`LocalTabRoot`，原生四格与用户自定放上底栏的任意子页都算）标题可左右滑换模块，
++     * 压栈打开的二级页不挂。判据只在 `Modifier.tabTitleSwipe()` 里写一处。
+      */
+     titleModifier: Modifier = Modifier,
  ) {
-     val density = LocalDensity.current
-     val layoutDirection = LocalLayoutDirection.current
-@@ -87,7 +92,7 @@ fun CollapsingTopAppBar(
+@@ -92,7 +94,7 @@ fun CollapsingTopAppBar(
              (state.contentOffsetPx / (30 * density.density)).coerceIn(0f, 1f),
          topExtension = { with(density) { offset.toDp() } }) {
          Layout(modifier = Modifier.statusBarsPadding(), content = {
--            BasicText(title, Modifier.semantics { heading() }.graphicsLayer {
-+            BasicText(title, titleModifier.semantics { heading() }.graphicsLayer {
+-            BasicText(title, titleModifier.semantics { heading() }.graphicsLayer {
++            BasicText(title, Modifier.tabTitleSwipe().then(titleModifier).semantics { heading() }.graphicsLayer {
                  alpha = if (hasSearchBar) (1f - f) * searchState.contentAlpha else 1f
                  scaleX = (1f - (1f - collapsedScale) * titleFraction) *
                      (if (hasSearchBar) .8f + .2f * searchState.contentAlpha else 1f)
@@ -1859,148 +3144,224 @@ index 6006f5d4..00000000
 -/** 甩动的速度门槛（px/s）。 */
 -private const val FLING_VELOCITY = 1500f
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TitleSwipe.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TitleSwipe.kt
-new file mode 100644
-index 00000000..9cae5047
---- /dev/null
+index 9cae5047..f7bcc01b 100644
+--- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TitleSwipe.kt
 +++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TitleSwipe.kt
-@@ -0,0 +1,88 @@
-+package com.xjtu.toolbox.ui.components
-+
-+import androidx.compose.foundation.gestures.awaitEachGesture
-+import androidx.compose.foundation.gestures.awaitFirstDown
-+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-+import androidx.compose.runtime.Composable
-+import androidx.compose.runtime.getValue
-+import androidx.compose.runtime.rememberUpdatedState
-+import androidx.compose.runtime.staticCompositionLocalOf
-+import androidx.compose.ui.Modifier
-+import androidx.compose.ui.input.pointer.PointerEventPass
-+import androidx.compose.ui.input.pointer.pointerInput
-+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
-+import androidx.compose.ui.platform.LocalDensity
-+import androidx.compose.ui.unit.Dp
-+import androidx.compose.ui.unit.dp
-+import kotlin.math.abs
-+
+@@ -27,6 +27,24 @@ val LocalTitleSwipeStep = staticCompositionLocalOf<((Int) -> Unit)?> { null }
+ /** 划多远算一次切换：比 touch slop 明显大，免得「点标题」被读成切换。 */
+ val TitleSwipeThreshold: Dp = 56.dp
+ 
 +/**
-+ * 「在标题上左右滑切模块」这一档的入口：`+1` = 去后一格（手指向左划），`-1` = 回前一格。
++ * **底栏上那一格的标题**该用的手势修饰符 —— 所有页顶栏统一从这里取，不要各自判断。
 + *
-+ * 由主界面（`:app` 的 `MainScreen`）提供，因为它才知道底栏上有哪几格、现在在哪一格；
-+ * 默认 null = 这一端/这一页没有这一档（桌面、Web、压栈页），标题上就不挂手势，行为与从前一致。
-+ */
-+val LocalTitleSwipeStep = staticCompositionLocalOf<((Int) -> Unit)?> { null }
-+
-+/** 划多远算一次切换：比 touch slop 明显大，免得「点标题」被读成切换。 */
-+val TitleSwipeThreshold: Dp = 56.dp
-+
-+/**
-+ * 给「标题」那一片挂上左右滑切模块的手势；没提供 [LocalTitleSwipeStep] 时原样返回。
++ * 底栏的格子有两类，用的是同一套顶栏，但不该都挂手势：
 + *
-+ * 为什么只挂在标题上、而不是整页：主界面底栏那几格是平级的，而每一页的内容区里
-+ * 早就各有各的横划主人——日程切周、日程里同时间那几门课的翻页、校园卡的概览/流水/分析分栏，
-+ * 它们一个都不该被「切模块」抢走（#724 那一类冲突就是这么来的）。落点收在标题上，
-+ * 手指从标题起手才算切模块；从内容里起手，划多远都只动内容，一件也不外溢。
++ * - **底栏上的格子**（原生首页/日程/学辅/我的小岱，以及用户从首页挑进来的任意子页：
++ *   校园卡、图书馆、成绩、巴士……）：它们彼此平级，标题左右滑就该换一格；
++ * - **压栈打开的二级页**（从某页点进去的详情、设置、游戏……）：它有上一级，横滑在那里
++ *   要么该是返回、要么该归页面自己，塞一个「换底栏模块」进去是错的。
 + *
-+ * 判据：越过横向 touch slop 之后累计位移达到 [TitleSwipeThreshold] 就切一次，
-+ * **一段手势只切一次**，之后剩余位移照样吃掉，免得同一次滑动又被下面的东西拿去干别的。
-+ * 纵向完全不碰，页面该怎么滚还怎么滚。
-+ *
-+ * 只在 Android 上生效：桌面 / Web 的导航是侧栏与标签栏，没有「底栏模块」这件事，
-+ * 那边的顶栏也不消费这个 modifier（见各端 `CouiPageTopAppBar` 的 actual）。
++ * 这两者唯一的区别就在 `LocalTabRoot`：`RouteTabPage` 把页面挂上底栏时才 provides true
++ * （见 `:app` 的 `BarPages.kt`），压栈路径没有它。所以判据只写这一处，
++ * **谁被放上底栏，谁就自动能滑**——不需要每个页面记得接一次，也不会漏掉以后新加的功能页。
 + */
 +@Composable
-+fun Modifier.titleSwipeToSwitch(): Modifier {
-+    val step = LocalTitleSwipeStep.current ?: return this
-+    // 回调每次重组都是新 lambda，用 rememberUpdatedState 转一手：pointerInput 的 key 里就不必带它，
-+    // 手划到一半时父级重组也不会把这段手势取消掉。
-+    val latest by rememberUpdatedState(step)
-+    val thresholdPx = with(LocalDensity.current) { TitleSwipeThreshold.toPx() }
-+    return pointerInput(thresholdPx) {
-+        awaitEachGesture {
-+            // requireUnconsumed = false：标题上还压着可点的子控件（头像、圆钮），
-+            // 它们先拿到按下也没关系——我们只在横向真划开之后才动手，点击照旧归它们
-+            val down = awaitFirstDown(requireUnconsumed = false)
-+            var dragged = 0f
-+            var fired = false
-+            val afterSlop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
-+                change.consume()
-+                dragged += over
-+                if (!fired && abs(dragged) >= thresholdPx) {
-+                    fired = true
-+                    latest(if (dragged > 0f) -1 else 1)
-+                }
-+            } ?: return@awaitEachGesture
-+            // slop 之后继续跟手：整段手势最多切一次，剩下的位移照旧吃掉
-+            var pointer = afterSlop.id
-+            while (true) {
-+                val event = awaitPointerEvent(PointerEventPass.Main)
-+                var change = event.changes.firstOrNull { it.id == pointer }
-+                if (change == null || !change.pressed) {
-+                    // 多指时主指可能被换掉：接着跟还按着的那一根
-+                    change = event.changes.firstOrNull { it.pressed } ?: break
-+                    pointer = change.id
-+                }
-+                // ⚠️ 必须用 ignoreConsumed 这一版：上面几帧的位移已经被我们自己 consume 过，
-+                // 读 positionChange() 会一直是 0，累计位移就永远到不了阈值，手势等于没接。
-+                dragged += change.positionChangeIgnoreConsumed().x
-+                change.consume()
-+                if (!fired && abs(dragged) >= thresholdPx) {
-+                    fired = true
-+                    latest(if (dragged > 0f) -1 else 1)
-+                }
-+            }
-+        }
-+    }
-+}
-diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/CouiTopBarSeam.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/CouiTopBarSeam.kt
-index f55352a0..2403dcb2 100644
---- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/CouiTopBarSeam.kt
-+++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/CouiTopBarSeam.kt
-@@ -128,6 +128,12 @@ expect fun CouiPageTopAppBar(
-     titleColor: Color = Color.Unspecified,
-     /** 直接按收起态画（钉死的小标题），不再跟随滚动进度。二级页统一用它。 */
-     pinned: Boolean = false,
-+    /**
-+     * 只为标题那一小块挂东西（主界面底栏的「标题上左右滑切模块」，见
-+     * `Modifier.titleSwipeToSwitch`）。挂在标题槽上而不是 [modifier]（整条顶栏）上：
-+     * 顶栏右半边是圆钮、下面是搜索框/分段控件，它们的手势不该被这一档抢走。
-+     */
-+    titleModifier: Modifier = Modifier,
-     navigationIcon: @Composable () -> Unit = {},
-     actions: @Composable RowScope.() -> Unit = {},
-     bottomContent: @Composable () -> Unit = {},
-diff --git a/shared/designsystem/src/jvmMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.jvm.kt b/shared/designsystem/src/jvmMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.jvm.kt
-index ba5da7a8..0c476968 100644
---- a/shared/designsystem/src/jvmMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.jvm.kt
-+++ b/shared/designsystem/src/jvmMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.jvm.kt
-@@ -49,6 +49,11 @@ actual fun CouiPageTopAppBar(
-     subtitle: String?,
-     titleColor: Color,
-     pinned: Boolean,
-+    /**
-+     * 非 Android 的 MIUIX 顶栏没有「只给标题挂手势」的槽位：桌面 / Web 上也没有「标题左右滑切模块」
-+     * 这一档（那边是侧栏 / 标签栏导航），所以这里不消费它，行为与从前一致。
-+     */
-+    @Suppress("UNUSED_PARAMETER") titleModifier: Modifier,
-     navigationIcon: @Composable () -> Unit,
-     actions: @Composable RowScope.() -> Unit,
-     bottomContent: @Composable () -> Unit,
-diff --git a/shared/designsystem/src/wasmJsMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.wasmJs.kt b/shared/designsystem/src/wasmJsMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.wasmJs.kt
-index 91f3a4cf..02d069e4 100644
---- a/shared/designsystem/src/wasmJsMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.wasmJs.kt
-+++ b/shared/designsystem/src/wasmJsMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.wasmJs.kt
-@@ -49,6 +49,11 @@ actual fun CouiPageTopAppBar(
-     subtitle: String?,
-     titleColor: Color,
-     pinned: Boolean,
-+    /**
-+     * 非 Android 的 MIUIX 顶栏没有「只给标题挂手势」的槽位：桌面 / Web 上也没有「标题左右滑切模块」
-+     * 这一档（那边是侧栏 / 标签栏导航），所以这里不消费它，行为与从前一致。
-+     */
-+    @Suppress("UNUSED_PARAMETER") titleModifier: Modifier,
-     navigationIcon: @Composable () -> Unit,
-     actions: @Composable RowScope.() -> Unit,
-     bottomContent: @Composable () -> Unit,
++fun Modifier.tabTitleSwipe(): Modifier =
++    if (com.xjtu.toolbox.ui.glass.LocalTabRoot.current) titleSwipeToSwitch() else this
++
+ /**
+  * 给「标题」那一片挂上左右滑切模块的手势；没提供 [LocalTitleSwipeStep] 时原样返回。
+  *
+@@ -39,8 +57,7 @@ val TitleSwipeThreshold: Dp = 56.dp
+  * **一段手势只切一次**，之后剩余位移照样吃掉，免得同一次滑动又被下面的东西拿去干别的。
+  * 纵向完全不碰，页面该怎么滚还怎么滚。
+  *
+- * 只在 Android 上生效：桌面 / Web 的导航是侧栏与标签栏，没有「底栏模块」这件事，
+- * 那边的顶栏也不消费这个 modifier（见各端 `CouiPageTopAppBar` 的 actual）。
++ * 底栏上该不该挂，用 [tabTitleSwipe] 判，别直接用它。
+  */
+ @Composable
+ fun Modifier.titleSwipeToSwitch(): Modifier {
+diff --git a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/qr/QrDetector.kt b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/qr/QrDetector.kt
+index b5955b39..e8e9222e 100644
+--- a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/qr/QrDetector.kt
++++ b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/qr/QrDetector.kt
+@@ -124,7 +124,7 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
+     fun find(tryHarder: Boolean): QrFinderPatternInfo {
+         val maxI = image.height
+         val maxJ = image.width
+-        var iSkip = 3 * maxI / (4 * MAX_MODULES)
++        var iSkip = (3 * maxI) / (4 * MAX_MODULES)
+         if (iSkip < MIN_SKIP || tryHarder) iSkip = MIN_SKIP
+ 
+         var done = false
+@@ -138,11 +138,11 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
+             while (j < maxJ) {
+                 if (image.get(j, i)) {
+                     // 黑像素
+-                    if (currentState and 1 == 1) currentState++ // 刚才在数白
++                    if ((currentState and 1) == 1) currentState++ // 刚才在数白
+                     stateCount[currentState]++
+                 } else {
+                     // 白像素
+-                    if (currentState and 1 == 0) {
++                    if ((currentState and 1) == 0) {
+                         // 刚才在数黑
+                         if (currentState == 4) {
+                             // 中了？
+@@ -211,7 +211,7 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
+     }
+ 
+     private fun centerFromEnd(stateCount: IntArray, end: Int): Float =
+-        end - stateCount[4] - stateCount[3] - stateCount[2] / 2.0f
++        (end - stateCount[4] - stateCount[3]) - stateCount[2] / 2.0f
+ 
+     /** 这一段游程像不像 1:1:3:1:1（容 50% 的偏差）。 */
+     private fun foundPatternCross(stateCount: IntArray): Boolean {
+@@ -224,11 +224,13 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
+         if (totalModuleSize < 7) return false
+         val moduleSize = totalModuleSize / 7.0f
+         val maxVariance = moduleSize / 2.0f
+-        return kotlin.math.abs(moduleSize - stateCount[0]) < maxVariance &&
++        return (
++            kotlin.math.abs(moduleSize - stateCount[0]) < maxVariance &&
+                 kotlin.math.abs(moduleSize - stateCount[1]) < maxVariance &&
+                 kotlin.math.abs(3.0f * moduleSize - stateCount[2]) < 3 * maxVariance &&
+                 kotlin.math.abs(moduleSize - stateCount[3]) < maxVariance &&
+                 kotlin.math.abs(moduleSize - stateCount[4]) < maxVariance
++            )
+     }
+ 
+     /** 对角方向的那一版（容 75% 的偏差 —— 透视之下对角线本来就更容易歪）。 */
+@@ -242,11 +244,13 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
+         if (totalModuleSize < 7) return false
+         val moduleSize = totalModuleSize / 7.0f
+         val maxVariance = moduleSize / 1.333f
+-        return kotlin.math.abs(moduleSize - stateCount[0]) < maxVariance &&
++        return (
++            kotlin.math.abs(moduleSize - stateCount[0]) < maxVariance &&
+                 kotlin.math.abs(moduleSize - stateCount[1]) < maxVariance &&
+                 kotlin.math.abs(3.0f * moduleSize - stateCount[2]) < 3 * maxVariance &&
+                 kotlin.math.abs(moduleSize - stateCount[3]) < maxVariance &&
+                 kotlin.math.abs(moduleSize - stateCount[4]) < maxVariance
++            )
+     }
+ 
+     private fun getCrossCheckStateCount(): IntArray {
+@@ -567,7 +571,7 @@ internal class QrAlignmentPatternFinder(
+         val stateCount = IntArray(3)
+         for (iGen in 0 until height) {
+             // 从中间往外搜
+-            val i = middleI + if (iGen and 0x01 == 0) (iGen + 1) / 2 else -((iGen + 1) / 2)
++            val i = middleI + if ((iGen and 0x01) == 0) (iGen + 1) / 2 else -((iGen + 1) / 2)
+             stateCount[0] = 0
+             stateCount[1] = 0
+             stateCount[2] = 0
+@@ -616,7 +620,7 @@ internal class QrAlignmentPatternFinder(
+     }
+ 
+     private fun centerFromEnd(stateCount: IntArray, end: Int): Float =
+-        end - stateCount[2] - stateCount[1] / 2.0f
++        (end - stateCount[2]) - stateCount[1] / 2.0f
+ 
+     private fun foundPatternCross(stateCount: IntArray): Boolean {
+         val maxVariance = moduleSize / 2.0f
+@@ -749,8 +753,8 @@ internal class QrDetector(private val image: QrBitMatrix) {
+             sourceBottomRightY = sourceBottomRightX
+         } else {
+             // 没有校正图案，就把右下那个点编出来
+-            bottomRightX = topRight.x - topLeft.x + bottomLeft.x
+-            bottomRightY = topRight.y - topLeft.y + bottomLeft.y
++            bottomRightX = (topRight.x - topLeft.x) + bottomLeft.x
++            bottomRightY = (topRight.y - topLeft.y) + bottomLeft.y
+             sourceBottomRightX = dimMinusThree
+             sourceBottomRightY = dimMinusThree
+         }
+@@ -867,7 +871,7 @@ internal class QrDetector(private val image: QrBitMatrix) {
+             val realY = if (steep) x else y
+             // 当前像素是不是意味着我们从白走到黑（或反过来）？
+             // state 0、2 时找黑，state 1 时找白；颜色不对就进下一个状态，已经在 state 2 就结束
+-            if (state == 1 == image.get(realX, realY)) {
++            if ((state == 1) == image.get(realX, realY)) {
+                 if (state == 2) return QrMath.distance(x, y, fromX, fromY)
+                 state++
+             }
+diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
+index b2f6fc6e..f1931cc2 100644
+--- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
++++ b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
+@@ -147,7 +147,7 @@ object AppServices {
+                 "称号与学期之最：四十来个称号挑最贴切的一个，外加副标签、彩蛋和写给下学期的话，可截图分享",
+                 "生成与存档：学期所有周结束后才生成，只在本机计算；最近一学期每次打开按最新数据刷新，往期存档随时回顾")),
+ 
+-        AppService(AppRoute.DownloadManager(), "下载管理", "课件与回放下载", ServiceCategory.TOOL, listOf("下载", "已下载"), showOnHome = false),
++        AppService(AppRoute.DownloadManager, "下载管理", "课件与回放下载", ServiceCategory.TOOL, listOf("下载", "已下载"), showOnHome = false),
+         AppService(AppRoute.Settings, "设置", "外观、校园网与通知", ServiceCategory.TOOL, listOf("偏好", "主题"), showOnHome = false),
+         AppService(AppRoute.Accounts, "账号管理", "管理校园账号", ServiceCategory.TOOL, listOf("切换账号", "多账号"), showOnHome = false),
+         AppService(AppRoute.Tips, "小贴士", "冷门功能与常见问题", ServiceCategory.TOOL, listOf("tips", "技巧", "常见问题", "帮助", "新手", "彩蛋"), showOnHome = false),
+diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
+index e8382f85..8889586c 100644
+--- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
++++ b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
+@@ -131,9 +131,7 @@ sealed interface AppRoute : NavKey {
+         override val id get() = "venue"
+         override val loginType get() = LoginType.VENUE
+     }
+-    @Serializable data class DownloadManager(val focusFileUri: String? = null) : AppRoute {
+-        override val id get() = "download_manager"
+-    }
++    @Serializable data object DownloadManager : AppRoute { override val id get() = "download_manager" }
+ 
+     /** 思源学堂；课程及活动 ID 可用于从待办直达作业详情。 */
+     @Serializable data class Lms(val courseId: Int? = null, val activityId: Int? = null) : AppRoute {
+@@ -307,7 +305,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
+     AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
+     AppRoute.StudentGrowth, AppRoute.GrowthMessages, AppRoute.GrowthServices, AppRoute.HolidayRegistration, AppRoute.OffCampusHousing,
+     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
+-    AppRoute.Transcript, AppRoute.Venue, AppRoute.DownloadManager(), AppRoute.SuperApp,
++    AppRoute.Transcript, AppRoute.Venue, AppRoute.DownloadManager, AppRoute.SuperApp,
+     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
+     AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
+     AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,
+diff --git a/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt b/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt
+index 23b1e52f..790bcc89 100644
+--- a/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt
++++ b/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt
+@@ -107,21 +107,12 @@ class AppRouteTest {
+         val stack = listOf(
+             AppRoute.Main, AppRoute.Settings, AppRoute.Lms(7),
+             AppRoute.Browser("https://a.b/?c=中"), AppRoute.Jiaocai1Reader("1", "书"),
+-            AppRoute.DownloadManager(focusFileUri = "content://media/external/downloads/42"),
+         )
+         val ser = kotlinx.serialization.serializer<List<AppRoute>>()
+         val json = kotlinx.serialization.json.Json.encodeToString(ser, stack)
+         assertEquals(stack, kotlinx.serialization.json.Json.decodeFromString(ser, json))
+     }
+ 
+-    @Test
+-    fun `旧返回栈和快捷方式还能打开下载管理`() {
+-        val previous = """{"type":"com.xjtu.toolbox.nav.AppRoute.DownloadManager"}"""
+-        val restored = kotlinx.serialization.json.Json.decodeFromString(AppRoute.serializer(), previous)
+-        assertEquals(AppRoute.DownloadManager(), restored)
+-        assertEquals(restored, appRouteOf("download_manager"))
+-    }
+-
+     @Test
+     fun `不认识的字符串返回 null 而不是抛异常`() {
+         assertNull(appRouteOf("no_such_route"))
+diff --git a/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/ToolboxWebApp.kt b/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/ToolboxWebApp.kt
+index bd7325b8..af0c4ac1 100644
+--- a/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/ToolboxWebApp.kt
++++ b/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/ToolboxWebApp.kt
+@@ -787,7 +787,7 @@ private fun AppPage(
+         // —— 队列 / 进度 / 落盘都真的发生在**运行 serve 那台机器**上（会议 #9 = 丙「做法①」）。
+         // 三处如实差异（见 `WebDownloadsHost` 的 KDoc）：没有推送（轮询）、目录那一格要等第一次列表、
+         // **不画播放按钮**（文件在那台机器上，浏览器打不开它 ⇒ 传 `onPlayTask = null`）。
+-        is AppRoute.DownloadManager -> if (mode != ApiMode.SERVE) {
++        AppRoute.DownloadManager -> if (mode != ApiMode.SERVE) {
+             WebServeOnlyScreen(title = "下载管理")
+         } else {
+             val host = remember(client, mode) {
 diff --git a/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebDownloadsHost.kt b/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebDownloadsHost.kt
 index 98e20f0c..0864d901 100644
 --- a/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebDownloadsHost.kt
@@ -2028,3 +3389,16 @@ index 98e20f0c..0864d901 100644
          }
          // 目录那一格跟着列表一起回来（同一个响应），顺手更新给屏上的弹窗用
          dirInfo = list.dir
+diff --git a/web/src/wasmJsTest/kotlin/com/xjtu/toolbox/web/WebRouteCoverageTest.kt b/web/src/wasmJsTest/kotlin/com/xjtu/toolbox/web/WebRouteCoverageTest.kt
+index 3bb9780b..22f0d286 100644
+--- a/web/src/wasmJsTest/kotlin/com/xjtu/toolbox/web/WebRouteCoverageTest.kt
++++ b/web/src/wasmJsTest/kotlin/com/xjtu/toolbox/web/WebRouteCoverageTest.kt
+@@ -163,7 +163,7 @@ class WebRouteCoverageTest {
+         assertTrue(WebSupport.isOpenable(AppRoute.Lms()))
+         assertTrue(WebSupport.isOpenable(AppRoute.Lms(courseId = 42, activityId = 7)))
+         assertFalse(WebSupport.isOpenable(AppRoute.Browser("https://example.com")))
+-        assertTrue(WebSupport.isOpenable(AppRoute.DownloadManager()))
++        assertTrue(WebSupport.isOpenable(AppRoute.DownloadManager))
+         assertTrue(WebSupport.isOpenable(AppRoute.Jiaocai1Reader("123", "教材")))
+         assertFalse(WebSupport.isOpenable(AppRoute.Zyxf))
+     }
