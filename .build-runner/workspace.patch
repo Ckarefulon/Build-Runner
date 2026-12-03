@@ -1,3 +1,407 @@
+diff --git a/.github/workflows/discussion-commands.yml b/.github/workflows/discussion-commands.yml
+index 4ef88cba..cbc2fb5b 100644
+--- a/.github/workflows/discussion-commands.yml
++++ b/.github/workflows/discussion-commands.yml
+@@ -25,17 +25,12 @@ concurrency:
+ 
+ jobs:
+   commands:
+-    uses: xjtu-dzhz/automation/.github/workflows/discussion-commands.yml@b4690bbff8205cc48f1c6e5e00896519769b5de4
++    uses: xjtu-dzhz/automation/.github/workflows/discussion-commands.yml@252326a6716a1b48dc8aa257e8be0139b328ab10
+     with:
+-      ref: b4690bbff8205cc48f1c6e5e00896519769b5de4
++      ref: 252326a6716a1b48dc8aa257e8be0139b328ab10
+       feedback_base_url: ${{ vars.FEEDBACK_BASE_URL || 'https://api.dzhz.top/feedback' }}
+       market_repo: ${{ vars.MARKET_REPO || 'xjtu-dzhz/dzhz-server' }}
+-      market_r2_account_id: ${{ vars.MARKET_R2_ACCOUNT_ID }}
+-      market_r2_bucket: ${{ vars.MARKET_R2_BUCKET }}
+-      market_r2_public_url: ${{ vars.MARKET_R2_PUBLIC_URL }}
+     secrets:
+       FEEDBACK_ADMIN_TOKEN: ${{ secrets.FEEDBACK_ADMIN_TOKEN }}
+       # /update-market 写 dzhz-server 的索引：fine-grained PAT，只要 Contents 读写
+       MARKET_SYNC_TOKEN: ${{ secrets.MARKET_SYNC_TOKEN }}
+-      MARKET_R2_ACCESS_KEY_ID: ${{ secrets.MARKET_R2_ACCESS_KEY_ID }}
+-      MARKET_R2_SECRET_ACCESS_KEY: ${{ secrets.MARKET_R2_SECRET_ACCESS_KEY }}
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 2f17dc21..f56a4862 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -32,7 +32,7 @@ android {
+         // Android 12 起可装；低于 Android 15 时玻璃特效统一退回朴素外观（见 GlassSupport），PDF 取文字不可用
+         minSdk = 31
+         targetSdk = 36
+-        versionCode = 104
++        versionCode = 103
+         versionName = "6.3.1"
+ 
+         // 插件系统的设备测试：样例 APK 作为 androidTest asset，见文件末尾的 preparePluginTestAssets
+diff --git a/app/src/main/java/com/xjtu/toolbox/account/AccountActivation.kt b/app/src/main/java/com/xjtu/toolbox/account/AccountActivation.kt
+deleted file mode 100644
+index 86436e0d..00000000
+--- a/app/src/main/java/com/xjtu/toolbox/account/AccountActivation.kt
++++ /dev/null
+@@ -1,6 +0,0 @@
+-package com.xjtu.toolbox.account
+-
+-/** 标记一次已提交的账号激活，切走再切回同一账号也会换代。 */
+-internal data class AccountActivation(val accountId: String, val epoch: Long)
+-
+-internal fun AccountActivation.matches(current: AccountActivation?): Boolean = this == current
+diff --git a/app/src/main/java/com/xjtu/toolbox/account/AccountManager.kt b/app/src/main/java/com/xjtu/toolbox/account/AccountManager.kt
+index 9b7131eb..c297a5a4 100644
+--- a/app/src/main/java/com/xjtu/toolbox/account/AccountManager.kt
++++ b/app/src/main/java/com/xjtu/toolbox/account/AccountManager.kt
+@@ -4,7 +4,6 @@ import android.content.Context
+ import android.util.Log
+ import com.xjtu.toolbox.auth.AccessMode
+ import com.xjtu.toolbox.auth.AccountType
+-import com.xjtu.toolbox.auth.AppLoginState
+ import com.xjtu.toolbox.auth.SessionBackend
+ import com.xjtu.toolbox.auth.SessionManager
+ import com.xjtu.toolbox.auth.ensureSite
+@@ -46,35 +45,6 @@ class AccountManager(
+     /** 序列化所有账号切换/新增/删除/登出操作，避免并发导致命名空间与 AccountContext 错位。 */
+     private val switchLock = Mutex()
+ 
+-    /** 短暂锁定已提交的账号快照，遇到切号或新增账号验证则跳过本次读取。 */
+-    internal fun <T> withCommittedAccount(block: (Account, AccountActivation) -> T): T? {
+-        if (!switchLock.tryLock()) return null
+-        try {
+-            return committedAccountLocked(block)
+-        } finally {
+-            switchLock.unlock()
+-        }
+-    }
+-
+-    private fun <T> committedAccountLocked(block: (Account, AccountActivation) -> T): T? {
+-        val account = accountStore.activeAccount() ?: return null
+-        if (account.accountId != AccountContext.activeAccountId || account.accountId != holder.accountId ||
+-            account.accountId != sessionManager.credentials?.first
+-        ) return null
+-        return block(account, AccountActivation(account.accountId, AccountContext.switchEpoch))
+-    }
+-
+-    internal suspend fun captureActivation(): AccountActivation? = switchLock.withLock {
+-        committedAccountLocked { _, activation -> activation }
+-    }
+-
+-    internal suspend fun <T> withActivation(expected: AccountActivation, block: () -> T): T? = switchLock.withLock {
+-        committedAccountLocked { _, actual -> if (expected.matches(actual)) block() else null }
+-    }
+-
+-    internal suspend fun isCurrentActivation(expected: AccountActivation): Boolean =
+-        withActivation(expected) { true } == true
+-
+     override fun accountList(): List<Account> = accountStore.list()
+     fun activeAccount(): Account? = accountStore.activeAccount()
+     fun accountCount(): Int = accountStore.list().size
+@@ -233,50 +203,35 @@ class AccountManager(
+         accountStore.update(accountId) { it.copy(nickname = nickname) }
+     }
+ 
+-    /** 首登验证、账号落库和会话换绑共用账号切换锁。 */
+-    internal suspend fun loginFromProfile(
+-        state: AppLoginState,
+-        username: String,
+-        password: String,
+-    ) = withContext(Dispatchers.IO) {
+-        switchLock.withLock {
+-            val previous = AccountContext.activeAccountId
+-            check(previous == null || previous == username) { "当前账号已切换，请重试" }
+-            try {
+-                state.prepareCredentialsForLogin(username, password)
+-                state.ensureCampusDetected()
+-                sessionManager.purgeAnonymousSession()
+-                sessionManager.ensureSite(com.xjtu.toolbox.auth.LoginType.JWXT, userInitiated = true)
++    /**
++     * 「我的」页首次登录成功后落库当前账号。与 [addAccount] 不同：假定 JWXT 已登录，不再探活。
++     * 登录发生在匿名命名空间，这里把会话 cookie 搬进账号命名空间，匿名罐清空。
++     */
++    suspend fun persistCurrentLogin(username: String, password: String, accountType: AccountType) =
++        withContext(Dispatchers.IO) {
++            switchLock.withLock {
++                // 登录链可能还没把 fp 写回 SessionManager，用旧记录兜底，免得下次切回又触发 MFA
+                 val existing = accountStore.get(username)
+                 val account = Account(
+                     accountId = username,
+                     password = password,
+-                    accountType = state.accountType,
+-                    nickname = existing?.nickname,
++                    accountType = accountType,
++                    nickname = holder.ywtbUserInfo?.userName,
+                     fpVisitorId = sessionManager.fpVisitorId ?: existing?.fpVisitorId,
+                     rsaPublicKey = sessionManager.cachedRsaKey ?: existing?.rsaPublicKey,
+                     rsaKeyTime = if (sessionManager.cachedRsaKey != null) System.currentTimeMillis() else 0L,
+                     lastUsedAt = System.currentTimeMillis(),
+                 )
+                 accountStore.upsert(account, setActive = true)
+-                if (previous == null) {
+-                    try {
+-                        sessionManager.adoptAnonymousSession(AccountContext.suffixFor(username))
+-                    } catch (e: Exception) {
+-                        runCatching { sessionManager.reconfigureForAnonymous() }.exceptionOrNull()?.let(e::addSuppressed)
+-                        runCatching { accountStore.clearActive() }.exceptionOrNull()?.let(e::addSuppressed)
+-                        throw e
+-                    }
++                val previous = AccountContext.activeAccountId
++                if (previous != username) {
++                    val suffix = AccountContext.suffixFor(username)
++                    if (previous == null) sessionManager.adoptAnonymousSession(suffix)
++                    else sessionManager.reconfigureForAccount(suffix)
+                 }
+-                state.loadIdentityFromAccount(account)
+-                state.finishPreparedLogin()
+-                committedAccountLocked { _, activation -> activation }
+-            } catch (e: Exception) {
+-                state.discardPreparedCredentials()
+-                throw e
++                holder.loadIdentityFromAccount(account)
+             }
+         }
+-    }
+ 
+     /**
+      * 删除账号：清除其全部命名空间存储（cookies / DataCache / Agent 会话 / 校园卡缓存 / Room 行）。
+diff --git a/app/src/main/java/com/xjtu/toolbox/account/AccountTypeDetection.kt b/app/src/main/java/com/xjtu/toolbox/account/AccountTypeDetection.kt
+index edfa56be..8c2b477f 100644
+--- a/app/src/main/java/com/xjtu/toolbox/account/AccountTypeDetection.kt
++++ b/app/src/main/java/com/xjtu/toolbox/account/AccountTypeDetection.kt
+@@ -18,7 +18,6 @@ import com.xjtu.toolbox.data.CredentialStore
+ internal fun applyDetectedAccountType(
+     context: Context,
+     loginState: AppLoginState,
+-    accountId: String,
+     identityTypeName: String?,
+ ) {
+     val detected = AccountType.fromIdentityName(identityTypeName) ?: return
+@@ -33,5 +32,9 @@ internal fun applyDetectedAccountType(
+             XJTULogin.AccountType.UNDERGRADUATE
+         }
+     CredentialStore(context).accountType = detected
+-    AccountStore().update(accountId) { it.copy(accountType = detected) }
++    val id = loginState.accountId
++    if (id.isNotEmpty()) {
++        val store = AccountStore()
++        store.get(id)?.let { store.upsert(it.copy(accountType = detected)) }
++    }
+ }
+diff --git a/app/src/main/java/com/xjtu/toolbox/auth/AppLoginState.kt b/app/src/main/java/com/xjtu/toolbox/auth/AppLoginState.kt
+index f24129d3..941f04b7 100644
+--- a/app/src/main/java/com/xjtu/toolbox/auth/AppLoginState.kt
++++ b/app/src/main/java/com/xjtu/toolbox/auth/AppLoginState.kt
+@@ -247,7 +247,7 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
+ 
+     /**
+      * 把一次登录尝试的凭据交给会话层，但不把 UI 提前切成“已登录”。
+-     * 认证成功后载入已提交的账号并调用 [finishPreparedLogin]；失败调用 [discardPreparedCredentials]。
++     * 认证成功后由 [saveCredentials] 提交身份；失败必须调 [discardPreparedCredentials]。
+      */
+     fun prepareCredentialsForLogin(username: String, password: String) {
+         sessionManager?.let { credentialsBeforeAttempt = it.credentials to it.accountType }
+@@ -286,10 +286,14 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
+         sm.accountType = previousType
+     }
+ 
+-    internal fun finishPreparedLogin() {
++    fun saveCredentials(username: String, password: String) {
++        prepareCredentialsForLogin(username, password)
+         credentialsBeforeAttempt = null
+         attemptedCredentials = null
+         rejectedCredentials = null
++        savedUsername = username
++        savedPassword = password
++        activeUsername = username
+     }
+ 
+     /** 清除指定子系统的会话（用于 reAuth 失败后强制 full login）。 */
+diff --git a/app/src/main/java/com/xjtu/toolbox/hello/HelloProfileStore.kt b/app/src/main/java/com/xjtu/toolbox/hello/HelloProfileStore.kt
+index d958ea53..829fda55 100644
+--- a/app/src/main/java/com/xjtu/toolbox/hello/HelloProfileStore.kt
++++ b/app/src/main/java/com/xjtu/toolbox/hello/HelloProfileStore.kt
+@@ -5,8 +5,7 @@ import android.graphics.Bitmap
+ import android.graphics.BitmapFactory
+ import android.util.Log
+ import com.xjtu.toolbox.account.AccountContext
+-import com.xjtu.toolbox.account.AccountActivation
+-import com.xjtu.toolbox.account.AccountManager
++import com.xjtu.toolbox.auth.SessionManager
+ import com.xjtu.toolbox.auth.ensureSite
+ import com.xjtu.toolbox.data.DataCache
+ import kotlinx.coroutines.Dispatchers
+@@ -30,8 +29,7 @@ import java.io.File
+ object HelloProfileStore {
+ 
+     private const val TAG = "HelloProfile"
+-    // 旧键可能含有切号期间归属不明的档案。新键只由通过激活校验的请求写入。
+-    private const val CACHE_KEY = "hello_profile_v2"
++    private const val CACHE_KEY = "hello_profile"
+ 
+     /** 超过 12 小时才值得后台再拉一次。 */
+     private const val REFRESH_AFTER_MS = 12L * 60 * 60 * 1000L
+@@ -51,17 +49,14 @@ object HelloProfileStore {
+     @Volatile
+     private var held: Held? = null
+ 
+-    /** 按明确账号读取缓存；调用方不依赖读取期间可能变化的全局活动账号。 */
+-    fun cached(context: Context, account: String?): HelloProfile? {
++    fun cached(context: Context): HelloProfile? {
++        val account = AccountContext.activeAccountId
+         held?.takeIf { it.accountId == account }?.let { return it.profile }
+         val profile = DataCache(context, account).readProfile()
+         held = Held(account, profile)
+         return profile
+     }
+ 
+-    fun cached(context: Context): HelloProfile? =
+-        cached(context, AccountContext.activeAccountId)
+-
+     /** 冷启动时在后台线程先读进内存。 */
+     fun preload(context: Context) {
+         cached(context)
+@@ -73,39 +68,51 @@ object HelloProfileStore {
+      * @param force 忽略新鲜度，强制走网络（用户手动下拉刷新时用）。
+      * @return 最新可用档案；网络失败且无缓存时返回 null。
+      */
+-    internal suspend fun ensure(
++    suspend fun ensure(
+         context: Context,
+-        accounts: AccountManager,
++        manager: SessionManager?,
+         force: Boolean = false,
++        /** 后台调用：不弹短信验证，撞上就当失败。 */
+         silent: Boolean = false,
+-        expected: AccountActivation? = null,
+-    ): HelloProfile? = withContext(Dispatchers.IO) {
+-        val activation = expected ?: accounts.captureActivation() ?: return@withContext null
+-        val manager = accounts.sessionManager
+-        val account = activation.accountId
+-        fetchLock.withLock {
+-            val cache = DataCache(context, account)
+-            val local = accounts.withActivation(activation) { cached(context, account) }
+-            if (!accounts.isCurrentActivation(activation)) return@withLock null
+-            if (!force && local != null && System.currentTimeMillis() - local.fetchedAt < REFRESH_AFTER_MS) {
+-                return@withLock local
++        /** 档案一拿到就回调（头像还在下载）：姓名、专业可以先显示，不用等头像下完。 */
++        onProfile: (HelloProfile) -> Unit = {},
++    ): HelloProfile? {
++        val account = AccountContext.activeAccountId
++        val cache = DataCache(context, account)
++        val local = cached(context)
++        if (!force && local != null &&
++            System.currentTimeMillis() - local.fetchedAt < REFRESH_AFTER_MS
++        ) {
++            return local
++        }
++        if (manager == null) return local
++
++        return fetchLock.withLock {
++            // 等锁期间别人可能刚拉完
++            val fresh = cache.readProfile()
++            if (!force && fresh != null &&
++                System.currentTimeMillis() - fresh.fetchedAt < REFRESH_AFTER_MS
++            ) {
++                return@withLock fresh
+             }
+             try {
+-                val site = manager.ensureSite("hello", silent = silent)
+-                val profile = HelloApi(site).getProfile()
+-                accounts.withActivation(activation) {
+-                    cache.writeProfile(profile)
+-                    held = Held(account, profile)
+-                    runCatching { MajorHistory.observe(account, local, profile) }
+-                    true
+-                } ?: return@withLock null
+-                downloadAvatar(context, accounts, activation, profile)
+-                accounts.withActivation(activation) { profile }
++                val profile = withContext(Dispatchers.IO) {
++                    val site = manager.ensureSite("hello", silent = silent)
++                    HelloApi(site).getProfile()
++                }
++                cache.writeProfile(profile)
++                held = Held(account, profile)
++                runCatching { MajorHistory.observe(AccountContext.activeAccountId, fresh ?: local, profile) }
++                onProfile(profile)
++                withContext(Dispatchers.IO) { downloadAvatar(context, manager, profile) }
++                profile
+             } catch (e: kotlinx.coroutines.CancellationException) {
+                 throw e
+             } catch (e: Exception) {
++                // 静默失败：这是锦上添花的信息源，拿不到就继续用缓存/退回原有 YWTB 信息，
++                // 不该让"我的"页因此报错。
+                 Log.w(TAG, "fetch profile failed: ${e.message}")
+-                accounts.withActivation(activation) { local }
++                local
+             }
+         }
+     }
+@@ -160,23 +167,16 @@ object HelloProfileStore {
+      * 下载头像并落盘。已存在且档案未更新过就跳过——头像 URL 里带内容哈希，
+      * URL 没变就说明照片没换。
+      */
+-    private suspend fun downloadAvatar(
+-        context: Context,
+-        accounts: AccountManager,
+-        activation: AccountActivation,
+-        profile: HelloProfile,
+-    ) {
++    private fun downloadAvatar(context: Context, manager: SessionManager, profile: HelloProfile) {
+         val url = profile.pictureUrl
+         if (url.isBlank()) return
+-        if (!accounts.isCurrentActivation(activation)) return
+-        val suffix = AccountContext.suffixFor(activation.accountId)
+-        val marker = File(context.filesDir, "avatar$suffix.url")
++        val marker = avatarMarker(context)
+         val previous = runCatching { marker.readText() }.getOrNull()
+-        val target = File(context.filesDir, "avatar$suffix.jpg")
++        val target = avatarFile(context)
+         if (previous == url && target.exists() && target.length() > 0) return
+ 
+         try {
+-            val site = accounts.sessionManager.getSiteOrNull("hello") ?: return
++            val site = manager.getSiteOrNull("hello") ?: return
+             val resp = site.client.newCall(Request.Builder().url(url).get().build()).execute()
+             resp.use {
+                 if (!it.isSuccessful) {
+@@ -185,15 +185,14 @@ object HelloProfileStore {
+                 }
+                 val bytes = it.body.bytes()
+                 if (bytes.isEmpty()) return
+-                accounts.withActivation(activation) {
+-                    // 先写临时文件再改名，避免下载中途被读到半张图
+-                    val tmp = File(target.absolutePath + ".tmp")
+-                    tmp.writeBytes(bytes)
+-                    if (tmp.renameTo(target)) marker.writeText(url)
+-                }
++                // 先写临时文件再改名，避免下载中途被读到半张图
++                val tmp = File(target.absolutePath + ".tmp")
++                tmp.writeBytes(bytes)
++                if (target.exists()) target.delete()
++                tmp.renameTo(target)
++                marker.writeText(url)
++                Log.d(TAG, "avatar cached: ${bytes.size} bytes")
+             }
+-        } catch (e: kotlinx.coroutines.CancellationException) {
+-            throw e
+         } catch (e: Exception) {
+             Log.w(TAG, "avatar download failed: ${e.message}")
+         }
+diff --git a/app/src/main/java/com/xjtu/toolbox/home/HomeStatsRefresher.kt b/app/src/main/java/com/xjtu/toolbox/home/HomeStatsRefresher.kt
+index 45827667..a7a883d3 100644
+--- a/app/src/main/java/com/xjtu/toolbox/home/HomeStatsRefresher.kt
++++ b/app/src/main/java/com/xjtu/toolbox/home/HomeStatsRefresher.kt
+@@ -593,11 +593,7 @@ object HomeStatsRefresher {
+             }
+             // 学籍档案：缓存新鲜时不发请求
+             if (!accountChanged() && canLogin) {
+-                val accounts = com.xjtu.toolbox.auth.ProcessLoginState.get(context).accountManager
+-                val activation = accounts.captureActivation()
+-                if (manager === accounts.sessionManager && activation != null && activation.accountId == roundAccount) {
+-                    com.xjtu.toolbox.hello.HelloProfileStore.ensure(context, accounts, silent = true, expected = activation)
+-                }
++                com.xjtu.toolbox.hello.HelloProfileStore.ensure(context, manager, silent = true)
+             }
+         } finally {
+             runLock.unlock()
 diff --git a/app/src/main/java/com/xjtu/toolbox/lms/LmsDownloadStore.kt b/app/src/main/java/com/xjtu/toolbox/lms/LmsDownloadStore.kt
 index 42766f2f..1afafffe 100644
 --- a/app/src/main/java/com/xjtu/toolbox/lms/LmsDownloadStore.kt
@@ -205,6 +609,27 @@ index 42766f2f..1afafffe 100644
 +    }.getOrDefault(emptyList())
  
      fun publicDisplayPath(): String = "${Environment.DIRECTORY_DOWNLOADS}/$PUBLIC_DIR_NAME/"
+ 
+diff --git a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt b/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
+index 2c81fb96..53d9d79b 100644
+--- a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
++++ b/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
+@@ -159,6 +159,16 @@ fun AppRoot(
+         router.open(route)
+     }
+ 
++    // 缓存一网通办姓名，下次启动秒显示
++    LaunchedEffect(loginState.ywtbUserInfo) {
++        val name = loginState.ywtbUserInfo?.userName
++        if (name.isNullOrBlank()) return@LaunchedEffect
++        loginState.cachedNickname = name
++        credentialStore.saveNickname(name)
++        val id = loginState.accountId
++        if (id.isNotEmpty()) viewModel.accountManager.updateNickname(id, name)
++    }
++
+     CampusCardResumeRefresh(loginState)
+     NetworkChangeWatcher(loginState, navigator)
  
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt b/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt
 index af7a827d..b29ef83c 100644
@@ -421,8 +846,452 @@ index baa2101c..30657474 100644
          }
          page<AppRoute.Lms>(transition = expand(AppRoute.Lms::class)) { route ->
              val manager = loginState.sessionManager
+diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginManager.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginManager.kt
+index 01a6f988..24227370 100644
+--- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginManager.kt
++++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginManager.kt
+@@ -259,7 +259,6 @@ internal class PluginManager private constructor(private val appContext: Context
+         val loaded = synchronized(lock) {
+             val manifest = currentRecords().firstOrNull { it.id == pluginId }?.manifest
+             manifest?.apiVersionError()?.let { throw IllegalArgumentException(it) }
+-            manifest?.hostVersionError()?.let { throw IllegalArgumentException(it) }
+             load(pluginId)
+         } ?: return null
+         val page = runCatching { loaded.plugin.pages().firstOrNull { it.id() == pageId } }.getOrNull()
+@@ -303,10 +302,6 @@ internal class PluginManager private constructor(private val appContext: Context
+             Log.w(TAG, "无法加载插件 $id：$it")
+             return null
+         }
+-        record.manifest.hostVersionError()?.let {
+-            Log.w(TAG, "无法加载插件 $id：$it")
+-            return null
+-        }
+         loaded[id]?.takeIf { it.record.versionCode == record.versionCode }?.let { return it }
+ 
+         if (record.manifest.isWeb) return null
+diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginManifest.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginManifest.kt
+index 650ee3fe..5b755bc8 100644
+--- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginManifest.kt
++++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginManifest.kt
+@@ -1,6 +1,5 @@
+ package com.xjtu.toolbox.plugin
+ 
+-import com.xjtu.toolbox.BuildConfig
+ import com.xjtu.toolbox.plugin.api.PluginApi
+ import com.xjtu.toolbox.util.AppJson
+ import kotlinx.serialization.SerialName
+@@ -253,19 +252,6 @@ private fun pluginApiVersionError(apiVersion: Int): String? =
+ 
+ internal fun PluginManifest.apiVersionError(): String? = if (isWeb) null else pluginApiVersionError(apiVersion)
+ 
+-/**
+- * 清单要求的最低宿主版本高于当前宿主时的错误。
+- *
+- * 安装时会拦一次，但宿主回滚到旧版本后包还留在设备上——加载前必须再核一次，
+- * 否则插件调只存在于新宿主的 API 时会在链接期炸掉，而不是给出可降级的错误。
+- */
+-internal fun PluginManifest.hostVersionError(): String? =
+-    if (minAppVersionCode > BuildConfig.VERSION_CODE) {
+-        "这个插件要求 App 版本 $minAppVersionCode+，当前 ${BuildConfig.VERSION_CODE}"
+-    } else {
+-        null
+-    }
+-
+ /** 元数据那一层的规则：不管 dex 还是 web 都要过。 */
+ internal fun validatePackageManifest(manifest: PluginPackageManifest) {
+     require(manifest.manifestVersion == 1) {
+diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginRuntime.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginRuntime.kt
+index 3498e8a2..28d47aa9 100644
+--- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginRuntime.kt
++++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginRuntime.kt
+@@ -19,9 +19,7 @@ import com.xjtu.toolbox.agent.AgentHost
+ import com.xjtu.toolbox.agent.AgentToolRegistry
+ import com.xjtu.toolbox.agent.AgentTools
+ import com.xjtu.toolbox.auth.AppLoginState
+-import com.xjtu.toolbox.auth.ProcessLoginState
+ import com.xjtu.toolbox.data.DataCache
+-import com.xjtu.toolbox.hello.HelloProfileStore
+ import com.xjtu.toolbox.plugin.api.PluginContext
+ import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.runBlocking
+@@ -111,14 +109,6 @@ internal class PluginRuntime(
+         put("error", reason)
+     }.toString()
+ 
+-    override fun currentUserProfile(): String = try {
+-        ProcessLoginState.get(appContext).accountManager.withCommittedAccount { _, activation ->
+-            pluginUserProfileJson(HelloProfileStore.cached(appContext, activation.accountId))
+-        } ?: pluginUserProfileError(if (loginState.isLoggedIn) "profile_unavailable" else "not_logged_in")
+-    } catch (_: Exception) {
+-        pluginUserProfileError("profile_unavailable")
+-    }
+-
+     override fun openAsset(name: String): ByteArray? = runCatching {
+         ZipFile(apkFile).use { zip ->
+             val entry = zip.getEntry("assets/${name.trimStart('/')}") ?: return null
+diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolContract.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolContract.kt
+index 4dcbd438..bd39e900 100644
+--- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolContract.kt
++++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolContract.kt
+@@ -41,10 +41,7 @@ internal data class RegisteredPluginTool(val record: PluginRecord, val tool: Plu
+ }
+ 
+ internal fun List<PluginRecord>.registeredTools(): Sequence<RegisteredPluginTool> = asSequence()
+-    .filter {
+-        it.enabled && it.toolsEnabled && !it.manifest.isWeb &&
+-            it.manifest.apiVersionError() == null && it.manifest.hostVersionError() == null
+-    }
++    .filter { it.enabled && it.toolsEnabled && !it.manifest.isWeb && it.manifest.apiVersionError() == null }
+     .flatMap { record ->
+         record.manifest.tools.asSequence()
+             .filter { it.name !in record.disabledTools && it.definitionError() == null }
+diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginUserProfile.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginUserProfile.kt
+deleted file mode 100644
+index 2bcb7db8..00000000
+--- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginUserProfile.kt
++++ /dev/null
+@@ -1,65 +0,0 @@
+-package com.xjtu.toolbox.plugin
+-
+-import com.xjtu.toolbox.hello.HelloProfile
+-import kotlinx.serialization.json.buildJsonObject
+-import kotlinx.serialization.json.put
+-
+-/**
+- * 插件资料契约自己的模型。不要直接序列化 [HelloProfile]：宿主内部模型包含出生日期、校园卡号、
+- * 头像地址和教师电话，而且以后增字段时不该无意间扩大插件可见范围。
+- */
+-internal data class PluginUserProfile(
+-    val name: String,
+-    val studentId: String,
+-    val organization: String,
+-    val grade: Int,
+-    val campus: String,
+-    val academy: String,
+-    val department: String,
+-    val major: String,
+-    val className: String,
+-) {
+-    fun hasContent(): Boolean = name.isNotBlank() || studentId.isNotBlank() ||
+-        organization.isNotBlank() || grade > 0 ||
+-        campus.isNotBlank() || academy.isNotBlank() || department.isNotBlank() ||
+-        major.isNotBlank() || className.isNotBlank()
+-}
+-
+-internal fun pluginUserProfile(hello: HelloProfile?): PluginUserProfile =
+-    PluginUserProfile(
+-        name = hello?.name.orEmpty().ifBlank { "" },
+-        studentId = hello?.sno.orEmpty(),
+-        organization = hello?.departmentName.orEmpty(),
+-        grade = hello?.grade ?: 0,
+-        campus = hello?.campusName.orEmpty(),
+-        academy = hello?.academyName.orEmpty(),
+-        department = hello?.departmentName.orEmpty(),
+-        major = hello?.professionName.orEmpty(),
+-        className = hello?.className.orEmpty(),
+-    )
+-
+-internal fun pluginUserProfileJson(hello: HelloProfile?): String {
+-    val profile = pluginUserProfile(hello)
+-    if (!profile.hasContent()) return pluginUserProfileError("profile_unavailable")
+-    return buildJsonObject {
+-        put("ok", true)
+-        put("profile", buildJsonObject {
+-            put("name", profile.name)
+-            put("studentId", profile.studentId)
+-            // Hello 没有身份类型。账号记录里的历史值无法确认来源，保留字段并返回空字符串。
+-            put("identityType", "")
+-            put("organization", profile.organization)
+-            put("grade", profile.grade)
+-            put("campus", profile.campus)
+-            put("academy", profile.academy)
+-            put("department", profile.department)
+-            put("major", profile.major)
+-            put("className", profile.className)
+-        })
+-    }.toString()
+-}
+-
+-internal fun pluginUserProfileError(reason: String): String = buildJsonObject {
+-    put("ok", false)
+-    put("error", reason)
+-}.toString()
+diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt
+index b0017b1e..80fb8af3 100644
+--- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt
++++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt
+@@ -359,17 +359,6 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
+         onDismissRequest = onDismiss,
+     ) {
+         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-            ready?.takeIf { flow.error == null }?.let {
+-                Text(
+-                    text = pluginInstallSecurityNotice(it.manifest.isWeb),
+-                    style = MiuixTheme.textStyles.footnote1,
+-                    color = if (it.manifest.isWeb) {
+-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+-                    } else {
+-                        MiuixTheme.colorScheme.error
+-                    },
+-                )
+-            }
+             Column(
+                 Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                 verticalArrangement = Arrangement.spacedBy(10.dp),
+@@ -401,14 +390,13 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
+                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                         )
+                     }
+-                    else -> {
+-                        Text(
+-                            text = "页面 ${ready.manifest.pages.size} 个、工具 ${ready.manifest.tools.size} 个，" +
+-                                "签名者 ${ready.inspected.signerSha256.take(16)}…",
+-                            style = MiuixTheme.textStyles.footnote1,
+-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+-                        )
+-                    }
++                    else -> Text(
++                        text = "页面 ${ready.manifest.pages.size} 个、工具 ${ready.manifest.tools.size} 个，" +
++                            "签名者 ${ready.inspected.signerSha256.take(16)}…\n" +
++                            "dex 插件与本 App 同权限运行，能读账号、登录会话和本机数据；只装你信任来源的插件。",
++                        style = MiuixTheme.textStyles.footnote1,
++                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
++                    )
+                 }
+             }
+             Row(Modifier.fillMaxWidth()) {
+@@ -433,13 +421,6 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
+     }
+ }
+ 
+-internal fun pluginInstallSecurityNotice(isWeb: Boolean): String = if (isWeb) {
+-    "web 插件在内置浏览器中运行，与 App 私有数据隔离；你主动提交到网页的内容仍会发送给对应网站。"
+-} else {
+-    "警告：dex 插件与本 App 同权限运行，可能读取账号资料、登录会话和 App 私有数据；" +
+-        "公开 API 与设置开关无法构成安全隔离。请只安装来源可信的插件。"
+-}
+-
+ /** 作者头像：清单里有 `authorAvatar` 就画包内那张图，没有就用名字首字画个圆。 */
+ @Composable
+ private fun AuthorAvatar(record: PluginRecord) {
+diff --git a/app/src/main/java/com/xjtu/toolbox/profile/ProfileTab.kt b/app/src/main/java/com/xjtu/toolbox/profile/ProfileTab.kt
+index 058a8f46..c7f56856 100644
+--- a/app/src/main/java/com/xjtu/toolbox/profile/ProfileTab.kt
++++ b/app/src/main/java/com/xjtu/toolbox/profile/ProfileTab.kt
+@@ -76,10 +76,7 @@ import com.xjtu.toolbox.account.ProfileHeroCard
+ import com.xjtu.toolbox.account.ProfileMenuGroup
+ import com.xjtu.toolbox.account.ProfileMenuRow
+ import com.xjtu.toolbox.account.ProfileTipsRow
+-import com.xjtu.toolbox.account.AccountActivation
+ import com.xjtu.toolbox.account.applyDetectedAccountType
+-import com.xjtu.toolbox.hello.HelloProfileStore
+-import com.xjtu.toolbox.ywtb.YwtbApi
+ import com.xjtu.toolbox.account.profilePressOverlay
+ import com.xjtu.toolbox.nav.AppRoute
+ 
+@@ -248,7 +245,6 @@ internal fun ProfileTab(
+     var username by remember { mutableStateOf("") }
+     var password by remember { mutableStateOf("") }
+     var isLoggingIn by remember { mutableStateOf(false) }
+-    var refreshAfterLogin by remember { mutableStateOf<AccountActivation?>(null) }
+     var loginError by remember { mutableStateOf<String?>(null) }
+     var loginProgress by remember { mutableStateOf(0f) }   // 0.0 ~ 1.0
+     var loginStage by remember { mutableStateOf("") }       // 当前步骤描述
+@@ -259,21 +255,21 @@ internal fun ProfileTab(
+     val ctx = LocalContext.current
+     // 只在副作用里等它变真，组合里不读（读了整页每次切底栏都重组）
+     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+-    var helloProfile by remember(loginState.accountId) {
+-        mutableStateOf(loginState.accountId.takeIf { it.isNotBlank() }?.let { HelloProfileStore.cached(ctx, it) })
++    var helloProfile by remember {
++        mutableStateOf(com.xjtu.toolbox.hello.HelloProfileStore.cached(ctx))
+     }
+     // 头像在下面的 LaunchedEffect 里于 IO 线程解码，组合时不读盘
+-    var helloAvatar by remember(loginState.accountId) { mutableStateOf<android.graphics.Bitmap?>(null) }
++    var helloAvatar by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+ 
+     /**
+      * 学工档案拿到的姓名同时记成账号昵称。档案缓存在 cacheDir，会被系统清理、升级清缓存
+      * 抹掉；昵称以前只从一网通办来，而一网通办经常登不上，两头都落空时"我的"页就只剩学号。
+      */
+-    fun rememberRealName(accountId: String, name: String?) {
++    fun rememberRealName(name: String?) {
+         if (name.isNullOrBlank() || name == loginState.cachedNickname) return
+         loginState.cachedNickname = name
+         credentialStore.saveNickname(name)
+-        accountManager.updateNickname(accountId, name)
++        loginState.accountId.takeIf { it.isNotEmpty() }?.let { accountManager.updateNickname(it, name) }
+     }
+     // ── 自定义头像 ──
+     // 默认仍是学工证件照，用户点头像可换成自己的图；换完只刷新这一处 state，不动档案缓存。
+@@ -294,54 +290,25 @@ internal fun ProfileTab(
+         avatarCropUri = uri
+     }
+ 
+-    suspend fun refreshHello(activation: AccountActivation, force: Boolean = false) {
+-        val profile = HelloProfileStore.ensure(ctx, accountManager, force = force, expected = activation)
+-            ?: return
+-        val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, activation.accountId) }
+-        accountManager.withActivation(activation) {
+-            helloProfile = profile
+-            helloAvatar = avatar
+-            rememberRealName(activation.accountId, profile.name)
++    LaunchedEffect(loginState.isLoggedIn, loginState.activeUsername) {
++        if (!loginState.isLoggedIn) {
++            helloProfile = null
++            helloAvatar = null
++            return@LaunchedEffect
+         }
+-    }
+-
+-    suspend fun refreshYwtb(activation: AccountActivation) = withContext<Unit>(Dispatchers.IO) {
+-        if (loginState.ywtbUserInfo != null || !accountManager.isCurrentActivation(activation)) return@withContext
+-        try {
+-            val site = accountManager.sessionManager.ensureSite(LoginType.YWTB)
+-            val info = YwtbApi(site).getUserInfo()
+-            accountManager.withActivation(activation) {
+-                if (loginState.ywtbUserInfo != null) return@withActivation
+-                loginState.ywtbUserInfo = info
+-                rememberRealName(activation.accountId, info.userName)
+-                applyDetectedAccountType(ctx, loginState, activation.accountId, info.identityTypeName)
+-            }
+-        } catch (e: kotlinx.coroutines.CancellationException) {
+-            throw e
+-        } catch (e: Exception) {
+-            android.util.Log.w("ProfileTab", "YWTB profile refresh failed", e)
+-        }
+-    }
+-
+-    val accountId = loginState.accountId
+-    LaunchedEffect(accountId, isLoggingIn) {
+-        // 等登录流程交出本次激活，再用新账号这一轮组合的档案和头像状态刷新。
+-        if (isLoggingIn || accountId.isBlank()) return@LaunchedEffect
+-        accountManager.captureActivation()?.takeIf { it.accountId == accountId }?.let { initial ->
+-            val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, accountId) }
+-            accountManager.withActivation(initial) {
+-                helloAvatar = avatar
+-                hasCustomAvatar = HelloProfileStore.hasCustomAvatar(ctx)
++        // 切账号后缓存目录随之变化，这里重新读一次本账号的
++        helloProfile = com.xjtu.toolbox.hello.HelloProfileStore.cached(ctx)
++        helloAvatar = com.xjtu.toolbox.hello.HelloProfileStore.cachedAvatar(ctx)
++        hasCustomAvatar = com.xjtu.toolbox.hello.HelloProfileStore.hasCustomAvatar(ctx)
++        // 联网（可能要短信验证）等这一页真显示了再做：底栏会在后台提前落地这一页
++        androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
++        com.xjtu.toolbox.hello.HelloProfileStore
++            .ensure(ctx, loginState.sessionManager)
++            ?.let {
++                helloProfile = it
++                helloAvatar = com.xjtu.toolbox.hello.HelloProfileStore.cachedAvatar(ctx)
++                rememberRealName(it.name)
+             }
+-        }
+-        val justLoggedIn = refreshAfterLogin?.takeIf { it.accountId == accountId }
+-        if (justLoggedIn == null || !accountManager.isCurrentActivation(justLoggedIn)) {
+-            androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
+-        }
+-        val activation = accountManager.captureActivation()?.takeIf { it.accountId == accountId }
+-            ?: return@LaunchedEffect
+-        launch { refreshHello(activation, force = activation == justLoggedIn) }
+-        launch { refreshYwtb(activation) }
+     }
+ 
+     // 智能登录：JWXT→核心登录→YWTB后台
+@@ -350,13 +317,19 @@ internal fun ProfileTab(
+         isLoggingIn = true
+         loginError = null
+         loginProgress = 0f
++        loginState.prepareCredentialsForLogin(user, pwd)
+ 
+         scope.launch {
+             loginStage = "认证中…"
+             loginProgress = 0.1f
+             try {
+-                refreshAfterLogin = accountManager.loginFromProfile(loginState, user, pwd)
++                withContext(Dispatchers.IO) {
++                    loginState.ensureCampusDetected()
++                    loginState.sessionManager?.purgeAnonymousSession()
++                    loginState.sessionManager?.ensureSite(LoginType.JWXT, userInitiated = true)
++                }
+             } catch (e: Exception) {
++                loginState.discardPreparedCredentials()
+                 isLoggingIn = false
+                 if (e is kotlinx.coroutines.CancellationException) throw e
+                 // 熔断已上＝CAS 明确判了密码错（包括原样重试被熔断拦下），直接说人话
+@@ -366,8 +339,43 @@ internal fun ProfileTab(
+             }
+ 
+             loginProgress = 1f
++            // 先落库并把会话搬进账号命名空间，再让界面切成已登录
++            accountManager.persistCurrentLogin(user, pwd, loginState.accountType)
++            loginState.saveCredentials(user, pwd)
+             isLoggingIn = false
++
++            // ── 后台: 仅预热必要 SSO，其余子系统由用户进入时按需登录 ──
++            // 姓名、头像来自学工档案，和一网通办互不依赖，两路同时开始：
++            // 以前串在一网通办后面，它慢或者登不上时，头像和姓名要白等十几秒。
++            // 而且要在预热（onWarmupRequest）之前发起：所有站点的 CAS 登录共用一把公平锁排队，
++            // 先发起的先登，档案不该排在一串子系统预热后面。
++            scope.launch(Dispatchers.IO) {
++                try {
++                    helloProfile = com.xjtu.toolbox.hello.HelloProfileStore
++                        .ensure(ctx, loginState.sessionManager, force = true) { p ->
++                            // 档案一到先上姓名、专业，头像下完再补
++                            helloProfile = p
++                            rememberRealName(p.name)
++                        }
++                    helloAvatar = com.xjtu.toolbox.hello.HelloProfileStore.cachedAvatar(ctx)
++                } catch (_: Exception) { }
++            }
+             onWarmupRequest()
++            scope.launch(Dispatchers.IO) {
++                try {
++                    val ywtbSite = loginState.sessionManager?.ensureSite(LoginType.YWTB)
++                    if (ywtbSite != null && loginState.ywtbUserInfo == null) {
++                        loginState.ywtbUserInfo = com.xjtu.toolbox.ywtb.YwtbApi(ywtbSite).getUserInfo()
++                        // YWTB 拿到昵称后回写到 AccountStore
++                        loginState.ywtbUserInfo?.userName?.let { name ->
++                            accountManager.updateNickname(user, name)
++                        }
++                        // 身份（本科生/研究生）以学校的登记为准，不劳用户自己在设置里选。
++                        // identityTypeName 是一网通办返回的原字段，见 AccountType.fromIdentityName。
++                        applyDetectedAccountType(ctx, loginState, loginState.ywtbUserInfo?.identityTypeName)
++                    }
++                } catch (_: Exception) { }
++            }
+         }
+     }
+ 
+@@ -447,6 +455,28 @@ internal fun ProfileTab(
+         }
+     }
+ 
++    // 已登录时后台补一次一网通办的基础信息（身份校正也在这里）
++    if (loginState.isLoggedIn) {
++        LaunchedEffect(loginState.hasCredentials) {
++            if (loginState.ywtbUserInfo != null) return@LaunchedEffect
++            if (!loginState.hasCredentials) return@LaunchedEffect
++            // 同上：等这一页真显示了再登一网通办
++            androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
++            if (loginState.ywtbUserInfo != null) return@LaunchedEffect
++            withContext(Dispatchers.IO) {
++                val ywtbSite = runCatching { loginState.sessionManager?.ensureSite(LoginType.YWTB) }.getOrNull()
++                if (ywtbSite != null && loginState.ywtbUserInfo == null) {
++                    runCatching {
++                        loginState.ywtbUserInfo = com.xjtu.toolbox.ywtb.YwtbApi(ywtbSite).getUserInfo()
++                        // 老用户不会再走一次首登流程，身份校正得在这儿也挂一次，
++                        // 否则升级上来的人还停在当初手选的那个值上。
++                        applyDetectedAccountType(ctx, loginState, loginState.ywtbUserInfo?.identityTypeName)
++                    }
++                }
++            }
++        }
++    }
++
+     // 账号数、下载统计都在后台读一次：以前 accountCount() 直接写在组合里，每次重组都解析一遍加密账号库
+     val accountCount by produceState(0, loginState.accountId) {
+         value = withContext(Dispatchers.IO) { runCatching { accountManager.accountCount() }.getOrDefault(0) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-index a85a7159..318476fd 100644
+index a7abb634..318476fd 100644
 --- a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
 @@ -40,9 +40,6 @@ object AppChangelog {
@@ -431,7 +1300,7 @@ index a85a7159..318476fd 100644
                  "📅" to "系统日历可在日程页「更多」里开关、选择要显示的日历；点日程能跳到系统日历或存成自建日程，支持导入 ICS；首页下一项、总览也会显示，小组件和小岱按需打开",
 -                "📥" to "下载管理支持左滑删除、按来源折叠和按组全选",
 -                "📂" to "学辅资料下载完成后会显示提示，可通过文件夹按钮在下载管理中定位，再点文件时用本机应用打开",
--                "📅" to "日程切换今日、周视图和学期时，顶部标签栏随切周箭头平滑伸缩",
+-                "📅" to "日程顶栏移除切周箭头，切换标签时宽度固定；周视图可横滑切周，点当前周次可打开选周菜单",
                  "🧩" to "安装、更新插件时立即弹窗，显示新旧版本、更新说明和进度",
                  "🛠️" to "修复连续点标签会停在原来那一页；修整一批代码扫描发现的小问题；校历原图会重新下载一次",
                  "👆" to "同一时间有几门课时，往那个格子里划只翻这几门课，课表不再跟着跳到隔壁周；首页和日程、学辅、我的的标题左右划就能换模块",
@@ -750,6 +1619,182 @@ index 3537c4b6..40aaf185 100644
                          failed -> "重试"
                          else -> "下载"
                      },
+diff --git a/app/src/test/java/com/xjtu/toolbox/account/AccountActivationTest.kt b/app/src/test/java/com/xjtu/toolbox/account/AccountActivationTest.kt
+deleted file mode 100644
+index f7d74ccf..00000000
+--- a/app/src/test/java/com/xjtu/toolbox/account/AccountActivationTest.kt
++++ /dev/null
+@@ -1,16 +0,0 @@
+-package com.xjtu.toolbox.account
+-
+-import org.junit.Assert.assertFalse
+-import org.junit.Assert.assertTrue
+-import org.junit.Test
+-
+-class AccountActivationTest {
+-    @Test
+-    fun `publication requires the same committed account and generation`() {
+-        val original = AccountActivation("account-a", 7)
+-        assertTrue(original.matches(AccountActivation("account-a", 7)))
+-        assertFalse(original.matches(AccountActivation("account-b", 8)))
+-        assertFalse(original.matches(AccountActivation("account-a", 9)))
+-        assertFalse(original.matches(null))
+-    }
+-}
+diff --git a/app/src/test/java/com/xjtu/toolbox/plugin/PluginHostVersionTest.kt b/app/src/test/java/com/xjtu/toolbox/plugin/PluginHostVersionTest.kt
+deleted file mode 100644
+index c7840438..00000000
+--- a/app/src/test/java/com/xjtu/toolbox/plugin/PluginHostVersionTest.kt
++++ /dev/null
+@@ -1,49 +0,0 @@
+-package com.xjtu.toolbox.plugin
+-
+-import com.xjtu.toolbox.BuildConfig
+-import com.xjtu.toolbox.plugin.api.PluginApi
+-import kotlinx.serialization.json.Json
+-import kotlinx.serialization.json.jsonObject
+-import org.junit.Assert.assertEquals
+-import org.junit.Assert.assertNotNull
+-import org.junit.Assert.assertNull
+-import org.junit.Test
+-
+-class PluginHostVersionTest {
+-    @Test
+-    fun `requirement is measured against the running host`() {
+-        assertNull(manifest(minAppVersionCode = 0).hostVersionError())
+-        assertNull(manifest(minAppVersionCode = BuildConfig.VERSION_CODE).hostVersionError())
+-        assertNotNull(manifest(minAppVersionCode = BuildConfig.VERSION_CODE + 1).hostVersionError())
+-    }
+-
+-    @Test
+-    fun `tools from a plugin that needs a newer host are not offered`() {
+-        assertEquals(0, listOf(record(BuildConfig.VERSION_CODE + 1)).registeredTools().count())
+-        assertEquals(1, listOf(record(BuildConfig.VERSION_CODE)).registeredTools().count())
+-    }
+-
+-    private fun manifest(minAppVersionCode: Int) = PluginManifest(
+-        id = "a.b",
+-        name = "Plugin",
+-        versionCode = 1,
+-        apiVersion = PluginApi.VERSION,
+-        minAppVersionCode = minAppVersionCode,
+-        tools = listOf(tool()),
+-    )
+-
+-    private fun record(minAppVersionCode: Int) = PluginRecord(
+-        id = "a.b",
+-        versionCode = 1,
+-        versionName = "1.0",
+-        toolsEnabled = true,
+-        manifest = manifest(minAppVersionCode),
+-    )
+-
+-    private fun tool(): PluginToolManifest {
+-        val definition = Json.parseToJsonElement(
+-            """{"type":"function","function":{"name":"echo","description":"echo"}}""",
+-        ).jsonObject
+-        return PluginToolManifest("echo", definition)
+-    }
+-}
+diff --git a/app/src/test/java/com/xjtu/toolbox/plugin/PluginUserProfileTest.kt b/app/src/test/java/com/xjtu/toolbox/plugin/PluginUserProfileTest.kt
+deleted file mode 100644
+index 8373e3cc..00000000
+--- a/app/src/test/java/com/xjtu/toolbox/plugin/PluginUserProfileTest.kt
++++ /dev/null
+@@ -1,93 +0,0 @@
+-package com.xjtu.toolbox.plugin
+-
+-import com.xjtu.toolbox.hello.HelloProfile
+-import kotlinx.serialization.json.Json
+-import kotlinx.serialization.json.jsonObject
+-import kotlinx.serialization.json.jsonPrimitive
+-import org.junit.Assert.assertEquals
+-import org.junit.Assert.assertFalse
+-import org.junit.Assert.assertTrue
+-import org.junit.Test
+-
+-class PluginUserProfileTest {
+-    @Test
+-    fun `hello profile supplies the public student fields`() {
+-        val hello = HelloProfile(
+-            name = "档案姓名",
+-            sno = "2026123456",
+-            grade = 2026,
+-            campusName = "兴庆校区",
+-            academyName = "彭康书院",
+-            departmentName = "计算机学院",
+-            professionName = "计算机科学与技术",
+-            className = "计试61",
+-        )
+-
+-        val profile = pluginUserProfile(hello)
+-
+-        assertEquals("档案姓名", profile.name)
+-        assertEquals("2026123456", profile.studentId)
+-        assertEquals("计算机学院", profile.organization)
+-        assertEquals("计算机学院", profile.department)
+-    }
+-
+-    @Test
+-    fun `partial hello cache leaves name and identity type empty`() {
+-        val json = Json.parseToJsonElement(
+-            pluginUserProfileJson(HelloProfile(name = "  ", departmentName = "计算机学院")),
+-        ).jsonObject
+-        val profile = json.getValue("profile").jsonObject
+-
+-        assertTrue(json.getValue("ok").jsonPrimitive.content.toBoolean())
+-        assertEquals("", profile.getValue("name").jsonPrimitive.content)
+-        assertEquals("", profile.getValue("identityType").jsonPrimitive.content)
+-        assertEquals("计算机学院", profile.getValue("department").jsonPrimitive.content)
+-    }
+-
+-    @Test
+-    fun `json exposes only the documented public fields`() {
+-        val json = Json.parseToJsonElement(
+-            pluginUserProfileJson(
+-                HelloProfile(
+-                    name = "张三", sno = "2026123456", birthdate = "2008-01-01",
+-                    cardId = "secret-card", pictureUrl = "https://secret/avatar",
+-                    classTeacherPhone = "10000", counselorPhone = "10086",
+-                ),
+-            ),
+-        ).jsonObject
+-        val profile = json.getValue("profile").jsonObject
+-
+-        assertTrue(json.getValue("ok").jsonPrimitive.content.toBoolean())
+-        assertEquals(
+-            setOf(
+-                "name", "studentId", "identityType", "organization", "grade", "campus",
+-                "academy", "department", "major", "className",
+-            ),
+-            profile.keys,
+-        )
+-        val encoded = json.toString()
+-        for (secret in listOf("2008-01-01", "secret-card", "secret/avatar", "10000", "10086")) {
+-            assertFalse(encoded.contains(secret))
+-        }
+-    }
+-
+-    @Test
+-    fun `empty caches return a stable unavailable error`() {
+-        for (hello in listOf(null, HelloProfile())) {
+-            val json = Json.parseToJsonElement(pluginUserProfileJson(hello)).jsonObject
+-            assertFalse(json.getValue("ok").jsonPrimitive.content.toBoolean())
+-            assertEquals("profile_unavailable", json.getValue("error").jsonPrimitive.content)
+-        }
+-    }
+-
+-    @Test
+-    fun `install notices describe the actual isolation model`() {
+-        val dex = pluginInstallSecurityNotice(isWeb = false)
+-        val web = pluginInstallSecurityNotice(isWeb = true)
+-
+-        assertTrue(dex.contains("同权限"))
+-        assertTrue(dex.contains("无法构成安全隔离"))
+-        assertFalse(web.contains("同权限"))
+-        assertTrue(web.contains("内置浏览器"))
+-    }
+-}
 diff --git a/app/src/test/java/com/xjtu/toolbox/update/AppUpdaterPickReleaseTest.kt b/app/src/test/java/com/xjtu/toolbox/update/AppUpdaterPickReleaseTest.kt
 index 9ed88e8c..2c7a155d 100644
 --- a/app/src/test/java/com/xjtu/toolbox/update/AppUpdaterPickReleaseTest.kt
@@ -799,6 +1844,53 @@ index 9ed88e8c..2c7a155d 100644
      }
  
      @Test
+diff --git a/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBarPage.kt b/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBarPage.kt
+index 017a532c..13c59074 100644
+--- a/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBarPage.kt
++++ b/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBarPage.kt
+@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
+ import com.xjtu.toolbox.ui.glass.LocalCouiPageBackdrop
+ import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
++import com.xjtu.toolbox.ui.components.LocalShellTabPage
+ 
+ /**
+  * 一页和它自己的顶栏：两者同在页面容器里，切页、放大、淡出时是一个整体，也不必各算一份变换。
+@@ -58,19 +59,28 @@ internal fun ShellBarPage(
+         contents = listOf(
+             {
+                 Box(pageModifier) {
+-                    if (underTop) {
+-                        val top = heights.stable
+-                        heights.composed = top
+-                        page(with(density) { top.toDp() }, shift)
+-                    } else {
+-                        page(0.dp) { 0.dp }
++                    // 自定义底栏格（`drawsOwnTopBar`：首页与被放上底栏的子页）的顶栏画在页面里面，
++                    // 不在下面那个 `bar` 槽里，所以页面这一层同样要带上「我是底栏上的一格」这个信号。
++                    CompositionLocalProvider(LocalShellTabPage provides ownTopBar) {
++                        if (underTop) {
++                            val top = heights.stable
++                            heights.composed = top
++                            page(with(density) { top.toDp() }, shift)
++                        } else {
++                            page(0.dp) { 0.dp }
++                        }
+                     }
+                 }
+             },
+             {
+                 if (bar != null) {
++                    // 这一层是壳给「底栏上的一格」画的顶栏，所以这里就是判定「标题上能左右滑换模块」
++                    // 的唯一依据：原生那几格和用户从首页挑进底栏的任意子页都走这里，压栈页不走。
++                    // 判据只写在壳层一处，各页顶栏（CouiPageTopAppBar / CollapsingTopAppBar）
++                    // 与首页刊头都从 LocalShellTabTitle 取，以后新加页面不必再记得接一次。
+                     CompositionLocalProvider(
+                         LocalCouiPageBackdrop provides if (couiGlass) couiPageBackdrop else null,
++                        LocalShellTabPage provides true,
+                     ) {
+                         bar()
+                     }
 diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentTool.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentTool.kt
 index a015c340..a947018c 100644
 --- a/data/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentTool.kt
@@ -1508,6 +2600,27 @@ index f514948e..b82e5055 100644
          check(downloadShown) {
              "download_manager.png：屏上没有夹具那场活动（${DownloadFakeUpstream.ACTIVITY_TITLE}）—— 多半没取到队列"
          }
+diff --git a/docs/plugins.md b/docs/plugins.md
+index 5dad4b06..215e2f67 100644
+--- a/docs/plugins.md
++++ b/docs/plugins.md
+@@ -224,7 +224,6 @@ error     success bug    tool      code      lightbulb
+ | API | 说明 |
+ |---|---|
+ | `schoolTool(name, argsJson)` | 只读取学校数据，19 个白名单工具（课表、成绩、考试、空教室、图书馆……）。返回 `{"ok":true,"tool":"…","text":"…","widgets":[…]}` |
+-| `currentUserProfile()` | 需要宿主 `minAppVersionCode: 104` 或更高。若要兼容已安装插件遇到宿主回滚，调用前检查 `appVersionCode >= 104`，否则回退到手动输入。只读当前账号已有缓存中的结构化公开资料，不联网、不触发登录或 MFA；不返回凭据、令牌、出生日期、校园卡号、头像地址或教师信息 |
+ | `openAsset(name)` | 读插件 APK 里的 `assets/` |
+ | `openPackageFile(path)` | 读插件包里的文件（相对包根目录） |
+ | `dataDir()` | 插件自己的可写目录 |
+@@ -237,8 +236,6 @@ error     success bug    tool      code      lightbulb
+ 
+ 写类工具（加日程、设闹钟、改设置、存文件）**不在白名单里**，硬调返回 `not_allowed`。
+ 
+-`currentUserProfile()` 只使用经过账号激活校验后写入的 Hello 档案缓存。`name` 取档案姓名，缺失时为空字符串。Hello 档案没有身份类型，目前 `identityType` 返回空字符串。没有可用资料时返回 `profile_unavailable`。提供姓名自动填入的插件遇到上述错误或空白姓名时，应允许手动输入。
+-
+ ---
+ 
+ ## web 插件
 diff --git a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileComponents.kt b/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileComponents.kt
 index 6f1886aa..fa4c3013 100644
 --- a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileComponents.kt
@@ -2659,26 +3772,28 @@ index c73b33c0..b268a54c 100644
 +/** 甩动的速度门槛（px/s）。 */
 +private const val FLING_VELOCITY = 1500f
 diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
-index 5afc0053..ee03c397 100644
+index 215ac1a6..ee03c397 100644
 --- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
 +++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
-@@ -42,7 +42,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
+@@ -41,7 +41,7 @@ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.input.nestedscroll.nestedScroll
  import androidx.compose.material.icons.filled.GridView
  
- import androidx.compose.animation.*
--import androidx.compose.animation.core.tween
+-import androidx.compose.animation.togetherWith
++import androidx.compose.animation.*
  import androidx.compose.foundation.background
  import androidx.compose.foundation.layout.*
  import androidx.compose.foundation.lazy.LazyColumn
-@@ -82,7 +81,6 @@ import androidx.compose.ui.text.buildAnnotatedString
- import androidx.compose.ui.text.style.TextDecoration
- import androidx.compose.ui.text.withLink
- import androidx.compose.material.icons.filled.Close
--import androidx.compose.ui.semantics.clearAndSetSemantics
- import androidx.compose.ui.semantics.contentDescription
- import androidx.compose.ui.semantics.semantics
- import androidx.compose.ui.unit.dp
-@@ -312,7 +310,7 @@ fun ScheduleScreen(
+@@ -50,6 +50,8 @@ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.filled.CalendarMonth
++import androidx.compose.material.icons.filled.ChevronLeft
++import androidx.compose.material.icons.filled.ChevronRight
+ import androidx.compose.material.icons.filled.Place
+ import androidx.compose.material.icons.filled.Person
+ import androidx.compose.material.icons.filled.Schedule
+@@ -308,7 +310,7 @@ fun ScheduleScreen(
              title = "导入 ${preview.courses.size} 条日程",
              summary = preview.courses.take(6).joinToString("\n") { "· ${it.courseName}" } +
                  (if (preview.courses.size > 6) "\n…" else "") +
@@ -2687,33 +3802,133 @@ index 5afc0053..ee03c397 100644
              onDismissRequest = dismiss,
          ) {
              Row(Modifier.fillMaxWidth()) {
-@@ -550,8 +548,10 @@ fun ScheduleScreen(
-             val showWeekArrows = currentContent == "week" && !vm.showAllWeeks &&
-                 (filteredMergedCourses.isNotEmpty() || vm.startOfTerm != null)
-             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
--                ScheduleWeekArrow(showWeekArrows, Icons.Default.ChevronLeft, "上一周", vm.currentWeek > 1) {
--                    if (vm.currentWeek > 1) vm.currentWeek--
+@@ -543,59 +545,73 @@ fun ScheduleScreen(
+         Column {
+             // 中间一格直接写看的是哪一周；已选中时再点弹出选周，不另占位置
+             val weekLabel = if (vm.showAllWeeks) "全学期" else "第${vm.currentWeek}周"
+-            BoxWithConstraints(Modifier.fillMaxWidth()) {
+-                AppSegmentedTabs(
+-                    // 今日 / 周 / 学期三格；非本学期去掉今日
+-                    tabs = listOf("今日", if (selectedTab == 1) "$weekLabel ▾" else weekLabel, "学期").drop(firstTab),
+-                    selectedTabIndex = (selectedTab - firstTab).coerceAtLeast(0),
+-                    // 原版分段控件不重复回调已选中项；选周要靠「第 N 周」二次点击，这里打开
+-                    reselectable = true,
+-                    onTabSelected = { index ->
+-                        val tab = index + firstTab
+-                        if (tab == selectedTab) {
+-                            // 已经在这一格：再点才弹选周（其它格没有二次动作）
+-                            if (tab == 1) showWeekPicker = true
+-                            return@AppSegmentedTabs
+-                        }
+-                        selectedTab = tab
+-                        // 学期栏第一次打开时才加载教材，别的栏用不上。
+-                        if (tab == 2) vm.ensureTextbooks(requireApi = false)
+-                    },
+-                )
+-                // 和控件同一套几何：外边 16dp + 控件内部 4dp 内边距，再等分；菜单居中挂在那一格下面
+-                val segmentCount = 3 - firstTab
+-                val trackInset = 16.dp + 4.dp
+-                val segmentWidth = (maxWidth - trackInset * 2) / segmentCount
+-                Box(
+-                    Modifier
+-                        .offset(x = trackInset + segmentWidth * weekTabIndex)
+-                        .width(segmentWidth),
+-                ) {
+-                    com.xjtu.toolbox.ui.components.AppDropdownMenu(
+-                        expanded = showWeekPicker,
+-                        onDismissRequest = { showWeekPicker = false },
+-                        morph = com.xjtu.toolbox.ui.components.MenuMorph.FromTab,
++            val showWeekArrows = currentContent == "week" && !vm.showAllWeeks &&
++                (filteredMergedCourses.isNotEmpty() || vm.startOfTerm != null)
++            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
 +                if (showWeekArrows) {
 +                    WeekArrow(Icons.Default.ChevronLeft, "上一周", vm.currentWeek > 1) {
 +                        if (vm.currentWeek > 1) vm.currentWeek--
 +                    }
-                 }
-                 BoxWithConstraints(Modifier.weight(1f)) {
-                     AppSegmentedTabs(
-@@ -609,8 +609,10 @@ fun ScheduleScreen(
-                         }
-                     }
-                 }
--                ScheduleWeekArrow(showWeekArrows, Icons.Default.ChevronRight, "下一周", vm.currentWeek < pageWeeks) {
--                    if (vm.currentWeek < pageWeeks) vm.currentWeek++
++                }
++                BoxWithConstraints(Modifier.weight(1f)) {
++                    AppSegmentedTabs(
++                        // 今日 / 周 / 学期三格；非本学期去掉今日
++                        tabs = listOf("今日", if (selectedTab == 1) "$weekLabel ▾" else weekLabel, "学期").drop(firstTab),
++                        selectedTabIndex = (selectedTab - firstTab).coerceAtLeast(0),
++                        // 原版分段控件不重复回调已选中项；选周要靠「第 N 周」二次点击，这里打开
++                        reselectable = true,
++                        onTabSelected = { index ->
++                            val tab = index + firstTab
++                            if (tab == selectedTab) {
++                                // 已经在这一格：再点才弹选周（其它格没有二次动作）
++                                if (tab == 1) showWeekPicker = true
++                                return@AppSegmentedTabs
++                            }
++                            selectedTab = tab
++                            // 学期栏第一次打开时才加载教材，别的栏用不上。
++                            if (tab == 2) vm.ensureTextbooks(requireApi = false)
++                        },
++                    )
++                    // 和控件同一套几何：外边 16dp + 控件内部 4dp 内边距，再等分；菜单居中挂在那一格下面
++                    val segmentCount = 3 - firstTab
++                    val trackInset = 16.dp + 4.dp
++                    val segmentWidth = (maxWidth - trackInset * 2) / segmentCount
++                    Box(
++                        Modifier
++                            .offset(x = trackInset + segmentWidth * weekTabIndex)
++                            .width(segmentWidth),
+                     ) {
+-                        WeekPickerMenu(
+-                            totalWeeks = pageWeeks,
+-                            selectedWeek = vm.currentWeek.takeUnless { vm.showAllWeeks },
+-                            thisWeek = vm.realCurrentWeek.takeIf { viewingCurrentTerm && it in 1..pageWeeks },
+-                            hasCourse = { week ->
+-                                filteredMergedCourses.any { it.isInWeek(week) } ||
+-                                    ExamSchedule.hasExamInWeek(vm.exams, vm.startOfTerm, week)
+-                            },
+-                            onPickWeek = { week ->
+-                                haptics.tick()
+-                                vm.showAllWeeks = false
+-                                vm.currentWeek = week
+-                                showWeekPicker = false
+-                            },
+-                            onOverview = {
+-                                haptics.tick()
+-                                vm.showAllWeeks = true
+-                                showWeekPicker = false
+-                            },
+-                        )
++                        com.xjtu.toolbox.ui.components.AppDropdownMenu(
++                            expanded = showWeekPicker,
++                            onDismissRequest = { showWeekPicker = false },
++                            morph = com.xjtu.toolbox.ui.components.MenuMorph.FromTab,
++                        ) {
++                            WeekPickerMenu(
++                                totalWeeks = pageWeeks,
++                                selectedWeek = vm.currentWeek.takeUnless { vm.showAllWeeks },
++                                thisWeek = vm.realCurrentWeek.takeIf { viewingCurrentTerm && it in 1..pageWeeks },
++                                hasCourse = { week ->
++                                    filteredMergedCourses.any { it.isInWeek(week) } ||
++                                        ExamSchedule.hasExamInWeek(vm.exams, vm.startOfTerm, week)
++                                },
++                                onPickWeek = { week ->
++                                    haptics.tick()
++                                    vm.showAllWeeks = false
++                                    vm.currentWeek = week
++                                    showWeekPicker = false
++                                },
++                                onOverview = {
++                                    haptics.tick()
++                                    vm.showAllWeeks = true
++                                    showWeekPicker = false
++                                },
++                            )
++                        }
++                    }
++                }
 +                if (showWeekArrows) {
 +                    WeekArrow(Icons.Default.ChevronRight, "下一周", vm.currentWeek < pageWeeks) {
 +                        if (vm.currentWeek < pageWeeks) vm.currentWeek++
-+                    }
+                     }
                  }
              }
-             campusTimeHint()?.let {
-@@ -1231,7 +1233,7 @@ private fun ScheduleTabContent(
+@@ -1217,7 +1233,7 @@ private fun ScheduleTabContent(
          // 总览里的考试块：按周拼好，weekBits 标出是哪一周
          val termExam = remember(exams, startOfTerm) { ExamSchedule.termExams(exams, startOfTerm) }
          val nothingToShow = courses.isEmpty() &&
@@ -2722,7 +3937,7 @@ index 5afc0053..ee03c397 100644
          if (nothingToShow) {
              // 空状态也要能下拉刷新（副文案就是这么引导的）：PullToRefresh 的拖动量
              // 全靠嵌套滚动分发，内容不满一屏又没有滚动容器时手势根本传不到它，
-@@ -1319,7 +1321,7 @@ private fun ScheduleTabContent(
+@@ -1305,7 +1321,7 @@ private fun ScheduleTabContent(
                      } else {
                          ScheduleGrid(
                              weekSlots, allNames,
@@ -2731,44 +3946,21 @@ index 5afc0053..ee03c397 100644
                              weekDates = weekDates,
                              holidayNames = holidayDates,
                              allDayEvents = weekAllDay,
-@@ -1453,36 +1455,23 @@ private fun ScheduleTabContent(
+@@ -1438,6 +1454,27 @@ private fun ScheduleTabContent(
+     }
  }
  
- @Composable
--internal fun RowScope.ScheduleWeekArrow(
--    visible: Boolean,
++@Composable
 +private fun WeekArrow(
-     icon: androidx.compose.ui.graphics.vector.ImageVector,
-     label: String,
-     enabled: Boolean,
-     onClick: () -> Unit,
- ) {
--    // 让箭头占位和中间分段控件的实测宽度同步变化，选周弹窗也跟着重算锚点。
--    // 时长和通用 AppSegmentedTabs 的选中指示器一致。
--    val durationMillis = 240
--    AnimatedVisibility(
--        visible = visible,
--        modifier = if (visible) Modifier else Modifier.clearAndSetSemantics { },
--        enter = expandHorizontally(tween(durationMillis), expandFrom = Alignment.CenterHorizontally) +
--            fadeIn(tween(durationMillis)),
--        exit = shrinkHorizontally(tween(durationMillis), shrinkTowards = Alignment.CenterHorizontally) +
--            fadeOut(tween(durationMillis)),
++    icon: androidx.compose.ui.graphics.vector.ImageVector,
++    label: String,
++    enabled: Boolean,
++    onClick: () -> Unit,
++) {
 +    Box(
 +        modifier = Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
 +        contentAlignment = Alignment.Center,
-     ) {
--        Box(
--            modifier = Modifier.size(44.dp).clip(CircleShape).clickable(enabled = visible && enabled, onClick = onClick),
--            contentAlignment = Alignment.Center,
--        ) {
--            Icon(
--                icon,
--                contentDescription = label,
--                tint = if (enabled) MiuixTheme.colorScheme.onSurface
--                    else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
--                modifier = Modifier.size(18.dp),
--            )
--        }
++    ) {
 +        Icon(
 +            icon,
 +            contentDescription = label,
@@ -2776,10 +3968,13 @@ index 5afc0053..ee03c397 100644
 +                else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
 +            modifier = Modifier.size(18.dp),
 +        )
-     }
- }
- 
-@@ -1522,14 +1511,12 @@ private fun WeekPickerMenu(
++    }
++}
++
+ /** 叠着好友课表时网格上方那一条：说清怎么读，随手能关。 */
+ @Composable
+ private fun FriendOverlayBar(name: String, otherTerm: Boolean, onClear: () -> Unit) {
+@@ -1474,14 +1511,12 @@ private fun WeekPickerMenu(
      Column(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
          WeekPickerAction(Icons.Default.GridView, "全学期总览", overview, Modifier.fillMaxWidth(), onOverview)
          if (thisWeek != null && thisWeek != selectedWeek) {
@@ -2797,7 +3992,7 @@ index 5afc0053..ee03c397 100644
              Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) {
                  row.forEach { week ->
                      val selected = week == selectedWeek
-@@ -1922,8 +1909,8 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
+@@ -1874,8 +1909,8 @@ fun ExamCountdownBanner(next: ExamCountdown.Next, modifier: Modifier = Modifier)
                      androidx.compose.animation.AnimatedContent(
                          targetState = next.label,
                          transitionSpec = {
@@ -2808,101 +4003,150 @@ index 5afc0053..ee03c397 100644
                          },
                          label = "examDays",
                      ) { label ->
-diff --git a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleTabMotionTest.kt b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleTabMotionTest.kt
-deleted file mode 100644
-index aaef5e2c..00000000
---- a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleTabMotionTest.kt
-+++ /dev/null
-@@ -1,89 +0,0 @@
--package com.xjtu.toolbox.schedule
+diff --git a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleWeekSwipeTest.kt b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleWeekSwipeTest.kt
+index 0fa61cb2..2165e2af 100644
+--- a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleWeekSwipeTest.kt
++++ b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleWeekSwipeTest.kt
+@@ -38,7 +38,6 @@ import kotlinx.coroutines.test.setMain
+ import kotlinx.datetime.LocalDate
+ import kotlin.test.Test
+ import kotlin.test.assertEquals
+-import kotlin.test.assertFalse
+ import kotlin.test.assertNotNull
+ import kotlin.test.assertTrue
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
+@@ -46,7 +45,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
+ @OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
+ class ScheduleWeekSwipeTest {
+     @Test
+-    fun fixedWidthTabsKeepWeekSwipesAndWeekPickerWorking() {
++    fun weekGridSwipeStaysInTheWeekTabAndUpdatesTheOnlyWeekLabel() {
+         val root = Files.createTempDirectory("schedule-week-swipe").toFile()
+         val previousRoot = keyValueStoreRootOverride
+         keyValueStoreRootOverride = root
+@@ -82,12 +81,11 @@ class ScheduleWeekSwipeTest {
+             }
+             val preview = assertNotNull(scene)
+             var frameTime = 0L
+-            fun renderFrames(afterFrame: () -> Unit = {}) = repeat(32) {
++            fun renderFrames() = repeat(32) {
+                 edt {
+                     frameTime += 16_000_000
+                     preview.render(frameTime)
+                 }
+-                afterFrame()
+             }
+             fun nodes(): List<SemanticsNode> {
+                 var nodes = emptyList<SemanticsNode>()
+@@ -98,13 +96,10 @@ class ScheduleWeekSwipeTest {
+                 }
+                 return nodes
+             }
+-            fun click(label: String, afterFrame: () -> Unit = {}) {
+-                val action = assertNotNull(nodes().firstNotNullOfOrNull { node ->
+-                    node.config.getOrNull(SemanticsActions.OnClick)?.action
+-                        ?.takeIf { node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label } }
+-                }, "找不到可点击的「$label」")
++            fun click(predicate: (SemanticsNode) -> Boolean) {
++                val action = assertNotNull(nodes().firstOrNull(predicate)?.config?.getOrNull(SemanticsActions.OnClick)?.action)
+                 edt { assertTrue(action()) }
+-                renderFrames(afterFrame)
++                renderFrames()
+             }
+             fun drag(fromX: Float, toX: Float) {
+                 edt {
+@@ -128,38 +123,9 @@ class ScheduleWeekSwipeTest {
+                 assertEquals(listOf("第${week}周 ▾"), labels.filter { it.startsWith("第") && it.contains("周") })
+             }
+ 
+-            fun tabEdges(): Pair<Float, Float> {
+-                val tabs = nodes().filter { node ->
+-                    node.boundsInRoot.top < 40f && node.config.getOrNull(SemanticsActions.OnClick) != null
+-                }
+-                val today = assertNotNull(tabs.firstOrNull { node ->
+-                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "今日" }
+-                })
+-                val semester = assertNotNull(tabs.firstOrNull { node ->
+-                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "学期" }
+-                })
+-                return today.boundsInRoot.left to semester.boundsInRoot.right
+-            }
 -
--import androidx.compose.foundation.background
--import androidx.compose.foundation.layout.Box
--import androidx.compose.foundation.layout.Row
--import androidx.compose.foundation.layout.fillMaxSize
--import androidx.compose.material.icons.Icons
--import androidx.compose.material.icons.filled.ChevronLeft
--import androidx.compose.material.icons.filled.ChevronRight
--import androidx.compose.runtime.mutableStateOf
--import androidx.compose.ui.Alignment
--import androidx.compose.ui.ExperimentalComposeUiApi
--import androidx.compose.ui.ImageComposeScene
--import androidx.compose.ui.Modifier
--import androidx.compose.ui.layout.onSizeChanged
--import androidx.compose.ui.unit.Density
--import com.xjtu.toolbox.ui.components.AppSegmentedTabs
--import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
--import java.io.File
--import javax.swing.SwingUtilities
--import kotlin.test.Test
--import kotlin.test.assertEquals
--import kotlin.test.assertNotNull
--import kotlin.test.assertTrue
--import top.yukonga.miuix.kmp.theme.MiuixTheme
--
--@OptIn(ExperimentalComposeUiApi::class)
--class ScheduleTabMotionTest {
--    @Test
--    fun weekArrowSlotsResizeTheTabsGraduallyInBothDirections() {
--        SwingUtilities.invokeAndWait {
--            val selected = mutableStateOf(0)
--            var tabsWidth = 0
--            val scene = ImageComposeScene(390, 90, Density(1f)) {
--                XJTUToolBoxTheme(darkModeOverride = "light") {
--                    val weekSelected = selected.value == 1
--                    Row(
--                        Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface),
--                        verticalAlignment = Alignment.CenterVertically,
--                    ) {
--                        ScheduleWeekArrow(weekSelected, Icons.Default.ChevronLeft, "上一周", true) {}
--                        Box(Modifier.weight(1f).onSizeChanged { tabsWidth = it.width }) {
--                            AppSegmentedTabs(
--                                tabs = listOf("今日", if (weekSelected) "第3周 ▾" else "第3周", "学期"),
--                                selectedTabIndex = selected.value,
--                                onTabSelected = { selected.value = it },
--                            )
--                        }
--                        ScheduleWeekArrow(weekSelected, Icons.Default.ChevronRight, "下一周", true) {}
--                    }
+-            fun saveFrame(name: String) {
+-                edt {
+-                    val out = File("build/reports/layout/schedule-tabs-$name.png")
+-                    out.parentFile.mkdirs()
+-                    out.writeBytes(assertNotNull(preview.render(frameTime).encodeToData()).bytes)
 -                }
 -            }
--            try {
--                var time = 0L
--                fun frames(count: Int) {
--                    repeat(count) {
--                        scene.render(time)
--                        time += 16_000_000L
--                    }
--                }
--                fun saveFrame(name: String) {
--                    val file = File("build/reports/layout/schedule-tabs-$name.png")
--                    file.parentFile.mkdirs()
--                    file.writeBytes(assertNotNull(scene.render(time).encodeToData()).bytes)
--                }
 -
--                frames(3)
--                assertEquals(390, tabsWidth)
--                saveFrame("today")
+             renderFrames()
+-            val initialEdges = tabEdges()
+-            val assertFixedWidth = { assertEquals(initialEdges, tabEdges()) }
+-            saveFrame("today")
 -
--                selected.value = 1
--                frames(7)
--                assertTrue(tabsWidth in 303..389, "进入周视图时标签栏应逐步变窄，宽度为 $tabsWidth")
--                saveFrame("transition")
--                frames(17)
--                assertEquals(302, tabsWidth)
--                saveFrame("week")
+-            click("第1周", assertFixedWidth)
++            click { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "第1周" } }
+             assertWeek(1)
+-            assertFalse("全学期总览" in textLabels(), "进入周视图时选周菜单应保持关闭")
+-            assertFalse(nodes().any { node ->
+-                node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it == "上一周" || it == "下一周" }
+-            })
+             assertTrue("一周实验" in textLabels())
+             drag(65f, 340f)
+             assertWeek(1)
+@@ -168,19 +134,13 @@ class ScheduleWeekSwipeTest {
+             assertTrue("二周实验" in textLabels())
+             drag(65f, 340f)
+             assertWeek(1)
+-            click("第1周 ▾")
+-            assertTrue("全学期总览" in textLabels())
+-            saveFrame("week-picker")
+-            click("2")
++            click { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().contains("下一周") }
+             assertWeek(2)
+-            assertFalse("全学期总览" in textLabels())
+-            saveFrame("week")
 -
--                selected.value = 2
--                frames(7)
--                assertTrue(tabsWidth in 303..389, "离开周视图时标签栏应逐步变宽，宽度为 $tabsWidth")
--                frames(17)
--                assertEquals(390, tabsWidth)
--            } finally {
--                scene.close()
--            }
--        }
--    }
--}
+-            click("学期", assertFixedWidth)
+-            saveFrame("semester")
+-            click("第2周", assertFixedWidth)
+-            assertFalse("全学期总览" in textLabels())
+-            click("今日", assertFixedWidth)
++            edt {
++                val out = File("build/reports/layout/schedule-week-swipe.png")
++                out.parentFile.mkdirs()
++                out.writeBytes(assertNotNull(preview.render(frameTime).encodeToData()).bytes)
++            }
+         } finally {
+             edt {
+                 scene?.close()
+diff --git a/plugin/api/src/main/java/com/xjtu/toolbox/plugin/api/PluginApi.kt b/plugin/api/src/main/java/com/xjtu/toolbox/plugin/api/PluginApi.kt
+index 838f5b15..dae50095 100644
+--- a/plugin/api/src/main/java/com/xjtu/toolbox/plugin/api/PluginApi.kt
++++ b/plugin/api/src/main/java/com/xjtu/toolbox/plugin/api/PluginApi.kt
+@@ -134,21 +134,6 @@ interface PluginContext {
+      */
+     fun schoolTool(name: String, argsJson: String): String
+ 
+-    /**
+-     * 读取当前账号已缓存的结构化公开资料。首次支持的宿主版本号为 104。
+-     * 依赖此方法的插件应设置 `minAppVersionCode: 104` 或更高。
+-     * 若需兼容保留插件数据后回滚到旧宿主的情况，在调用前检查 [appVersionCode]。
+-     *
+-     * 这个方法不会联网，也不会触发登录、MFA 或 WebVPN。成功时返回
+-     * `{"ok":true,"profile":{...}}`；未登录或缓存里没有资料时返回
+-     * `{"ok":false,"error":"not_logged_in|profile_unavailable"}`。
+-     *
+-     * 返回字段由宿主维护，不包含登录凭据、会话令牌、出生日期、校园卡号、头像地址或教师信息。
+-     * 当前只使用经过账号激活校验后写入的 Hello 档案缓存，缺失的姓名和身份类型返回空字符串。
+-     * 插件应忽略不认识的新字段，并为资料不可用或姓名为空保留手动输入等降级方式。
+-     */
+-    fun currentUserProfile(): String
+-
+     /** 读插件 APK 里的 assets 文件；不存在返回 null。 */
+     fun openAsset(name: String): ByteArray?
+ 
 diff --git a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
 index 2e5d439b..07342e12 100644
 --- a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
@@ -2980,6 +4224,20 @@ index 695b1a08..da530918 100644
                  alpha = if (hasSearchBar) (1f - f) * searchState.contentAlpha else 1f
                  scaleX = (1f - (1f - collapsedScale) * titleFraction) *
                      (if (hasSearchBar) .8f + .2f * searchState.contentAlpha else 1f)
+diff --git a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/SegmentedControl.kt b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/SegmentedControl.kt
+index fc99c5b1..6079297c 100644
+--- a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/SegmentedControl.kt
++++ b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/SegmentedControl.kt
+@@ -338,8 +338,7 @@ fun SegmentedControl(
+                                     }
+                                     if (!change.pressed) {
+                                         if (target != null) {
+-                                            // 拖过新标签时可能已经提交，抬手不能再算一次点按。
+-                                            if (reselectable && !ownsDrag && target == current.value) submit.value(target)
++                                            if (reselectable && target == current.value) submit.value(target)
+                                             else session.select(target, commitOnRelease) { submit.value(it) }
+                                         }
+                                         completed = target != null
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/SwipeActionRow.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/SwipeActionRow.kt
 deleted file mode 100644
 index 6006f5d4..00000000
@@ -3144,35 +4402,43 @@ index 6006f5d4..00000000
 -/** 甩动的速度门槛（px/s）。 */
 -private const val FLING_VELOCITY = 1500f
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TitleSwipe.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TitleSwipe.kt
-index 9cae5047..f7bcc01b 100644
+index 9cae5047..dbf69606 100644
 --- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TitleSwipe.kt
 +++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TitleSwipe.kt
-@@ -27,6 +27,24 @@ val LocalTitleSwipeStep = staticCompositionLocalOf<((Int) -> Unit)?> { null }
+@@ -27,6 +27,32 @@ val LocalTitleSwipeStep = staticCompositionLocalOf<((Int) -> Unit)?> { null }
  /** 划多远算一次切换：比 touch slop 明显大，免得「点标题」被读成切换。 */
  val TitleSwipeThreshold: Dp = 56.dp
  
++/**
++ * **这一页是不是底栏上的一格**（原生四格与用户从首页挑进底栏的任意子页都算）；压栈页为 false。
++ *
++ * 由共享壳的 `ShellBarPage` 提供——它同时知道「这一页有没有壳画的顶栏」和「这一页是不是自己画顶栏」，
++ * 这两种情况正是「在底栏上」的全部形态。判据只写在那里一处，别在页面里各判各的。
++ */
++val LocalShellTabPage = staticCompositionLocalOf { false }
++
 +/**
 + * **底栏上那一格的标题**该用的手势修饰符 —— 所有页顶栏统一从这里取，不要各自判断。
 + *
 + * 底栏的格子有两类，用的是同一套顶栏，但不该都挂手势：
 + *
-+ * - **底栏上的格子**（原生首页/日程/学辅/我的小岱，以及用户从首页挑进来的任意子页：
++ * - **底栏上的格子**（原生首页/日程/学辅/我的，以及用户从首页挑进来的任意子页：
 + *   校园卡、图书馆、成绩、巴士……）：它们彼此平级，标题左右滑就该换一格；
 + * - **压栈打开的二级页**（从某页点进去的详情、设置、游戏……）：它有上一级，横滑在那里
 + *   要么该是返回、要么该归页面自己，塞一个「换底栏模块」进去是错的。
 + *
-+ * 这两者唯一的区别就在 `LocalTabRoot`：`RouteTabPage` 把页面挂上底栏时才 provides true
-+ * （见 `:app` 的 `BarPages.kt`），压栈路径没有它。所以判据只写这一处，
-+ * **谁被放上底栏，谁就自动能滑**——不需要每个页面记得接一次，也不会漏掉以后新加的功能页。
++ * 这两者的区别就是 [LocalShellTabPage]：壳给底栏上的格子画这一层时才 provides true。
++ * 所以判据只写这一处，**谁被放上底栏，谁就自动能滑**——不需要每个页面记得接一次，
++ * 也不会漏掉以后新加的功能页。
 + */
 +@Composable
 +fun Modifier.tabTitleSwipe(): Modifier =
-+    if (com.xjtu.toolbox.ui.glass.LocalTabRoot.current) titleSwipeToSwitch() else this
++    if (LocalShellTabPage.current) titleSwipeToSwitch() else this
 +
  /**
   * 给「标题」那一片挂上左右滑切模块的手势；没提供 [LocalTitleSwipeStep] 时原样返回。
   *
-@@ -39,8 +57,7 @@ val TitleSwipeThreshold: Dp = 56.dp
+@@ -39,8 +65,7 @@ val TitleSwipeThreshold: Dp = 56.dp
   * **一段手势只切一次**，之后剩余位移照样吃掉，免得同一次滑动又被下面的东西拿去干别的。
   * 纵向完全不碰，页面该怎么滚还怎么滚。
   *
