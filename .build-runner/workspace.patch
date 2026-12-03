@@ -1845,7 +1845,7 @@ index 9ed88e8c..2c7a155d 100644
  
      @Test
 diff --git a/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBarPage.kt b/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBarPage.kt
-index 017a532c..13c59074 100644
+index 017a532c..a599ed28 100644
 --- a/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBarPage.kt
 +++ b/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBarPage.kt
 @@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Dp
@@ -1884,7 +1884,7 @@ index 017a532c..13c59074 100644
 +                    // 这一层是壳给「底栏上的一格」画的顶栏，所以这里就是判定「标题上能左右滑换模块」
 +                    // 的唯一依据：原生那几格和用户从首页挑进底栏的任意子页都走这里，压栈页不走。
 +                    // 判据只写在壳层一处，各页顶栏（CouiPageTopAppBar / CollapsingTopAppBar）
-+                    // 与首页刊头都从 LocalShellTabTitle 取，以后新加页面不必再记得接一次。
++                    // 与首页刊头都从 LocalShellTabPage 取，以后新加页面不必再记得接一次。
                      CompositionLocalProvider(
                          LocalCouiPageBackdrop provides if (couiGlass) couiPageBackdrop else null,
 +                        LocalShellTabPage provides true,
@@ -4148,52 +4148,36 @@ index 838f5b15..dae50095 100644
      fun openAsset(name: String): ByteArray?
  
 diff --git a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
-index 2e5d439b..4cd63209 100644
+index 2e5d439b..cee27ce8 100644
 --- a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
 +++ b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
-@@ -40,6 +40,8 @@ import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
+@@ -40,6 +40,7 @@ import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
  import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
  import com.xjtu.toolbox.ui.glass.coui.rememberCouiSystemTextStyle
  import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 +import com.xjtu.toolbox.ui.components.tabTitleSwipe
-+import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
  import top.yukonga.miuix.kmp.theme.MiuixTheme
  
  /**
-@@ -141,6 +143,11 @@ actual fun CouiPageTopAppBar(
+@@ -141,7 +142,6 @@ actual fun CouiPageTopAppBar(
      subtitle: String?,
      titleColor: Color,
      pinned: Boolean,
-+    /**
-+     * 额外的标题手势。默认 `Modifier` 时顶栏自己判断：**底栏上的一格**
-+     * （`LocalTabRoot`，原生四格与用户自定放上底栏的任意子页都算）标题可左右滑换模块，
-+     * 压栈打开的二级页不挂。判据只在 `Modifier.tabTitleSwipe()` 里写一处。
-+     */
-     titleModifier: Modifier,
+-    titleModifier: Modifier,
      navigationIcon: @Composable () -> Unit,
      actions: @Composable RowScope.() -> Unit,
-@@ -158,6 +165,12 @@ actual fun CouiPageTopAppBar(
+     bottomContent: @Composable () -> Unit,
+@@ -158,6 +158,9 @@ actual fun CouiPageTopAppBar(
      val resolvedTitle = if (pinned) title.ifBlank { largeTitle } else largeTitle.ifBlank { title }
      val resolvedSubtitle = subtitle?.takeIf { it.isNotBlank() }
      val resolvedTitleColor = titleColor.takeOrElse { MiuixTheme.colorScheme.onSurface }
 +    // 底栏上那一格才挂标题手势（判据见 `Modifier.tabTitleSwipe`）：原生四格与用户从首页挑进底栏的
 +    // 任意子页都走同一个顶栏，所以这一条写在组件内部，调用方不必（也无法）逐个记得接。
-+    // 显式传进来的 titleModifier 叠在后面，留给个别页加自己的东西。
-+    // 临时探针：无条件挂手势 + 把判据显示成副标题，一个包同时回答两个问题
-+    val resolvedTitleModifier = Modifier.titleSwipeToSwitch().then(titleModifier)
-+    val dbgTabPage = com.xjtu.toolbox.ui.components.LocalShellTabPage.current
++    val resolvedTitleModifier = Modifier.tabTitleSwipe()
      val subtitleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
      // 顶栏底色：玻璃页传进来的 color 是 Transparent，经典风格是不透明底色。
      // 渐隐色层已从 CouiTopAppBarSurface 摘掉，这里只算给经典风格的实底兜底用。
-@@ -168,12 +181,13 @@ actual fun CouiPageTopAppBar(
-     }
-     val titleSlot: @Composable () -> Unit = {
-         CouiPageTitle(
--            title = resolvedTitle,
--            subtitle = resolvedSubtitle,
-+            // 临时探针：把判据显示在标题上，用完删
-+            title = "$resolvedTitle",
-+            subtitle = if (dbgTabPage) "TAB" else resolvedSubtitle,
+@@ -173,7 +176,7 @@ actual fun CouiPageTopAppBar(
              subtitleColor = subtitleColor,
              fontSize = titleSize,
              collapsedFraction = { if (pinned) 0f else behavior?.state?.collapsedFraction ?: 0f },
@@ -4203,7 +4187,7 @@ index 2e5d439b..4cd63209 100644
      }
      // 副标题在大标题下面占一行：展开高度跟着加高，不然会压到正文上
 diff --git a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CollapsingTopAppBar.kt b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CollapsingTopAppBar.kt
-index 695b1a08..da530918 100644
+index 695b1a08..9757ec14 100644
 --- a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CollapsingTopAppBar.kt
 +++ b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/coui/CollapsingTopAppBar.kt
 @@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
@@ -4214,24 +4198,24 @@ index 695b1a08..da530918 100644
  import kotlin.math.roundToInt
  
  /**
-@@ -41,8 +42,9 @@ fun CollapsingTopAppBar(
+@@ -40,11 +41,6 @@ fun CollapsingTopAppBar(
+     },
      dark: Boolean = CouiTheme.isDark,
      searchBar: (@Composable () -> Unit)? = null,
-     /**
+-    /**
 -     * 只为标题那一小块挂东西（主界面底栏的「标题上左右滑切模块」，见
 -     * `Modifier.titleSwipeToSwitch`）。挂在标题节点上，搜索框、圆钮的手势不受影响。
-+     * 额外的标题手势。默认 `Modifier` 时顶栏自己判断：**底栏上的一格**
-+     * （`LocalTabRoot`，原生四格与用户自定放上底栏的任意子页都算）标题可左右滑换模块，
-+     * 压栈打开的二级页不挂。判据只在 `Modifier.tabTitleSwipe()` 里写一处。
-      */
-     titleModifier: Modifier = Modifier,
+-     */
+-    titleModifier: Modifier = Modifier,
  ) {
-@@ -92,7 +94,7 @@ fun CollapsingTopAppBar(
+     val density = LocalDensity.current
+     val layoutDirection = LocalLayoutDirection.current
+@@ -92,7 +88,7 @@ fun CollapsingTopAppBar(
              (state.contentOffsetPx / (30 * density.density)).coerceIn(0f, 1f),
          topExtension = { with(density) { offset.toDp() } }) {
          Layout(modifier = Modifier.statusBarsPadding(), content = {
 -            BasicText(title, titleModifier.semantics { heading() }.graphicsLayer {
-+            BasicText(title, Modifier.tabTitleSwipe().then(titleModifier).semantics { heading() }.graphicsLayer {
++            BasicText(title, Modifier.tabTitleSwipe().semantics { heading() }.graphicsLayer {
                  alpha = if (hasSearchBar) (1f - f) * searchState.contentAlpha else 1f
                  scaleX = (1f - (1f - collapsedScale) * titleFraction) *
                      (if (hasSearchBar) .8f + .2f * searchState.contentAlpha else 1f)
@@ -4459,6 +4443,55 @@ index 9cae5047..dbf69606 100644
   */
  @Composable
  fun Modifier.titleSwipeToSwitch(): Modifier {
+diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/CouiTopBarSeam.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/CouiTopBarSeam.kt
+index 2403dcb2..f55352a0 100644
+--- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/CouiTopBarSeam.kt
++++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/CouiTopBarSeam.kt
+@@ -128,12 +128,6 @@ expect fun CouiPageTopAppBar(
+     titleColor: Color = Color.Unspecified,
+     /** 直接按收起态画（钉死的小标题），不再跟随滚动进度。二级页统一用它。 */
+     pinned: Boolean = false,
+-    /**
+-     * 只为标题那一小块挂东西（主界面底栏的「标题上左右滑切模块」，见
+-     * `Modifier.titleSwipeToSwitch`）。挂在标题槽上而不是 [modifier]（整条顶栏）上：
+-     * 顶栏右半边是圆钮、下面是搜索框/分段控件，它们的手势不该被这一档抢走。
+-     */
+-    titleModifier: Modifier = Modifier,
+     navigationIcon: @Composable () -> Unit = {},
+     actions: @Composable RowScope.() -> Unit = {},
+     bottomContent: @Composable () -> Unit = {},
+diff --git a/shared/designsystem/src/jvmMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.jvm.kt b/shared/designsystem/src/jvmMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.jvm.kt
+index 0c476968..ba5da7a8 100644
+--- a/shared/designsystem/src/jvmMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.jvm.kt
++++ b/shared/designsystem/src/jvmMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.jvm.kt
+@@ -49,11 +49,6 @@ actual fun CouiPageTopAppBar(
+     subtitle: String?,
+     titleColor: Color,
+     pinned: Boolean,
+-    /**
+-     * 非 Android 的 MIUIX 顶栏没有「只给标题挂手势」的槽位：桌面 / Web 上也没有「标题左右滑切模块」
+-     * 这一档（那边是侧栏 / 标签栏导航），所以这里不消费它，行为与从前一致。
+-     */
+-    @Suppress("UNUSED_PARAMETER") titleModifier: Modifier,
+     navigationIcon: @Composable () -> Unit,
+     actions: @Composable RowScope.() -> Unit,
+     bottomContent: @Composable () -> Unit,
+diff --git a/shared/designsystem/src/wasmJsMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.wasmJs.kt b/shared/designsystem/src/wasmJsMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.wasmJs.kt
+index 02d069e4..91f3a4cf 100644
+--- a/shared/designsystem/src/wasmJsMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.wasmJs.kt
++++ b/shared/designsystem/src/wasmJsMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.wasmJs.kt
+@@ -49,11 +49,6 @@ actual fun CouiPageTopAppBar(
+     subtitle: String?,
+     titleColor: Color,
+     pinned: Boolean,
+-    /**
+-     * 非 Android 的 MIUIX 顶栏没有「只给标题挂手势」的槽位：桌面 / Web 上也没有「标题左右滑切模块」
+-     * 这一档（那边是侧栏 / 标签栏导航），所以这里不消费它，行为与从前一致。
+-     */
+-    @Suppress("UNUSED_PARAMETER") titleModifier: Modifier,
+     navigationIcon: @Composable () -> Unit,
+     actions: @Composable RowScope.() -> Unit,
+     bottomContent: @Composable () -> Unit,
 diff --git a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/qr/QrDetector.kt b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/qr/QrDetector.kt
 index b5955b39..e8e9222e 100644
 --- a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/qr/QrDetector.kt
