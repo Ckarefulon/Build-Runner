@@ -4148,18 +4148,19 @@ index 838f5b15..dae50095 100644
      fun openAsset(name: String): ByteArray?
  
 diff --git a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
-index 2e5d439b..07342e12 100644
+index 2e5d439b..4cd63209 100644
 --- a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
 +++ b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
-@@ -40,6 +40,7 @@ import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
+@@ -40,6 +40,8 @@ import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
  import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
  import com.xjtu.toolbox.ui.glass.coui.rememberCouiSystemTextStyle
  import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 +import com.xjtu.toolbox.ui.components.tabTitleSwipe
++import com.xjtu.toolbox.ui.components.titleSwipeToSwitch
  import top.yukonga.miuix.kmp.theme.MiuixTheme
  
  /**
-@@ -141,6 +142,11 @@ actual fun CouiPageTopAppBar(
+@@ -141,6 +143,11 @@ actual fun CouiPageTopAppBar(
      subtitle: String?,
      titleColor: Color,
      pinned: Boolean,
@@ -4171,18 +4172,28 @@ index 2e5d439b..07342e12 100644
      titleModifier: Modifier,
      navigationIcon: @Composable () -> Unit,
      actions: @Composable RowScope.() -> Unit,
-@@ -158,6 +164,10 @@ actual fun CouiPageTopAppBar(
+@@ -158,6 +165,12 @@ actual fun CouiPageTopAppBar(
      val resolvedTitle = if (pinned) title.ifBlank { largeTitle } else largeTitle.ifBlank { title }
      val resolvedSubtitle = subtitle?.takeIf { it.isNotBlank() }
      val resolvedTitleColor = titleColor.takeOrElse { MiuixTheme.colorScheme.onSurface }
 +    // 底栏上那一格才挂标题手势（判据见 `Modifier.tabTitleSwipe`）：原生四格与用户从首页挑进底栏的
 +    // 任意子页都走同一个顶栏，所以这一条写在组件内部，调用方不必（也无法）逐个记得接。
 +    // 显式传进来的 titleModifier 叠在后面，留给个别页加自己的东西。
-+    val resolvedTitleModifier = Modifier.tabTitleSwipe().then(titleModifier)
++    // 临时探针：无条件挂手势 + 把判据显示成副标题，一个包同时回答两个问题
++    val resolvedTitleModifier = Modifier.titleSwipeToSwitch().then(titleModifier)
++    val dbgTabPage = com.xjtu.toolbox.ui.components.LocalShellTabPage.current
      val subtitleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
      // 顶栏底色：玻璃页传进来的 color 是 Transparent，经典风格是不透明底色。
      // 渐隐色层已从 CouiTopAppBarSurface 摘掉，这里只算给经典风格的实底兜底用。
-@@ -173,7 +183,7 @@ actual fun CouiPageTopAppBar(
+@@ -168,12 +181,13 @@ actual fun CouiPageTopAppBar(
+     }
+     val titleSlot: @Composable () -> Unit = {
+         CouiPageTitle(
+-            title = resolvedTitle,
+-            subtitle = resolvedSubtitle,
++            // 临时探针：把判据显示在标题上，用完删
++            title = "$resolvedTitle",
++            subtitle = if (dbgTabPage) "TAB" else resolvedSubtitle,
              subtitleColor = subtitleColor,
              fontSize = titleSize,
              collapsedFraction = { if (pinned) 0f else behavior?.state?.collapsedFraction ?: 0f },
