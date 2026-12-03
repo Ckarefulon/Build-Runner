@@ -1,5 +1,5 @@
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt b/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
-index d61d860a..e960506b 100644
+index d61d860a..8ddd681c 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
 @@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableLongStateOf
@@ -18,7 +18,7 @@ index d61d860a..e960506b 100644
  import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
  import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
  import com.xjtu.toolbox.zyxf.AndroidZyxfPreview
-@@ -423,6 +425,32 @@ internal fun MainScreen(
+@@ -423,6 +425,33 @@ internal fun MainScreen(
          }
      }
  
@@ -29,13 +29,14 @@ index d61d860a..e960506b 100644
 +     * 那样「往右划」在改过底栏之后会跳到看起来在左边的格子上去。选中的是放上来的子页时
 +     * （不在 `bar` 里）也按它的 id 找不到位置，就什么都不做——子页自带顶栏，没有这一档。
 +     *
-+     * 动作与点底栏那一格完全一样（同一个 [onSelectTab]）：震一下、收气泡、切过去。
-+     *
 +     * 底下这个 lambda 的身份必须稳定（它进的是 `staticCompositionLocalOf`，一换就会让整页重组），
-+     * 所以闭包里读的是两个 `rememberUpdatedState`，而不是直接捕获 `bar` / 当前格。
++     * 所以闭包里读的一律是 `rememberUpdatedState` 的转发，**不直接捕获**任何非 state 的引用：
++     * `bar` / 当前格 / [onSelectTab] 三者都会随底栏配置变化而变，只冻住前两个的话，
++     * 划到某一格时跑的仍是旧回调（它内部判的是旧的当前格），打开的样子会和点底栏不一致。
 +     */
 +    val barNow by rememberUpdatedState(bar)
 +    val selectedIdNow by rememberUpdatedState(selectedBarTab().id)
++    val onSelectNow by rememberUpdatedState(onSelectTab)
 +    val titleSwipeStep: ((Int) -> Unit)? = if (bar.size > 1) {
 +        remember {
 +            { step: Int ->
@@ -43,7 +44,7 @@ index d61d860a..e960506b 100644
 +                val from = ids.indexOf(selectedIdNow)
 +                val to = if (from < 0) -1 else (from + step).coerceIn(0, ids.lastIndex)
 +                // 走和点底栏那一格同一条回调（它收的是共享壳那边的格子），这里转一手
-+                if (to >= 0 && to != from) barNow.getOrNull(to)?.let { onSelectTab(it.shellTab()) }
++                if (to >= 0 && to != from) barNow.getOrNull(to)?.let { onSelectNow(it.shellTab()) }
 +            }
 +        }
 +    } else null
@@ -51,586 +52,34 @@ index d61d860a..e960506b 100644
      // 小岱那一格的自绘（会动的机器人 + 气泡的锚点）；小岱不在栏上时锚点作废
      var pidaiAnchor by remember { mutableStateOf<Rect?>(null) }
      val tabArt = remember(shellTabs) {
-@@ -508,293 +536,296 @@ internal fun MainScreen(
+@@ -508,6 +537,8 @@ internal fun MainScreen(
          }
      }
  
--    AppShell(
--        nav = navState,
--        rootModifier = Modifier
--            .onGloballyPositioned { overlayOrigin = it.positionInRoot() },
--        glassStyle = glassStyle,
--        // 系统导航条那一格：玻璃底栏的空隙与浮空占位都按它算（见 ShellLayout）
--        bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
--        // 窗口 chrome 是各端自己的事：宽屏时起始侧 inset 已被侧栏吃掉，手机则把内容铺到屏幕底边
--        contentWindowInsets = if (isWide) {
--            WindowInsets.systemBars.union(
--                WindowInsets.displayCutout.exclude(WindowInsets.displayCutout.only(WindowInsetsSides.Start)),
--            )
--        } else {
--            // 手机：内容铺到屏幕底边，从小白条和玻璃底栏下面滚过；末尾净空由各 tab 自己补
--            WindowInsets.systemBars
--                .union(WindowInsets.displayCutout)
--                .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
--        },
--        tabArt = tabArt,
--        // 小岱球：玻璃 / 悬浮胶囊右边一颗圆盘，经典栏最右一格，侧栏最底下（#557）
--        barAccessory = { form ->
--            // 搜索打开时收起：占位留着，免得底栏胶囊跟着变宽
--            val shown by androidx.compose.animation.core.animateFloatAsState(if (homeSearchExpanded) 0f else 1f, label = "orbShown")
--            com.xjtu.toolbox.agent.PidaiOrb(
--                modifier = Modifier
--                    .graphicsLayer {
--                        alpha = shown
--                        scaleX = 0.6f + 0.4f * shown
--                        scaleY = 0.6f + 0.4f * shown
--                    }
--                    .then(
--                        if (homeSearchExpanded) Modifier.pointerInput(Unit) {
--                            awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }
--                        } else Modifier,
--                    ),
--                form = form,
--                voice = pidaiStage.voice,
--                onTap = onPidaiTap,
--                onHoldStart = onPidaiHoldStart,
--                onHoldEnd = pidaiStage::holdEnd,
--                onBoundsChange = {
--                    pidaiAnchor = it
--                    pidaiStage.barOrb = it
--                },
--            )
--        },
--        snackbarHost = { AppSnackbarHost(router.messages) },
--        topBar = { shellTab, handles ->
--            // 顶栏留在这一端：它有 Android 的扫一扫图标（`R.drawable.ic_scan`）与每格自己的表头槽位。
--            // 每页一份，按这一页自己的格子画，不看当前选中项
--            val barTab = shellTab?.id?.let(BottomTab::of)
--            MainTopBar(
--                selectedTab = barTab,
--                glassStyle = glassStyle,
--                couiScrollBehavior = when (barTab) {
--                    BottomTab.PIDAI -> agentScrollBehavior
--                    BottomTab.COURSES -> coursesScrollBehavior
--                    BottomTab.TOOLS -> toolsScrollBehavior
--                    BottomTab.PROFILE -> profileScrollBehavior
--                    else -> null
--                },
--                agentTitle = agentTitle,
--                agentNavIcon = agentHeaderNavIcon,
--                agentActions = agentHeaderActions,
--                courseActions = courseHeaderActions,
--                courseBottomContent = courseHeaderBottomContent,
--                toolsAppBarState = toolsAppBarState,
--                toolsSearchBar = toolsSearchBar,
--                onScan = { source ->
--                    ProactiveBubbleHost.clear()
--                    val from = source.boundsInWindow()
--                    val opener = seamlessOpener
--                    if (from != null && opener != null && com.xjtu.toolbox.sharedview.KitOneTake.supported) {
--                        // 扫一扫也有独立一镜到底宿主：ROM 支持时从这颗圆钮长成整屏扫码页。
--                        opener(
--                            AppRoute.QrScan,
--                            SeamlessCardSource(from, with(density) { (from.width / 2f).toDp() }),
--                        )
--                    } else {
--                        // 不支持 / 拿不到起点：还是原来那颗圆钮长出来的整屏浮层。
--                        revealSource = source
--                        showQrLogin = true
--                    }
--                },
--                onSettings = { router.open(AppRoute.Settings) },
--            )
--        },
--        barBubble = { handles ->
--            val msg = ProactiveBubbleHost.message
--            if (msg != null && selectedTab() != BottomTab.PIDAI) {
--                val screenWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
--                // 气泡对准小岱球（它常驻在底栏右边）
--                BarBubbleSlot(anchorX = pidaiAnchor?.center?.x) {
--                    bubbleView(handles, msg, (screenWidth - 32.dp).coerceAtLeast(200.dp))
--                }
--            }
--        },
--        // 宽屏侧栏小岱旁的气泡（侧栏内部会裁掉溢出内容，所以做成并列的覆盖层）
--        railOverlay = { handles ->
--            RailProactiveBubble(
--                anchor = { pidaiAnchor },
--                overlayOrigin = { overlayOrigin },
--                bubbleView = { msg, maxWidth -> bubbleView(handles, msg, maxWidth) },
--            )
--        },
--        // 搜索、扫一扫是盖满整屏的浮层：共享壳把它们放在最外层，不放进 Scaffold 的内容区
--        overlays = { handles ->
--            // 小岱的历史对话侧栏和设置页：盖住顶栏和底栏
--            if (selectedTab() == BottomTab.PIDAI) agentOverlays.Content()
--            RevealOverlay(
--                visible = showQrLogin,
--                source = revealSource,
--                progress = qrReveal,
--            ) {
--                QrLoginScreen(
--                    sessionManager = accountManager.sessionManager,
--                    onBack = { showQrLogin = false },
--                    // 图书馆座位码：进图书馆页并定位到这个座位
--                    onLibrarySeat = { qr ->
--                        showQrLogin = false
--                        LibraryFocus.request(
--                            LibraryFocus.Target(
--                                campusId = LibraryQrArea.campusOf(qr.areaCode).id,
--                                areaCode = qr.areaCode,
--                                seatId = qr.seat,
--                            ),
--                        )
--                        router.open(AppRoute.Library)
 +    // 标题上左右滑切模块这一档只在这几格之间成立，宿主把「怎么走」交给它们（见 LocalTitleSwipeStep）
 +    CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalTitleSwipeStep provides titleSwipeStep) {
-+        AppShell(
-+            nav = navState,
-+            rootModifier = Modifier
-+                .onGloballyPositioned { overlayOrigin = it.positionInRoot() },
-+            glassStyle = glassStyle,
-+            // 系统导航条那一格：玻璃底栏的空隙与浮空占位都按它算（见 ShellLayout）
-+            bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-+            // 窗口 chrome 是各端自己的事：宽屏时起始侧 inset 已被侧栏吃掉，手机则把内容铺到屏幕底边
-+            contentWindowInsets = if (isWide) {
-+                WindowInsets.systemBars.union(
-+                    WindowInsets.displayCutout.exclude(WindowInsets.displayCutout.only(WindowInsetsSides.Start)),
-+                )
-+            } else {
-+                // 手机：内容铺到屏幕底边，从小白条和玻璃底栏下面滚过；末尾净空由各 tab 自己补
-+                WindowInsets.systemBars
-+                    .union(WindowInsets.displayCutout)
-+                    .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-+            },
-+            tabArt = tabArt,
-+            // 小岱球：玻璃 / 悬浮胶囊右边一颗圆盘，经典栏最右一格，侧栏最底下（#557）
-+            barAccessory = { form ->
-+                // 搜索打开时收起：占位留着，免得底栏胶囊跟着变宽
-+                val shown by androidx.compose.animation.core.animateFloatAsState(if (homeSearchExpanded) 0f else 1f, label = "orbShown")
-+                com.xjtu.toolbox.agent.PidaiOrb(
-+                    modifier = Modifier
-+                        .graphicsLayer {
-+                            alpha = shown
-+                            scaleX = 0.6f + 0.4f * shown
-+                            scaleY = 0.6f + 0.4f * shown
-+                        }
-+                        .then(
-+                            if (homeSearchExpanded) Modifier.pointerInput(Unit) {
-+                                awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }
-+                            } else Modifier,
-+                        ),
-+                    form = form,
-+                    voice = pidaiStage.voice,
-+                    onTap = onPidaiTap,
-+                    onHoldStart = onPidaiHoldStart,
-+                    onHoldEnd = pidaiStage::holdEnd,
-+                    onBoundsChange = {
-+                        pidaiAnchor = it
-+                        pidaiStage.barOrb = it
-                     },
-                 )
--            }
--        },
--        // 壳级弹层：反馈邀请与「密码可能已变更」
--        sheets = {
--            FeedbackPromptSheet(
--                source = com.xjtu.toolbox.feedback.AppFeedbackSource,
--                versionCode = com.xjtu.toolbox.BuildConfig.VERSION_CODE,
--                versionName = com.xjtu.toolbox.BuildConfig.VERSION_NAME,
--            )
--            PasswordInvalidatedDialog(loginState, onUpdatePassword = { router.open(AppRoute.Settings) })
--        },
--        onBack = {
--            when {
--                showQrLogin -> showQrLogin = false
--                homeSearchExpanded -> homeSearchExpanded = false
--                // 先退回上一格（当前页缩回自己的按钮）；没有历史了再回首页
--                tabs.back(bar.mapTo(HashSet()) { it.id }) -> Unit
--                selectedTab() != BottomTab.HOME -> tabs.jumpHome()
--                else -> {
--                    val now = System.currentTimeMillis()
--                    if (now - lastBackPressTime < 2000) {
--                        (context as? android.app.Activity)?.finishAffinity()
--                    } else {
--                        lastBackPressTime = now
--                        android.widget.Toast.makeText(context, "再按一次返回退出", android.widget.Toast.LENGTH_SHORT).show()
--                    }
--                }
--            }
--        },
--        restoring = isRestoring,
--        restoreStep = restoreStep,
--        page = { shellPage, insets ->
--            Box(Modifier.fillMaxSize().graphicsLayer {
--                // 扫一扫覆盖层放大时，底下的页面慢慢往后退（搜索页只做淡入，不后退）
--                val reveal = qrReveal.value
--                val s = androidx.compose.ui.util.lerp(1f, com.xjtu.toolbox.nav.ButtonZoom.RECEDE_SCALE, reveal)
--                scaleX = s
--                scaleY = s
--            }.pointerInput(Unit) {
--                awaitPointerEventScope {
--                    while (true) {
--                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
--                        if (event.changes.any { it.pressed && !it.previousPressed }) ProactiveBubbleHost.clear()
-+            },
-+            snackbarHost = { AppSnackbarHost(router.messages) },
-+            topBar = { shellTab, handles ->
-+                // 顶栏留在这一端：它有 Android 的扫一扫图标（`R.drawable.ic_scan`）与每格自己的表头槽位。
-+                // 每页一份，按这一页自己的格子画，不看当前选中项
-+                val barTab = shellTab?.id?.let(BottomTab::of)
-+                MainTopBar(
-+                    selectedTab = barTab,
-+                    glassStyle = glassStyle,
-+                    couiScrollBehavior = when (barTab) {
-+                        BottomTab.PIDAI -> agentScrollBehavior
-+                        BottomTab.COURSES -> coursesScrollBehavior
-+                        BottomTab.TOOLS -> toolsScrollBehavior
-+                        BottomTab.PROFILE -> profileScrollBehavior
-+                        else -> null
-+                    },
-+                    agentTitle = agentTitle,
-+                    agentNavIcon = agentHeaderNavIcon,
-+                    agentActions = agentHeaderActions,
-+                    courseActions = courseHeaderActions,
-+                    courseBottomContent = courseHeaderBottomContent,
-+                    toolsAppBarState = toolsAppBarState,
-+                    toolsSearchBar = toolsSearchBar,
-+                    onScan = { source ->
-+                        ProactiveBubbleHost.clear()
-+                        val from = source.boundsInWindow()
-+                        val opener = seamlessOpener
-+                        if (from != null && opener != null && com.xjtu.toolbox.sharedview.KitOneTake.supported) {
-+                            // 扫一扫也有独立一镜到底宿主：ROM 支持时从这颗圆钮长成整屏扫码页。
-+                            opener(
-+                                AppRoute.QrScan,
-+                                SeamlessCardSource(from, with(density) { (from.width / 2f).toDp() }),
-+                            )
-+                        } else {
-+                            // 不支持 / 拿不到起点：还是原来那颗圆钮长出来的整屏浮层。
-+                            revealSource = source
-+                            showQrLogin = true
-+                        }
-+                    },
-+                    onSettings = { router.open(AppRoute.Settings) },
-+                )
-+            },
-+            barBubble = { handles ->
-+                val msg = ProactiveBubbleHost.message
-+                if (msg != null && selectedTab() != BottomTab.PIDAI) {
-+                    val screenWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
-+                    // 气泡对准小岱球（它常驻在底栏右边）
-+                    BarBubbleSlot(anchorX = pidaiAnchor?.center?.x) {
-+                        bubbleView(handles, msg, (screenWidth - 32.dp).coerceAtLeast(200.dp))
-                     }
-                 }
--            }) {
--                // 原生五格各一个分支（判据是格 id：BottomTab 是存盘与启动意图按它认的那个名字），
--                // 其余是用户放上来的子页（`else`）。`shellPage.tab` 在 Android 上不会为 null
--                when (shellPage.tab?.id) {
--                    BottomTab.HOME.name -> HomeTab(
--                        loginState,
--                        isRestoring = isRestoring,
--                        onNavigate = router::open,
--                        onNavigateToProfile = { tabs.select(BottomTab.PROFILE) },
--                        onNavigateToCourses = { router.selectTab(BottomTab.COURSES) },
--                        // 首页不要顶栏，也就没有大标题的展开折叠
--                        scrollBehavior = null,
--                        extraBottomPadding = insets.bottomBarReserve,
--                        showQuickActions = showQuickActions,
--                        bulletins = heroBulletins,
--                        onBulletinTap = onHeroBulletinTap,
--                        onBulletinDismiss = onHeroBulletinDismiss,
--                        contentTopPadding = insets.contentTopPadding,
--                        contentTopShift = insets.contentTopShift,
--                        topBarSearch = homeSearchContent,
--                        searching = homeSearchExpanded,
--                        searchContent = homeSearchBody,
--                        topActions = {
--                            HomeTopActions(
--                                onInbox = { source ->
--                                    // 收纳页以这颗圆钮为支点放大（转场按圆形起点走 ButtonZoom）
--                                    val from = source.boundsInWindow()
--                                    if (from != null) {
--                                        com.xjtu.toolbox.nav.ExpandOrigins.arm(
--                                            AppRoute.Inbox.id,
--                                            com.xjtu.toolbox.nav.ExpandOrigins.Origin(
--                                                from,
--                                                from.width / 2f,
--                                                // 面板上画的是圆钮每帧的真实画面，落地时和原位一致（见 RevealOverlay）
--                                                snapshot = source.content,
--                                                source = source,
--                                                restFill = Color.Transparent,
--                                                restShadow = false,
--                                            ),
--                                        )
--                                    }
--                                    // 交给宿主决定走 KIT 还是 Compose 放大；两条路都以这颗圆钮为起点。
--                                    val opener = seamlessOpener
--                                    if (from != null && opener != null) {
--                                        opener(AppRoute.Inbox, SeamlessCardSource(from, with(density) { (from.width / 2f).toDp() }))
--                                    } else {
--                                        router.open(AppRoute.Inbox)
--                                    }
--                                },
--                                // 搜索钮展开时，右侧铃铛按同一进度渐小、渐淡让位；
--                                // 收起时反过来长回来。
--                                searchState = homeSearchState,
--                                searchStyle = homeSearchStyle,
--                                onSearchExpand = { homeSearchExpanded = true },
--                                searching = homeSearchExpanded,
-+            },
-+            // 宽屏侧栏小岱旁的气泡（侧栏内部会裁掉溢出内容，所以做成并列的覆盖层）
-+            railOverlay = { handles ->
-+                RailProactiveBubble(
-+                    anchor = { pidaiAnchor },
-+                    overlayOrigin = { overlayOrigin },
-+                    bubbleView = { msg, maxWidth -> bubbleView(handles, msg, maxWidth) },
-+                )
-+            },
-+            // 搜索、扫一扫是盖满整屏的浮层：共享壳把它们放在最外层，不放进 Scaffold 的内容区
-+            overlays = { handles ->
-+                // 小岱的历史对话侧栏和设置页：盖住顶栏和底栏
-+                if (selectedTab() == BottomTab.PIDAI) agentOverlays.Content()
-+                RevealOverlay(
-+                    visible = showQrLogin,
-+                    source = revealSource,
-+                    progress = qrReveal,
-+                ) {
-+                    QrLoginScreen(
-+                        sessionManager = accountManager.sessionManager,
-+                        onBack = { showQrLogin = false },
-+                        // 图书馆座位码：进图书馆页并定位到这个座位
-+                        onLibrarySeat = { qr ->
-+                            showQrLogin = false
-+                            LibraryFocus.request(
-+                                LibraryFocus.Target(
-+                                    campusId = LibraryQrArea.campusOf(qr.areaCode).id,
-+                                    areaCode = qr.areaCode,
-+                                    seatId = qr.seat,
-+                                ),
-                             )
-+                            router.open(AppRoute.Library)
-                         },
-                     )
-+                }
-+            },
-+            // 壳级弹层：反馈邀请与「密码可能已变更」
-+            sheets = {
-+                FeedbackPromptSheet(
-+                    source = com.xjtu.toolbox.feedback.AppFeedbackSource,
-+                    versionCode = com.xjtu.toolbox.BuildConfig.VERSION_CODE,
-+                    versionName = com.xjtu.toolbox.BuildConfig.VERSION_NAME,
-+                )
-+                PasswordInvalidatedDialog(loginState, onUpdatePassword = { router.open(AppRoute.Settings) })
-+            },
-+            onBack = {
-+                when {
-+                    showQrLogin -> showQrLogin = false
-+                    homeSearchExpanded -> homeSearchExpanded = false
-+                    // 先退回上一格（当前页缩回自己的按钮）；没有历史了再回首页
-+                    tabs.back(bar.mapTo(HashSet()) { it.id }) -> Unit
-+                    selectedTab() != BottomTab.HOME -> tabs.jumpHome()
-+                    else -> {
-+                        val now = System.currentTimeMillis()
-+                        if (now - lastBackPressTime < 2000) {
-+                            (context as? android.app.Activity)?.finishAffinity()
-+                        } else {
-+                            lastBackPressTime = now
-+                            android.widget.Toast.makeText(context, "再按一次返回退出", android.widget.Toast.LENGTH_SHORT).show()
-+                        }
-+                    }
-+                }
-+            },
-+            restoring = isRestoring,
-+            restoreStep = restoreStep,
-+            page = { shellPage, insets ->
-+                Box(Modifier.fillMaxSize().graphicsLayer {
-+                    // 扫一扫覆盖层放大时，底下的页面慢慢往后退（搜索页只做淡入，不后退）
-+                    val reveal = qrReveal.value
-+                    val s = androidx.compose.ui.util.lerp(1f, com.xjtu.toolbox.nav.ButtonZoom.RECEDE_SCALE, reveal)
-+                    scaleX = s
-+                    scaleY = s
-+                }.pointerInput(Unit) {
-+                    awaitPointerEventScope {
-+                        while (true) {
-+                            val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-+                            if (event.changes.any { it.pressed && !it.previousPressed }) ProactiveBubbleHost.clear()
-+                        }
-+                    }
-+                }) {
-+                    // 原生五格各一个分支（判据是格 id：BottomTab 是存盘与启动意图按它认的那个名字），
-+                    // 其余是用户放上来的子页（`else`）。`shellPage.tab` 在 Android 上不会为 null
-+                    when (shellPage.tab?.id) {
-+                        BottomTab.HOME.name -> HomeTab(
-+                            loginState,
-+                            isRestoring = isRestoring,
-+                            onNavigate = router::open,
-+                            onNavigateToProfile = { tabs.select(BottomTab.PROFILE) },
-+                            onNavigateToCourses = { router.selectTab(BottomTab.COURSES) },
-+                            // 首页不要顶栏，也就没有大标题的展开折叠
-+                            scrollBehavior = null,
-+                            extraBottomPadding = insets.bottomBarReserve,
-+                            showQuickActions = showQuickActions,
-+                            bulletins = heroBulletins,
-+                            onBulletinTap = onHeroBulletinTap,
-+                            onBulletinDismiss = onHeroBulletinDismiss,
-+                            contentTopPadding = insets.contentTopPadding,
-+                            contentTopShift = insets.contentTopShift,
-+                            topBarSearch = homeSearchContent,
-+                            searching = homeSearchExpanded,
-+                            searchContent = homeSearchBody,
-+                            topActions = {
-+                                HomeTopActions(
-+                                    onInbox = { source ->
-+                                        // 收纳页以这颗圆钮为支点放大（转场按圆形起点走 ButtonZoom）
-+                                        val from = source.boundsInWindow()
-+                                        if (from != null) {
-+                                            com.xjtu.toolbox.nav.ExpandOrigins.arm(
-+                                                AppRoute.Inbox.id,
-+                                                com.xjtu.toolbox.nav.ExpandOrigins.Origin(
-+                                                    from,
-+                                                    from.width / 2f,
-+                                                    // 面板上画的是圆钮每帧的真实画面，落地时和原位一致（见 RevealOverlay）
-+                                                    snapshot = source.content,
-+                                                    source = source,
-+                                                    restFill = Color.Transparent,
-+                                                    restShadow = false,
-+                                                ),
-+                                            )
-+                                        }
-+                                        // 交给宿主决定走 KIT 还是 Compose 放大；两条路都以这颗圆钮为起点。
-+                                        val opener = seamlessOpener
-+                                        if (from != null && opener != null) {
-+                                            opener(AppRoute.Inbox, SeamlessCardSource(from, with(density) { (from.width / 2f).toDp() }))
-+                                        } else {
-+                                            router.open(AppRoute.Inbox)
-+                                        }
-+                                    },
-+                                    // 搜索钮展开时，右侧铃铛按同一进度渐小、渐淡让位；
-+                                    // 收起时反过来长回来。
-+                                    searchState = homeSearchState,
-+                                    searchStyle = homeSearchStyle,
-+                                    onSearchExpand = { homeSearchExpanded = true },
-+                                    searching = homeSearchExpanded,
-+                                )
-+                            },
-+                        )
- 
--                    BottomTab.PIDAI.name -> AndroidAgentScreen(
--                        loginState = loginState,
--                        onNavigate = router::open,
--                        // 输入栏钉在底边，要让开浮在上面的底栏
--                        extraBottomPadding = insets.bottomBarReserve,
--                        contentTopPadding = insets.contentTopPadding,
--                        scrollBehavior = agentScrollBehavior,
--                        onTitleChange = { agentTitle = it },
--                        onActionsChange = { agentHeaderActions = it },
--                        onNavIconChange = { agentHeaderNavIcon = it },
--                        overlays = agentOverlays,
--                    )
-+                        BottomTab.PIDAI.name -> AndroidAgentScreen(
-+                            loginState = loginState,
-+                            onNavigate = router::open,
-+                            // 输入栏钉在底边，要让开浮在上面的底栏
-+                            extraBottomPadding = insets.bottomBarReserve,
-+                            contentTopPadding = insets.contentTopPadding,
-+                            scrollBehavior = agentScrollBehavior,
-+                            onTitleChange = { agentTitle = it },
-+                            onActionsChange = { agentHeaderActions = it },
-+                            onNavIconChange = { agentHeaderNavIcon = it },
-+                            overlays = agentOverlays,
-+                        )
- 
--                    BottomTab.COURSES.name -> CoursesTab(
--                        loginState = loginState,
--                        onNavigate = router::open,
--                        scrollBehavior = coursesScrollBehavior,
--                        extraBottomPadding = insets.bottomBarReserve,
--                        contentTopPadding = insets.contentTopPadding,
--                        onActionsChange = { courseHeaderActions = it },
--                        onBottomContentChange = { courseHeaderBottomContent = it },
--                    )
-+                        BottomTab.COURSES.name -> CoursesTab(
-+                            loginState = loginState,
-+                            onNavigate = router::open,
-+                            scrollBehavior = coursesScrollBehavior,
-+                            extraBottomPadding = insets.bottomBarReserve,
-+                            contentTopPadding = insets.contentTopPadding,
-+                            onActionsChange = { courseHeaderActions = it },
-+                            onBottomContentChange = { courseHeaderBottomContent = it },
-+                        )
- 
--                    BottomTab.TOOLS.name -> ZyxfBrowseScreen(
--                        vm = zyxfVm,
--                        preview = AndroidZyxfPreview,
--                        cache = remember(loginState.accountId) { com.xjtu.toolbox.data.DataCache(context) },
--                        contentPadding = PaddingValues(bottom = insets.bottomBarReserve),
--                        scrollBehavior = toolsScrollBehavior,
--                        contentTopPadding = insets.contentTopPadding,
--                        searchInTopBar = true,
--                    )
-+                        BottomTab.TOOLS.name -> ZyxfBrowseScreen(
-+                            vm = zyxfVm,
-+                            preview = AndroidZyxfPreview,
-+                            cache = remember(loginState.accountId) { com.xjtu.toolbox.data.DataCache(context) },
-+                            contentPadding = PaddingValues(bottom = insets.bottomBarReserve),
-+                            scrollBehavior = toolsScrollBehavior,
-+                            contentTopPadding = insets.contentTopPadding,
-+                            searchInTopBar = true,
-+                        )
- 
--                    BottomTab.PROFILE.name -> ProfileTab(
--                        loginState,
--                        credentialStore,
--                        accountManager,
--                        onNavigate = router::open,
--                        scrollBehavior = profileScrollBehavior,
--                        extraBottomPadding = insets.bottomBarReserve,
--                        onWarmupRequest = onWarmupRequest,
--                        contentTopPadding = insets.contentTopPadding,
--                    )
-+                        BottomTab.PROFILE.name -> ProfileTab(
-+                            loginState,
-+                            credentialStore,
-+                            accountManager,
-+                            onNavigate = router::open,
-+                            scrollBehavior = profileScrollBehavior,
-+                            extraBottomPadding = insets.bottomBarReserve,
-+                            onWarmupRequest = onWarmupRequest,
-+                            contentTopPadding = insets.contentTopPadding,
-+                        )
- 
--                    else -> bar.firstOrNull { it.id == shellPage.tab?.id }?.route?.let { route ->
--                        RouteTabPage(route, insets, loginState) {
--                            AppPageAsTab(route, pageDeps, onBack = { tabs.select(BottomTab.HOME) })
-+                        else -> bar.firstOrNull { it.id == shellPage.tab?.id }?.route?.let { route ->
-+                            RouteTabPage(route, insets, loginState) {
-+                                AppPageAsTab(route, pageDeps, onBack = { tabs.select(BottomTab.HOME) })
-+                            }
-                         }
-                     }
-                 }
--            }
--        },
--    )
-+            },
-+        )
+     AppShell(
+         nav = navState,
+         rootModifier = Modifier
+@@ -795,6 +826,7 @@ internal fun MainScreen(
+             }
+         },
+     )
 +    }
  }
  
  /** 选中的那一格；选中的 id 已不在底栏上（刚被移走）时按第一格算。 */
-@@ -1009,6 +1040,9 @@ private fun MainTopBar(
+@@ -1009,6 +1041,9 @@ private fun MainTopBar(
      onSettings: () -> Unit,
  ) {
      val color = if (glassStyle) Color.Transparent else MiuixTheme.colorScheme.surface
-+    // 底栏那几格的标题上都能左右划换模块（首页没有顶栏，它那行问候自己挂，见 HomeTab）；
-+    // 手势只落在标题这一小块上，右侧圆钮与下面的搜索框/分段控件各归各的
++    // 底栏那几格的标题上都能左右划换模块；手势只落在标题这一小块上，
++    // 右侧圆钮与下面的搜索框 / 分段控件各归各的
 +    val titleSwipe = Modifier.titleSwipeToSwitch()
      // 首页没有顶栏（标题「岱宗盒子」没有信息量）：按钮挪进首页内容里，状态栏留白由 Scaffold 的 insets 给；
      // 放到底栏上的子页自带顶栏
      if (selectedTab == null || selectedTab == BottomTab.HOME) return
-@@ -1018,6 +1052,7 @@ private fun MainTopBar(
+@@ -1018,6 +1053,7 @@ private fun MainTopBar(
              scrollBehavior = couiScrollBehavior,
              color = color,
              pageBackdrop = LocalCouiPageBackdrop.current,
@@ -638,7 +87,7 @@ index d61d860a..e960506b 100644
              navigationIcon = { agentNavIcon?.invoke() },
              actions = { agentActions?.invoke(this) },
          )
-@@ -1049,6 +1084,7 @@ private fun MainTopBar(
+@@ -1049,6 +1085,7 @@ private fun MainTopBar(
                  backdrop = pageBackdrop ?: solid!!,
                  dark = LocalIsDarkTheme.current,
                  searchBar = toolsSearchBar,
@@ -646,7 +95,7 @@ index d61d860a..e960506b 100644
              )
          }
          return
-@@ -1061,6 +1097,7 @@ private fun MainTopBar(
+@@ -1061,6 +1098,7 @@ private fun MainTopBar(
              color = color,
              scrollBehavior = couiScrollBehavior,
              pageBackdrop = LocalCouiPageBackdrop.current,
@@ -654,7 +103,7 @@ index d61d860a..e960506b 100644
              actions = { courseActions?.invoke(this) },
              bottomContent = {
                  // 标签行、周标题栏和顶栏是一整块玻璃，分开画接缝处会有模糊边
-@@ -1080,6 +1117,7 @@ private fun MainTopBar(
+@@ -1080,6 +1118,7 @@ private fun MainTopBar(
          largeTitle = title,
          scrollBehavior = couiScrollBehavior,
          pageBackdrop = LocalCouiPageBackdrop.current,
@@ -662,9 +111,25 @@ index d61d860a..e960506b 100644
          actions = {
              if (selectedTab == BottomTab.PROFILE) {
                  ScanAction(onScan = onScan)
+diff --git a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
+index af069828..318476fd 100644
+--- a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
++++ b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
+@@ -40,10 +40,9 @@ object AppChangelog {
+                 "🏫" to "新增「成长支持」原生服务目录、学校事务消息和各类业务页面；支持假期、住宿、资料维护、奖助贷款、问卷评价、课程与成长记录等，使用学校动态字段及独立会话，开放状态与可办事项以页面提示为准",
+                 "⭐" to "成长支持采用与移动交大一致的分类宫格；点击服务直接进入，长按收藏或取消收藏，收藏以同款分类宫格展示并同步学校；事务消息统一纳入消息收纳",
+                 "📅" to "系统日历可在日程页「更多」里开关、选择要显示的日历；点日程能跳到系统日历或存成自建日程，支持导入 ICS；首页下一项、总览也会显示，小组件和小岱按需打开",
+-                "📥" to "下载管理支持左滑删除、按来源折叠和按组全选",
+-                "📅" to "日程切换今日、周视图和学期时，顶部标签栏随切周箭头平滑伸缩",
+                 "🧩" to "安装、更新插件时立即弹窗，显示新旧版本、更新说明和进度",
+                 "🛠️" to "修复连续点标签会停在原来那一页；修整一批代码扫描发现的小问题；校历原图会重新下载一次",
++                "👆" to "同一时间有几门课时，往那个格子里划只翻这几门课，课表不再跟着跳到隔壁周；首页和日程、学辅、我的的标题左右划就能换模块",
+             )
+         ),
+         "6.3.0" to VersionChangelog(
 diff --git a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/TitleSwipeGestureJvmTest.kt b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/TitleSwipeGestureJvmTest.kt
 new file mode 100644
-index 00000000..a5c16397
+index 00000000..ddf2cdf6
 --- /dev/null
 +++ b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/TitleSwipeGestureJvmTest.kt
 @@ -0,0 +1,97 @@
@@ -676,7 +141,6 @@ index 00000000..a5c16397
 +import androidx.compose.foundation.layout.fillMaxSize
 +import androidx.compose.foundation.layout.fillMaxWidth
 +import androidx.compose.foundation.layout.height
-+import androidx.compose.foundation.layout.padding
 +import androidx.compose.runtime.CompositionLocalProvider
 +import androidx.compose.ui.ExperimentalComposeUiApi
 +import androidx.compose.ui.ImageComposeScene
@@ -697,7 +161,7 @@ index 00000000..a5c16397
 + * 「标题上左右划切模块」的手势边界（#724）：手势只认从标题起手的那一笔。
 + *
 + * 钉三件事：
-+ * 1. 从标题起手、横向划够阈值 → 切一次；向右划是回前一格（`-1`），向左划是去后一格（`+1`）；
++ * 1. 从标题起手、横向划够阈值 → 切一次；向左划是去后一格（`+1`），向右划是回前一格（`-1`）；
 + * 2. 从内容区起手划同样的距离 → 一次都不切（日程、校园卡那些横划不被抢走）；
 + * 3. 同一笔划得再长也只切一次（不许一路连跳好几格）。
 + */
@@ -743,7 +207,8 @@ index 00000000..a5c16397
 +        }
 +    }
 +
-+    private fun drag(scene: ImageComposeScene, fromY: Float, from: Float, to: Float, steps: Int = 8) {        SwingUtilities.invokeAndWait {
++    private fun drag(scene: ImageComposeScene, fromY: Float, from: Float, to: Float, steps: Int = 8) {
++        SwingUtilities.invokeAndWait {
 +            val t0 = System.nanoTime() / 1_000_000
 +            scene.sendPointerEvent(PointerEventType.Press, Offset(from, fromY), timeMillis = t0, type = PointerType.Touch)
 +            for (i in 1..steps) {
@@ -761,7 +226,7 @@ index 00000000..a5c16397
 +                timeMillis = t0 + steps * 16L + 8,
 +                type = PointerType.Touch,
 +            )
-+            scene.render((System.nanoTime()))
++            scene.render(System.nanoTime())
 +        }
 +    }
 +}
@@ -809,27 +274,972 @@ index db07bbf5..b37accd8 100644
              .padding(horizontal = 20.dp)
              .padding(top = 8.dp, bottom = 20.dp),
          verticalAlignment = Alignment.CenterVertically,
+diff --git a/feature/lms/build.gradle.kts b/feature/lms/build.gradle.kts
+index ca42bd42..90bdd64c 100644
+--- a/feature/lms/build.gradle.kts
++++ b/feature/lms/build.gradle.kts
+@@ -6,9 +6,6 @@ plugins {
+ 
+ kotlin {
+     sourceSets {
+-        jvmTest.dependencies {
+-            implementation(compose.desktop.currentOs)
+-        }
+         commonMain.dependencies {
+             api(project(":shared:model"))
+             api(project(":shared:navigation"))
+diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt
+index 75d4f475..d261769c 100644
+--- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt
++++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt
+@@ -23,8 +23,6 @@ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.automirrored.filled.MenuBook
+ import androidx.compose.material.icons.filled.CheckBox
+-import androidx.compose.material.icons.filled.ChevronRight
+-import androidx.compose.material.icons.filled.ExpandMore
+ import androidx.compose.material.icons.filled.Close
+ import androidx.compose.material.icons.filled.DeleteOutline
+ import androidx.compose.material.icons.filled.DeleteSweep
+@@ -41,10 +39,10 @@ import androidx.compose.material.icons.filled.SelectAll
+ import androidx.compose.material.icons.outlined.CloudOff
+ import androidx.compose.material.icons.outlined.ErrorOutline
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.MutableState
+ import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableIntStateOf
+ import androidx.compose.runtime.mutableStateListOf
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+@@ -52,11 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+-import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.semantics.Role
+-import androidx.compose.ui.semantics.contentDescription
+-import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.input.nestedscroll.nestedScroll
+ import androidx.compose.ui.state.ToggleableState
+ import androidx.compose.ui.text.font.FontWeight
+@@ -67,13 +61,6 @@ import com.xjtu.toolbox.ui.glass.tabContentPadding
+ import com.xjtu.toolbox.platform.BackHandler
+ import com.xjtu.toolbox.ui.adaptive.readableWidth
+ import com.xjtu.toolbox.ui.components.EmptyState
+-import com.xjtu.toolbox.ui.components.SwipeActionRow
+-import com.xjtu.toolbox.ui.components.SwipeSpec
+-import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
+-import kotlinx.coroutines.CancellationException
+-import kotlinx.coroutines.channels.Channel
+-import kotlinx.coroutines.ensureActive
+-import kotlinx.coroutines.flow.receiveAsFlow
+ import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+ import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+ import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
+@@ -123,38 +110,17 @@ fun DownloadManagerScreen(
+ ) {
+     val scope = rememberCoroutineScope()
+ 
+-    val accountId = files?.accountId
+-    var allTasks by remember(host, accountId) { mutableStateOf<List<DownloadTask>>(emptyList()) }
+-    var stats by remember(host, accountId) { mutableStateOf<DownloadStats?>(null) }
+-    var fileDownloads by remember(host, accountId) { mutableStateOf<List<DownloadedFile>>(emptyList()) }
++    var allTasks by remember { mutableStateOf<List<DownloadTask>>(emptyList()) }
++    var stats by remember { mutableStateOf<DownloadStats?>(null) }
++    var fileDownloads by remember { mutableStateOf<List<DownloadedFile>>(emptyList()) }
+ 
+-    var isCleanupMode by remember(host, accountId) { mutableStateOf(false) }
+-    val selectedTaskIds = remember(host, accountId) { mutableStateListOf<Long>() }
+-    val selectedFileUris = remember(host, accountId) { mutableStateListOf<String>() }
+-    var collapsedGroups by remember(host, accountId) { mutableStateOf(emptySet<String>()) }
+-    var pendingDelete by remember(host, accountId) { mutableStateOf<DownloadDeletion?>(null) }
+-    var isDeleting by remember(host, accountId) { mutableStateOf(false) }
+-    var deletePromptGeneration by remember(host, accountId) { mutableIntStateOf(0) }
+-    // 忽略在上一轮确认打开前就已经排队的左滑回调。
+-    val currentPromptGeneration = deletePromptGeneration
+-
+-    fun requestDeletion(name: String, delete: suspend () -> Unit) {
+-        if (pendingDelete != null || isDeleting || isCleanupMode || currentPromptGeneration != deletePromptGeneration) return
+-        deletePromptGeneration++
+-        pendingDelete = DownloadDeletion(name, delete)
+-    }
+-
+-    fun leaveCleanupMode() {
+-        isCleanupMode = false
+-        selectedTaskIds.clear()
+-        selectedFileUris.clear()
+-    }
+-
+-    fun toggleGroup(group: String) {
+-        collapsedGroups = if (group in collapsedGroups) collapsedGroups - group else collapsedGroups + group
+-    }
+-
+-    BackHandler(enabled = isCleanupMode) { leaveCleanupMode() }
++    // 多选批量管理。两份选中集合，因为本页有两套彼此独立的数据源：
++    // 回放视频任务在存储里（按 id），文件类下载在宿主的登记表里（按 uri）。
++    var isCleanupMode by remember { mutableStateOf(false) }
++    // 清理选择态下返回只退出选择，和顶栏的取消按钮一样，不离开页面
++    BackHandler(enabled = isCleanupMode) { isCleanupMode = false }
++    val selectedTaskIds = remember { mutableStateListOf<Long>() }
++    val selectedFileUris = remember { mutableStateListOf<String>() }
+ 
+     // 显示下载目录信息弹窗
+     val showDirInfo = remember { mutableStateOf(false) }
+@@ -166,58 +132,42 @@ fun DownloadManagerScreen(
+     // 批量管理模式下换成 COUI 钉死的小标题顶栏，同样要玻璃化。
+     val glass = rememberPageGlass()
+ 
+-    // 两个来源独立发布，单个来源内部合并高频刷新，避免旧快照覆盖新结果。
+-    val taskRefreshes = remember(host, accountId) { Channel<Unit>(Channel.CONFLATED) }
+-    val fileRefreshes = remember(host, files, accountId) { Channel<Unit>(Channel.CONFLATED) }
++    // 加载任务列表（一次拿一个快照：任务与计数来自同一发，不会一前一后对不上）。
+     fun loadTasks() {
+-        taskRefreshes.trySend(Unit)
+-        fileRefreshes.trySend(Unit)
+-    }
+-
+-    LaunchedEffect(taskRefreshes) {
+-        taskRefreshes.trySend(Unit)
+-        taskRefreshes.receiveAsFlow().collect {
+-            val snapshot = host.snapshot()
+-            ensureActive()
+-            if (snapshot.isFresh) {
+-                allTasks = snapshot.tasks
+-                stats = snapshot.stats
+-                selectedTaskIds.retainAll(snapshot.tasks.mapTo(hashSetOf()) { it.id })
+-            }
++        scope.launch {
++            val snap = host.snapshot()
++            allTasks = snap.tasks
++            stats = snap.stats
++            fileDownloads = files?.list() ?: emptyList()
+         }
+     }
+ 
+-    LaunchedEffect(fileRefreshes) {
+-        fileRefreshes.trySend(Unit)
+-        fileRefreshes.receiveAsFlow().collect {
+-            val records = files?.list().orEmpty()
+-            ensureActive()
+-            fileDownloads = records
+-            selectedFileUris.retainAll(records.mapTo(hashSetOf()) { it.uri })
+-        }
++    // 首次进屏读一次；**换账号也要重读**：
++    // 桌面的 `DesktopDownloads.manager` 是按账号一份（换账号 = 换一份实例），`LaunchedEffect(Unit)`
++    // 的 key 不变就永远不会再跑 ⇒ 这一页会抱着上一个账号的任务列表不放。`files?.accountId` 兜另一头：
++    // 管理器由各账号共用的端，换账号时靠它也重读一次（默认 null ⇒ 行为与以前一样）。
++    LaunchedEffect(host, files?.accountId) {
++        loadTasks()
+     }
+ 
+-    LaunchedEffect(host, taskRefreshes, fileRefreshes) {
+-        host.changes.collect { loadTasks() }
++    // 监听下载进度
++    LaunchedEffect(host) {
++        host.changes.collect { _ ->
++            loadTasks()
++        }
+     }
+ 
++    // 宿主报上来的话（见 [DownloadsHost.notices]）：本机那一份永远不发，serve 那一份会（409 / 网络）
+     LaunchedEffect(host) {
+         host.notices.collect { notice = it }
+     }
+ 
+-    fun deleteDownloads(delete: suspend () -> Unit) {
+-        if (isDeleting) return
+-        isDeleting = true
+-        scope.launch {
+-            try {
+-                delete()
+-            } catch (error: CancellationException) {
+-                throw error
+-            } catch (_: Exception) {
+-                notice = "有下载项目未能删除，请重试"
+-            } finally {
+-                isDeleting = false
+-                loadTasks()
++    // 退出批量模式时清空两类选择
++    DisposableEffect(isCleanupMode) {
++        onDispose {
++            if (!isCleanupMode) {
++                selectedTaskIds.clear()
++                selectedFileUris.clear()
+             }
+         }
+     }
+@@ -232,7 +182,7 @@ fun DownloadManagerScreen(
+                     pageBackdrop = couiPageBackdropFor(glass),
+                     scrollBehavior = scrollBehavior,
+                     navigationIcon = {
+-                        CouiToolbarActionButton(onClick = ::leaveCleanupMode) {
++                        CouiToolbarActionButton(onClick = { isCleanupMode = false }) {
+                             Icon(Icons.Default.Close, contentDescription = "取消清理")
+                         }
+                     },
+@@ -325,17 +275,21 @@ fun DownloadManagerScreen(
+                         Spacer(Modifier.height(10.dp))
+                         Button(
+                             onClick = {
+-                                val tasks = selectedTaskIds.toList()
+-                                val records = fileDownloads.filter { it.uri in selectedFileUris }
+-                                val removeFiles = deleteFiles
+-                                deleteDownloads {
+-                                    tasks.forEach { id -> host.deleteTask(id, deleteFile = removeFiles) }
+-                                    records.forEach { files?.delete(it) }
++                                scope.launch {
++                                    selectedTaskIds.toList().forEach { id ->
++                                        host.deleteTask(id, deleteFile = deleteFiles)
++                                    }
++                                    // 文件类下载的删除是宿主的事（Android = 删 MediaStore 那条 + 撤销登记）
++                                    selectedFileUris.toList().forEach { uri ->
++                                        fileDownloads.firstOrNull { it.uri == uri }?.let { files?.delete(it) }
++                                    }
++                                    selectedTaskIds.clear()
++                                    selectedFileUris.clear()
++                                    loadTasks()
+                                 }
+                             },
+                             colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
+                             modifier = Modifier.fillMaxWidth(),
+-                            enabled = !isDeleting,
+                         ) {
+                             Text("删除选中")
+                         }
+@@ -353,16 +307,13 @@ fun DownloadManagerScreen(
+                     modifier = Modifier.align(Alignment.Center),
+                 )
+             } else {
++                val groupedDownloads = fileDownloads.groupBy { it.category }
+                 val fileGroups = listOf(
+                     DownloadedFile.CATEGORY_TRANSCRIPT to "电子成绩单",
+                     DownloadedFile.CATEGORY_LMS to "思源文件",
+                     DownloadedFile.CATEGORY_ZYXF to "仲英学辅资料",
+                     DownloadedFile.CATEGORY_OTHER to "其他文件",
+                 )
+-                val knownCategories = fileGroups.mapTo(hashSetOf()) { it.first }
+-                val groupedDownloads = fileDownloads.groupBy {
+-                    it.category.takeIf(knownCategories::contains) ?: DownloadedFile.CATEGORY_OTHER
+-                }
+                 LazyColumn(
+                     Modifier.fillMaxSize().overScrollVertical(),
+                     state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior),
+@@ -381,57 +332,40 @@ fun DownloadManagerScreen(
+ 
+                     if (allTasks.isNotEmpty()) {
+                         item(key = "replay_title") {
+-                            val ids = allTasks.map { it.id }
+-                            DownloadSectionHeader(
+-                                "课堂回放", ids.size, REPLAY_GROUP !in collapsedGroups,
+-                                onToggle = { toggleGroup(REPLAY_GROUP) },
+-                                selection = if (isCleanupMode) downloadSelectionState(ids, selectedTaskIds) else null,
+-                                onSelectGroup = { selectedTaskIds.toggleDownloadGroup(ids) },
+-                            )
++                            DownloadSectionHeader("课堂回放", allTasks.size)
+                         }
+-                        if (REPLAY_GROUP !in collapsedGroups) items(allTasks, key = { it.id }) { task ->
+-                            val askDelete = {
+-                                requestDeletion(task.activityTitle.ifBlank { task.courseName }) {
+-                                    if (allTasks.firstOrNull { it.id == task.id }?.isActive == true) {
+-                                        host.cancelDownload(task.id)
++                        items(allTasks, key = { it.id }) { task ->
++                            DownloadTaskCard(
++                                task = task,
++                                isCleanupMode = isCleanupMode,
++                                isSelected = selectedTaskIds.contains(task.id),
++                                onToggleSelection = {
++                                    if (selectedTaskIds.contains(task.id)) {
++                                        selectedTaskIds.remove(task.id)
+                                     } else {
+-                                        host.deleteTask(task.id)
++                                        selectedTaskIds.add(task.id)
+                                     }
+-                                }
+-                            }
+-                            DownloadSwipeRow(enabled = !isCleanupMode && !isDeleting, onDelete = askDelete, modifier = Modifier.animateItem()) {
+-                                DownloadTaskCard(
+-                                    task = task,
+-                                    isCleanupMode = isCleanupMode,
+-                                    isSelected = selectedTaskIds.contains(task.id),
+-                                    onToggleSelection = {
+-                                        if (selectedTaskIds.contains(task.id)) {
+-                                            selectedTaskIds.remove(task.id)
+-                                        } else {
+-                                            selectedTaskIds.add(task.id)
+-                                        }
+-                                    },
+-                                    onPause = {
+-                                        scope.launch {
+-                                            host.pauseDownload(task.id)
+-                                            loadTasks()
+-                                        }
+-                                    },
+-                                    onResume = {
+-                                        scope.launch {
+-                                            host.resumeDownload(task.id)
+-                                            loadTasks()
+-                                        }
+-                                    },
+-                                    onCancel = {
+-                                        scope.launch {
+-                                            host.cancelDownload(task.id)
+-                                            loadTasks()
+-                                        }
+-                                    },
+-                                    onPlay = onPlayTask?.let { play -> { play(task) } },
+-                                )
+-                            }
++                                },
++                                onPause = {
++                                    scope.launch {
++                                        host.pauseDownload(task.id)
++                                        loadTasks()
++                                    }
++                                },
++                                onResume = {
++                                    scope.launch {
++                                        host.resumeDownload(task.id)
++                                        loadTasks()
++                                    }
++                                },
++                                onCancel = {
++                                    scope.launch {
++                                        host.cancelDownload(task.id)
++                                        loadTasks()
++                                    }
++                                },
++                                onPlay = onPlayTask?.let { play -> { play(task) } },
++                            )
+                         }
+                     }
+ 
+@@ -439,34 +373,28 @@ fun DownloadManagerScreen(
+                         val records = groupedDownloads[category].orEmpty()
+                         if (records.isEmpty()) return@forEach
+                         item(key = "${category}_title") {
+-                            val uris = records.map { it.uri }
+-                            DownloadSectionHeader(
+-                                title, uris.size, category !in collapsedGroups,
+-                                onToggle = { toggleGroup(category) },
+-                                selection = if (isCleanupMode) downloadSelectionState(uris, selectedFileUris) else null,
+-                                onSelectGroup = { selectedFileUris.toggleDownloadGroup(uris) },
+-                            )
++                            DownloadSectionHeader(title, records.size)
+                         }
+-                        if (category !in collapsedGroups) items(records, key = { "${category}_${it.uri}" }) { record ->
+-                            val askDelete = {
+-                                requestDeletion(record.name) { files?.delete(record) }
+-                            }
+-                            DownloadSwipeRow(enabled = !isCleanupMode && !isDeleting, onDelete = askDelete, modifier = Modifier.animateItem()) {
+-                                DownloadedFileCard(
+-                                    record = record,
+-                                    isCleanupMode = isCleanupMode,
+-                                    isSelected = record.uri in selectedFileUris,
+-                                    onToggleSelect = {
+-                                        if (record.uri in selectedFileUris) {
+-                                            selectedFileUris.remove(record.uri)
+-                                        } else {
+-                                            selectedFileUris.add(record.uri)
+-                                        }
+-                                    },
+-                                    onOpen = { files?.open(record) },
+-                                    onDelete = { if (!isDeleting) askDelete() },
+-                                )
+-                            }
++                        items(records, key = { "${category}_${it.uri}" }) { record ->
++                            DownloadedFileCard(
++                                record = record,
++                                isCleanupMode = isCleanupMode,
++                                isSelected = record.uri in selectedFileUris,
++                                onToggleSelect = {
++                                    if (record.uri in selectedFileUris) {
++                                        selectedFileUris.remove(record.uri)
++                                    } else {
++                                        selectedFileUris.add(record.uri)
++                                    }
++                                },
++                                onOpen = { files?.open(record) },
++                                onDelete = {
++                                    scope.launch {
++                                        files?.delete(record)
++                                        loadTasks()
++                                    }
++                                },
++                            )
+                         }
+                     }
+                 }
+@@ -479,109 +407,30 @@ fun DownloadManagerScreen(
+ 
+             // 「没做成」那一句（见 [DownloadsHost.notices]）
+             DownloadNoticeDialog(message = notice, onDismiss = { notice = null })
+-
+-            pendingDelete?.let { request ->
+-                OverlayDialog(show = true, title = "删除下载", onDismissRequest = { pendingDelete = null }) {
+-                    Text("确定删除「${request.name}」及其文件？", style = MiuixTheme.textStyles.body2)
+-                    Spacer(Modifier.height(16.dp))
+-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+-                        TextButton("取消", onClick = { pendingDelete = null }, modifier = Modifier.weight(1f))
+-                        TextButton(
+-                            "删除",
+-                            onClick = {
+-                                pendingDelete = null
+-                                deleteDownloads(request.delete)
+-                            },
+-                            modifier = Modifier.weight(1f),
+-                            colors = appDangerTextButtonColors(),
+-                        )
+-                    }
+-                }
+-            }
+         }
+     }
+ }
+ 
+-private const val REPLAY_GROUP = "replay"
+-
+-private class DownloadDeletion(val name: String, val delete: suspend () -> Unit)
+-
+-private fun <T> downloadSelectionState(items: Collection<T>, selected: Collection<T>): ToggleableState {
+-    val selectedCount = items.count { it in selected }
+-    return when {
+-        selectedCount == 0 -> ToggleableState.Off
+-        selectedCount == items.size -> ToggleableState.On
+-        else -> ToggleableState.Indeterminate
+-    }
+-}
+-
+-private fun <T> MutableList<T>.toggleDownloadGroup(items: Collection<T>) {
+-    if (containsAll(items)) {
+-        removeAll(items.toSet())
+-    } else {
+-        addAll(items.toSet() - toSet())
+-    }
+-}
+-
+ @Composable
+-private fun DownloadSectionHeader(
+-    title: String,
+-    count: Int,
+-    expanded: Boolean,
+-    onToggle: () -> Unit,
+-    selection: ToggleableState?,
+-    onSelectGroup: () -> Unit,
+-) {
++private fun DownloadSectionHeader(title: String, count: Int) {
+     Row(
+-        Modifier.fillMaxWidth().padding(top = 4.dp),
++        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
+         verticalAlignment = Alignment.CenterVertically,
+     ) {
+-        if (selection != null) {
+-            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+-                val label = if (selection == ToggleableState.On) "取消全选$title" else "全选$title"
+-                Checkbox(
+-                    state = selection,
+-                    modifier = Modifier.semantics { contentDescription = label },
+-                    onClick = onSelectGroup,
+-                )
+-            }
+-        }
+-        Row(
+-            Modifier.weight(1f).height(44.dp)
+-                .clip(RoundedCornerShape(8.dp))
+-                .clickable(role = Role.Button, onClickLabel = if (expanded) "折叠$title" else "展开$title", onClick = onToggle)
+-                .padding(horizontal = 4.dp),
+-            verticalAlignment = Alignment.CenterVertically,
+-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+-        ) {
+-            Icon(
+-                if (expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+-                contentDescription = null,
+-                modifier = Modifier.size(18.dp),
+-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+-            )
+-            Text(title, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+-            Text("$count", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+-        }
++        Text(
++            title,
++            style = MiuixTheme.textStyles.subtitle,
++            fontWeight = FontWeight.Bold,
++            modifier = Modifier.weight(1f),
++        )
++        Text(
++            "$count",
++            style = MiuixTheme.textStyles.footnote1,
++            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
++        )
+     }
+ }
+ 
+-@Composable
+-private fun DownloadSwipeRow(
+-    enabled: Boolean,
+-    onDelete: () -> Unit,
+-    modifier: Modifier = Modifier,
+-    content: @Composable () -> Unit,
+-) {
+-    SwipeActionRow(
+-        swipeLeft = if (enabled) SwipeSpec("删除", Icons.Default.DeleteOutline, MiuixTheme.colorScheme.error,
+-            removesRow = false, run = onDelete) else null,
+-        swipeRight = null,
+-        modifier = modifier.clip(RoundedCornerShape(16.dp)),
+-        content = content,
+-    )
+-}
+-
+ @Composable
+ private fun SelectMark(selected: Boolean) {
+     Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadsHost.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadsHost.kt
+index 7ed57a5f..aeee83fa 100644
+--- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadsHost.kt
++++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadsHost.kt
+@@ -68,9 +68,4 @@ interface DownloadsHost {
+ }
+ 
+ /** [DownloadsHost.snapshot] 的返回：屏上那两样（任务全表 + 计数）。 */
+-data class DownloadsSnapshot(
+-    val tasks: List<DownloadTask>,
+-    val stats: DownloadStats,
+-    /** 读取失败时保留上次成功的列表和选择。 */
+-    val isFresh: Boolean = true,
+-)
++data class DownloadsSnapshot(val tasks: List<DownloadTask>, val stats: DownloadStats)
+diff --git a/feature/lms/src/jvmTest/kotlin/com/xjtu/toolbox/media/DownloadManagementLayoutTest.kt b/feature/lms/src/jvmTest/kotlin/com/xjtu/toolbox/media/DownloadManagementLayoutTest.kt
+deleted file mode 100644
+index 2fb4b480..00000000
+--- a/feature/lms/src/jvmTest/kotlin/com/xjtu/toolbox/media/DownloadManagementLayoutTest.kt
++++ /dev/null
+@@ -1,198 +0,0 @@
+-package com.xjtu.toolbox.media
+-
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.ui.ExperimentalComposeUiApi
+-import androidx.compose.ui.ImageComposeScene
+-import androidx.compose.ui.geometry.Offset
+-import androidx.compose.ui.input.pointer.PointerEventType
+-import androidx.compose.ui.input.pointer.PointerType
+-import androidx.compose.ui.semantics.SemanticsActions
+-import androidx.compose.ui.semantics.SemanticsNode
+-import androidx.compose.ui.semantics.SemanticsProperties
+-import androidx.compose.ui.semantics.getOrNull
+-import androidx.compose.ui.unit.Density
+-import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
+-import java.io.File
+-import javax.swing.SwingUtilities
+-import kotlinx.coroutines.CompletableDeferred
+-import kotlinx.coroutines.flow.MutableSharedFlow
+-import kotlin.test.Test
+-import kotlin.test.assertEquals
+-import kotlin.test.assertFalse
+-import kotlin.test.assertNotNull
+-import kotlin.test.assertTrue
+-
+-@OptIn(ExperimentalComposeUiApi::class)
+-class DownloadManagementLayoutTest {
+-    @Test
+-    fun collapsedGroupCanBeSelectedAndSwipeRequiresConfirmation() {
+-        SwingUtilities.invokeAndWait {
+-            val first = DownloadedFile("讲义 A", "application/pdf", "fixture:a", 0)
+-            val second = first.copy(name = "讲义 B", uri = "fixture:b")
+-            val transcript = first.copy(name = "学期成绩", uri = "fixture:c", category = DownloadedFile.CATEGORY_TRANSCRIPT)
+-            val scan = CompletableDeferred<Unit>()
+-            val files = FixtureFiles(listOf(first, second, transcript), scan)
+-            val replay = DownloadTask(
+-                id = 1, activityId = 1, courseName = "示例课程", activityTitle = "示例回放",
+-                cameraType = "instructor", videoUrl = "", audioSource = "", filePath = "",
+-                fileSize = 1024, downloadedSize = 1024, status = DownloadStatus.COMPLETED, createTime = 0,
+-            )
+-            val tasks = FixtureTasks(replay)
+-            val currentHost = mutableStateOf<DownloadsHost>(tasks)
+-            val scene = ImageComposeScene(390, 820, Density(1f)) {
+-                XJTUToolBoxTheme(darkModeOverride = "light") {
+-                    DownloadManagerScreen(
+-                        host = currentHost.value,
+-                        onBack = {},
+-                        dirInfo = DownloadDirInfo("fixture", emptyList()),
+-                        files = files,
+-                    )
+-                }
+-            }
+-            try {
+-                var time = 0L
+-                fun render() {
+-                    repeat(25) {
+-                        time += 16_000_000L
+-                        scene.render(time)
+-                    }
+-                }
+-                fun nodes() = scene.semanticsOwners.flatMap { descendants(it.rootSemanticsNode) }
+-                fun find(label: String) = nodes().firstOrNull { label in it.labels() }
+-                fun click(label: String) {
+-                    val action = nodes().firstNotNullOfOrNull { node ->
+-                        node.config.getOrNull(SemanticsActions.OnClick)?.action?.takeIf { label in node.labels() }
+-                    }
+-                    assertTrue(assertNotNull(action, "找不到可点击的「$label」").invoke())
+-                    render()
+-                }
+-                fun swipe(label: String) {
+-                    val y = assertNotNull(find(label)).boundsInRoot.center.y
+-                    val start = time / 1_000_000L
+-                    scene.sendPointerEvent(PointerEventType.Press, Offset(343f, y), timeMillis = start, type = PointerType.Touch)
+-                    for (step in 1..8) {
+-                        scene.sendPointerEvent(PointerEventType.Move, Offset(343f - 33f * step, y),
+-                            timeMillis = start + step * 24, type = PointerType.Touch)
+-                    }
+-                    scene.sendPointerEvent(PointerEventType.Release, Offset(79f, y),
+-                        timeMillis = start + 210, type = PointerType.Touch)
+-                    time += 210_000_000L
+-                    render()
+-                }
+-
+-                render()
+-                assertNotNull(find(replay.activityTitle))
+-                assertFalse(first.name in nodes().flatMap { it.labels() })
+-                scan.complete(Unit)
+-                render()
+-                assertNotNull(find(first.name))
+-                click("思源文件")
+-                assertFalse(first.name in nodes().flatMap { it.labels() })
+-                click("批量管理")
+-                click("全选课堂回放")
+-                tasks.reportFailure()
+-                render()
+-                assertTrue(tasks.failedSnapshots > 0)
+-                assertNotNull(find(replay.activityTitle))
+-                assertNotNull(find("已选 1 项"))
+-                click("取消全选课堂回放")
+-                click("全选电子成绩单")
+-                assertNotNull(find("已选 1 项"))
+-                click("全选思源文件")
+-                assertNotNull(find("已选 3 项"))
+-                click("思源文件")
+-                assertNotNull(find(first.name))
+-                assertNotNull(find("已选 3 项"))
+-                val screenshot = File("build/reports/layout/download-group-selection.png")
+-                screenshot.parentFile.mkdirs()
+-                screenshot.writeBytes(assertNotNull(scene.render(time).encodeToData()).bytes)
+-                click("取消全选思源文件")
+-                assertNotNull(find("已选 1 项"))
+-                assertNotNull(find("取消全选电子成绩单"))
+-                assertNotNull(find("全选思源文件"))
+-                click("取消清理")
+-
+-                swipe(first.name)
+-                assertEquals(emptyList(), files.deleted)
+-                click("取消")
+-                assertNotNull(find(first.name))
+-                swipe(first.name)
+-                click("删除")
+-                assertEquals(listOf(first.uri), files.deleted)
+-                assertFalse(first.name in nodes().flatMap { it.labels() })
+-                assertNotNull(find(second.name))
+-                assertNotNull(find(transcript.name))
+-
+-                val nextReplay = replay.copy(activityTitle = "切换后的回放")
+-                val nextHost = FixtureTasks(nextReplay)
+-                currentHost.value = nextHost
+-                render()
+-                assertNotNull(find(nextReplay.activityTitle))
+-                assertNotNull(find(second.name))
+-                assertNotNull(find(transcript.name))
+-
+-                swipe(nextReplay.activityTitle)
+-                assertTrue(nextHost.deletedTasks.isEmpty())
+-                click("删除")
+-                assertEquals(listOf(nextReplay.id to true), nextHost.deletedTasks)
+-                assertFalse(nextReplay.activityTitle in nodes().flatMap { it.labels() })
+-                assertNotNull(find(second.name))
+-            } finally {
+-                scene.close()
+-            }
+-        }
+-    }
+-
+-    private fun descendants(node: SemanticsNode): List<SemanticsNode> =
+-        listOf(node) + node.children.flatMap(::descendants)
+-
+-    private fun SemanticsNode.labels() =
+-        config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+-            config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+-
+-    private class FixtureFiles(private var records: List<DownloadedFile>, private val ready: CompletableDeferred<Unit>) : DownloadedFilesHost {
+-        val deleted = mutableListOf<String>()
+-        override suspend fun list(): List<DownloadedFile> {
+-            ready.await()
+-            return records
+-        }
+-        override fun open(record: DownloadedFile) = Unit
+-        override suspend fun delete(record: DownloadedFile) {
+-            deleted += record.uri
+-            records = records.filterNot { it.uri == record.uri }
+-        }
+-    }
+-
+-    private class FixtureTasks(private val task: DownloadTask) : DownloadsHost {
+-        override val videoDirPath = "fixture"
+-        override val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+-        private var failed = false
+-        val deletedTasks = mutableListOf<Pair<Long, Boolean>>()
+-        var failedSnapshots = 0
+-            private set
+-
+-        fun reportFailure() {
+-            failed = true
+-            check(changes.tryEmit(Unit))
+-        }
+-
+-        override suspend fun snapshot(): DownloadsSnapshot {
+-            if (failed) {
+-                failedSnapshots++
+-                return DownloadsSnapshot(emptyList(), DownloadStats(0, 0, 0), isFresh = false)
+-            }
+-            val available = listOfNotNull(task.takeUnless { candidate -> deletedTasks.any { it.first == candidate.id } })
+-            return DownloadsSnapshot(available, DownloadStats(0, available.size, 0))
+-        }
+-
+-        override suspend fun pauseDownload(taskId: Long) = Unit
+-        override suspend fun resumeDownload(taskId: Long) = Unit
+-        override suspend fun cancelDownload(taskId: Long) = Unit
+-        override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) {
+-            deletedTasks += taskId to deleteFile
+-        }
+-        override suspend fun pauseAll() = Unit
+-        override suspend fun resumeAll() = Unit
+-        override suspend fun cancelAll() = Unit
+-    }
+-}
+diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt
+index cd3391bf..1cedc793 100644
+--- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt
++++ b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt
+@@ -71,7 +71,6 @@ import com.xjtu.toolbox.auth.LoginType
+ import com.xjtu.toolbox.schedule.colorOf
+ import com.xjtu.toolbox.schedule.rememberCourseColors
+ import com.xjtu.toolbox.ui.adaptive.readableWidth
+-import com.xjtu.toolbox.ui.components.SwipeActionRow
+ import com.xjtu.toolbox.ui.components.AppPullToRefresh
+ import com.xjtu.toolbox.ui.components.SwitchPreference
+ import com.xjtu.toolbox.ui.components.AppSegmentedTabs
+diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxSwipe.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxSwipe.kt
+index c73b33c0..b268a54c 100644
+--- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxSwipe.kt
++++ b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxSwipe.kt
+@@ -1,5 +1,19 @@
+ package com.xjtu.toolbox.inbox
+ 
++import androidx.compose.animation.core.Animatable
++import androidx.compose.foundation.background
++import androidx.compose.foundation.gestures.Orientation
++import androidx.compose.foundation.gestures.draggable
++import androidx.compose.foundation.gestures.rememberDraggableState
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxHeight
++import androidx.compose.foundation.layout.offset
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.layout.wrapContentWidth
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.filled.Check
+ import androidx.compose.material.icons.filled.ClearAll
+@@ -7,9 +21,43 @@ import androidx.compose.material.icons.filled.DoneAll
+ import androidx.compose.material.icons.filled.VisibilityOff
+ import androidx.compose.material.icons.outlined.Delete
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableFloatStateOf
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.rememberUpdatedState
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clipToBounds
+ import androidx.compose.ui.graphics.Color
+-import com.xjtu.toolbox.ui.components.SwipeSpec
++import androidx.compose.ui.graphics.vector.ImageVector
++import androidx.compose.ui.hapticfeedback.HapticFeedbackType
++import androidx.compose.ui.layout.onSizeChanged
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.platform.LocalHapticFeedback
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.IntOffset
++import androidx.compose.ui.unit.dp
++import kotlinx.coroutines.launch
++import top.yukonga.miuix.kmp.basic.Icon
++import top.yukonga.miuix.kmp.basic.Text
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
++import kotlin.math.abs
++import kotlin.math.roundToInt
++
++/**
++ * 一行滑出来的动作。[removesRow] 为 false 的动作（标为已读）做完这一行还在，要弹回原位。
++ */
++internal class SwipeSpec(
++    val label: String,
++    val icon: ImageVector,
++    val color: Color,
++    val removesRow: Boolean = true,
++    val run: () -> Unit,
++)
+ 
+ /** 动作对应的字面、图标和底色；[InboxSwipeAction.NONE] 没有，这一边就滑不动。 */
+ @Composable
+@@ -21,3 +69,105 @@ internal fun swipeSpecOf(action: InboxSwipeAction, run: () -> Unit): SwipeSpec?
+     InboxSwipeAction.CLEAR -> SwipeSpec("清除", Icons.Default.ClearAll, Color(0xFF3B82F6), run = run)
+     InboxSwipeAction.READ -> SwipeSpec("标为已读", Icons.Default.DoneAll, MiuixTheme.colorScheme.primary, removesRow = false, run = run)
+ }
++
++/**
++ * 能左右滑的一行，做法同 GitHub Mobile 的收件箱：拖过行宽的 [TRIGGER_FRACTION] 松手就执行，
++ * 没拖到就弹回去；过线时震一下、底色变实，松手前看得出会不会触发。
++ *
++ * [swipeLeft] 是手指往左拖时执行的动作，底色从右边露出来；[swipeRight] 反之。给 null 的那一边拖不动。
++ * 横向拖动要先越过系统的触摸阈值才接管，竖着滚列表不受影响。
++ */
++@Composable
++internal fun SwipeActionRow(
++    swipeLeft: SwipeSpec?,
++    swipeRight: SwipeSpec?,
++    modifier: Modifier = Modifier,
++    content: @Composable () -> Unit,
++) {
++    if (swipeLeft == null && swipeRight == null) {
++        Box(modifier) { content() }
++        return
++    }
++    val scope = rememberCoroutineScope()
++    val haptic = LocalHapticFeedback.current
++    val density = LocalDensity.current
++    val offset = remember { Animatable(0f) }
++    var width by remember { mutableIntStateOf(0) }
++    var armed by remember { mutableStateOf(false) }
++    // 拖动中按手指位移同步累加，不等动画协程回读，同一帧多次回调也不丢
++    var target by remember { mutableFloatStateOf(0f) }
++    val left by rememberUpdatedState(swipeLeft)
++    val right by rememberUpdatedState(swipeRight)
++    val threshold = width * TRIGGER_FRACTION
++
++    fun clamp(x: Float): Float = x.coerceIn(if (left != null) -width.toFloat() else 0f, if (right != null) width.toFloat() else 0f)
++
++    fun settle(velocity: Float) = scope.launch {
++        val x = offset.value
++        val spec = if (x > 0) right else if (x < 0) left else null
++        // 快速甩一下也算：拖过一半阈值、速度朝同一个方向就够
++        val flung = abs(velocity) > FLING_VELOCITY && velocity * x > 0 && abs(x) > threshold / 2
++        if (spec != null && (abs(x) >= threshold || flung)) {
++            offset.animateTo(if (x > 0) width.toFloat() else -width.toFloat())
++            spec.run()
++            if (!spec.removesRow) offset.animateTo(0f)
++        } else {
++            offset.animateTo(0f)
++        }
++        armed = false
++        target = offset.value
++    }
++
++    Box(modifier.onSizeChanged { width = it.width }.clipToBounds()) {
++        val x = offset.value
++        val spec = if (x > 0) swipeRight else if (x < 0) swipeLeft else null
++        if (spec != null) {
++            val gap = with(density) { abs(x).toDp() }
++            Box(Modifier.matchParentSize()) {
++                Box(
++                    Modifier
++                        .align(if (x > 0) Alignment.CenterStart else Alignment.CenterEnd)
++                        .width(gap)
++                        .fillMaxHeight()
++                        .clipToBounds()
++                        .background(if (armed) spec.color else spec.color.copy(alpha = 0.55f)),
++                    contentAlignment = if (x > 0) Alignment.CenterStart else Alignment.CenterEnd,
++                ) {
++                    Row(
++                        Modifier.wrapContentWidth(if (x > 0) Alignment.Start else Alignment.End, unbounded = true).padding(horizontal = 22.dp),
++                        verticalAlignment = Alignment.CenterVertically,
++                    ) {
++                        Icon(spec.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
++                        Spacer(Modifier.width(6.dp))
++                        Text(spec.label, color = Color.White, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
++                    }
++                }
++            }
++        }
++        Box(
++            Modifier
++                .offset { IntOffset(offset.value.roundToInt(), 0) }
++                .draggable(
++                    orientation = Orientation.Horizontal,
++                    state = rememberDraggableState { delta ->
++                        val next = clamp(target + delta)
++                        target = next
++                        scope.launch { offset.snapTo(next) }
++                        val nowArmed = abs(next) >= threshold
++                        if (nowArmed != armed) {
++                            armed = nowArmed
++                            if (nowArmed) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
++                        }
++                    },
++                    onDragStarted = { target = offset.value },
++                    onDragStopped = { velocity -> settle(velocity) },
++                ),
++        ) { content() }
++    }
++}
++
++/** 拖过行宽的这个比例松手才执行。 */
++private const val TRIGGER_FRACTION = 0.35f
++
++/** 甩动的速度门槛（px/s）。 */
++private const val FLING_VELOCITY = 1500f
 diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/HorizontalSwipeGuard.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/HorizontalSwipeGuard.kt
 new file mode 100644
-index 00000000..b3d83708
+index 00000000..c8864903
 --- /dev/null
 +++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/HorizontalSwipeGuard.kt
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,82 @@
 +package com.xjtu.toolbox.schedule
 +
 +import androidx.compose.ui.geometry.Offset
 +import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 +import androidx.compose.ui.input.nestedscroll.NestedScrollSource
++import androidx.compose.ui.unit.LayoutDirection
 +import androidx.compose.ui.unit.Velocity
 +
 +/**
 + * 横向位移 [dx] 是不是已经越过了内层翻页器的边界（true = 外层得把它吃下来）。
 + *
-+ * 约定与 Compose 的滚动量一致：`dx > 0` 是把内容往正方向推（手指右滑、想看上一页），
-+ * 所以它需要的是「还能不能往回翻」（[canBackward]）；`dx < 0` 反过来看 [canForward]。
++ * 约定与 Compose 的滚动量一致：`dx > 0` 是把内容往「起始边」方向推，`dx < 0` 是往「结束边」。
++ * 哪一边算「还能往回翻」取决于排版方向，**不能按 LTR 写死**：
++ *
++ * - LTR：`dx > 0` 手指右滑、想看上一页 ⇒ 看 [canBackward]；`dx < 0` 看 [canForward]。
++ * - RTL：左右是镜像的，`dx > 0` 已经把内容推过了起始边，那正是「往下一页去」的方向
++ *   ⇒ 看 [canForward]；`dx < 0` 看 [canBackward]。
++ *
++ * 写反的后果不对等：LTR 下写错只是该放行时拦了一下（还能忍），
++ * 但 RTL 下写死成 LTR 会让**首页/末页那一张永远划不动**（#724 的审查就抓到了这一条）。
 + */
-+internal fun horizontalSwipeOverflows(dx: Float, canForward: Boolean, canBackward: Boolean): Boolean =
-+    if (dx > 0f) !canBackward else !canForward
++internal fun horizontalSwipeOverflows(
++    dx: Float,
++    canForward: Boolean,
++    canBackward: Boolean,
++    direction: LayoutDirection = LayoutDirection.Ltr,
++): Boolean {
++    val towardsStart = dx > 0f
++    return when (direction) {
++        LayoutDirection.Ltr -> if (towardsStart) !canBackward else !canForward
++        LayoutDirection.Rtl -> if (towardsStart) !canForward else !canBackward
++    }
++}
 +
 +/**
 + * 只认横向的嵌套滚动连接：内层翻页器吃剩的横向位移由这一层收下，不再传给外面的翻页器。
@@ -844,16 +1254,23 @@ index 00000000..b3d83708
 + * 两个阶段都要拦：pre 阶段是外层先吃（不拦的话外层在拖动一开始就把量拿走了），
 + * post 阶段是内层吃剩的余额。惯性（fling）同理，`onPostFling` 把剩下的全收掉，
 + * 否则松手那一下仍会把课表甩到隔壁周。
++ *
++ * [direction] 由调用方从 `LocalLayoutDirection` 读进来（见 [layoutDirection]）。
 + */
 +internal class HorizontalSwipeGuard(
 +    private val canForward: () -> Boolean,
 +    private val canBackward: () -> Boolean,
++    private val layoutDirection: () -> LayoutDirection = { LayoutDirection.Ltr },
 +) : NestedScrollConnection {
 +
 +    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
 +        val dx = available.x
 +        if (dx == 0f) return Offset.Zero
-+        return if (horizontalSwipeOverflows(dx, canForward(), canBackward())) Offset(dx, 0f) else Offset.Zero
++        return if (horizontalSwipeOverflows(dx, canForward(), canBackward(), layoutDirection())) {
++            Offset(dx, 0f)
++        } else {
++            Offset.Zero
++        }
 +    }
 +
 +    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
@@ -862,25 +1279,31 @@ index 00000000..b3d83708
 +    override suspend fun onPreFling(available: Velocity): Velocity {
 +        val vx = available.x
 +        if (vx == 0f) return Velocity.Zero
-+        return if (horizontalSwipeOverflows(vx, canForward(), canBackward())) Velocity(vx, 0f) else Velocity.Zero
++        return if (horizontalSwipeOverflows(vx, canForward(), canBackward(), layoutDirection())) {
++            Velocity(vx, 0f)
++        } else {
++            Velocity.Zero
++        }
 +    }
 +
 +    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
 +        if (available.x == 0f) Velocity.Zero else Velocity(available.x, 0f)
 +}
 diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt
-index bfe3d9c8..2770df09 100644
+index bfe3d9c8..1276d762 100644
 --- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt
 +++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt
-@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.drawBehind
+@@ -34,7 +34,9 @@ import androidx.compose.ui.draw.drawBehind
  import androidx.compose.ui.geometry.Offset
  import androidx.compose.ui.graphics.Color
  import androidx.compose.ui.graphics.compositeOver
 +import androidx.compose.ui.input.nestedscroll.nestedScroll
  import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.platform.LocalLayoutDirection
  import androidx.compose.ui.semantics.Role
  import androidx.compose.ui.text.font.FontWeight
-@@ -505,8 +506,18 @@ private fun FlippableCourseCell(
+ import androidx.compose.ui.text.style.TextAlign
+@@ -505,8 +507,23 @@ private fun FlippableCourseCell(
  ) {
      val pagerState = rememberPagerState(pageCount = { slots.size })
      val groupY = yOf(groupStart)
@@ -888,10 +1311,15 @@ index bfe3d9c8..2770df09 100644
 +    // 不再冒到外层「横滑切周」那一层去（#724：划的是同时间的两门课，动的却是整张课表）。
 +    // 还能翻的时候一律让开，内层翻页的手感一点不变。单张的格子（slots.size == 1）两头都到头，
 +    // 这里的横向手势整片不接——那种格子里的横划本来就该交给外层的周翻页。
-+    val swipeGuard = remember(pagerState, slots.size) {
++    //
++    // 方向要按 RTL 折算：横向位移的正负在镜像排版下语义是反的，写死 LTR 会让首页 / 末页划不动。
++    // 排版方向是本页的组合期常量（运行中变它必然整体重组），直接进 remember 的 key 就行
++    val layoutDirection = LocalLayoutDirection.current
++    val swipeGuard = remember(pagerState, slots.size, layoutDirection) {
 +        HorizontalSwipeGuard(
 +            canForward = { pagerState.canScrollForward },
 +            canBackward = { pagerState.canScrollBackward },
++            layoutDirection = { layoutDirection },
 +        )
 +    }
  
@@ -900,16 +1328,111 @@ index bfe3d9c8..2770df09 100644
          HorizontalPager(
              state = pagerState,
              modifier = Modifier.fillMaxSize()
+diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
+index 859f2699..ee03c397 100644
+--- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
++++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
+@@ -42,7 +42,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
+ import androidx.compose.material.icons.filled.GridView
+ 
+ import androidx.compose.animation.*
+-import androidx.compose.animation.core.tween
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.*
+ import androidx.compose.foundation.lazy.LazyColumn
+@@ -82,7 +81,6 @@ import androidx.compose.ui.text.buildAnnotatedString
+ import androidx.compose.ui.text.style.TextDecoration
+ import androidx.compose.ui.text.withLink
+ import androidx.compose.material.icons.filled.Close
+-import androidx.compose.ui.semantics.clearAndSetSemantics
+ import androidx.compose.ui.semantics.contentDescription
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.unit.dp
+@@ -550,8 +548,10 @@ fun ScheduleScreen(
+             val showWeekArrows = currentContent == "week" && !vm.showAllWeeks &&
+                 (filteredMergedCourses.isNotEmpty() || vm.startOfTerm != null)
+             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+-                ScheduleWeekArrow(showWeekArrows, Icons.Default.ChevronLeft, "上一周", vm.currentWeek > 1) {
+-                    if (vm.currentWeek > 1) vm.currentWeek--
++                if (showWeekArrows) {
++                    WeekArrow(Icons.Default.ChevronLeft, "上一周", vm.currentWeek > 1) {
++                        if (vm.currentWeek > 1) vm.currentWeek--
++                    }
+                 }
+                 BoxWithConstraints(Modifier.weight(1f)) {
+                     AppSegmentedTabs(
+@@ -609,8 +609,10 @@ fun ScheduleScreen(
+                         }
+                     }
+                 }
+-                ScheduleWeekArrow(showWeekArrows, Icons.Default.ChevronRight, "下一周", vm.currentWeek < pageWeeks) {
+-                    if (vm.currentWeek < pageWeeks) vm.currentWeek++
++                if (showWeekArrows) {
++                    WeekArrow(Icons.Default.ChevronRight, "下一周", vm.currentWeek < pageWeeks) {
++                        if (vm.currentWeek < pageWeeks) vm.currentWeek++
++                    }
+                 }
+             }
+             campusTimeHint()?.let {
+@@ -1453,36 +1455,23 @@ private fun ScheduleTabContent(
+ }
+ 
+ @Composable
+-internal fun RowScope.ScheduleWeekArrow(
+-    visible: Boolean,
++private fun WeekArrow(
+     icon: androidx.compose.ui.graphics.vector.ImageVector,
+     label: String,
+     enabled: Boolean,
+     onClick: () -> Unit,
+ ) {
+-    // 让箭头占位和中间分段控件的实测宽度同步变化，选周弹窗也跟着重算锚点。
+-    // 时长和通用 AppSegmentedTabs 的选中指示器一致。
+-    val durationMillis = 240
+-    AnimatedVisibility(
+-        visible = visible,
+-        modifier = if (visible) Modifier else Modifier.clearAndSetSemantics { },
+-        enter = expandHorizontally(tween(durationMillis), expandFrom = Alignment.CenterHorizontally) +
+-            fadeIn(tween(durationMillis)),
+-        exit = shrinkHorizontally(tween(durationMillis), shrinkTowards = Alignment.CenterHorizontally) +
+-            fadeOut(tween(durationMillis)),
++    Box(
++        modifier = Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
++        contentAlignment = Alignment.Center,
+     ) {
+-        Box(
+-            modifier = Modifier.size(44.dp).clip(CircleShape).clickable(enabled = visible && enabled, onClick = onClick),
+-            contentAlignment = Alignment.Center,
+-        ) {
+-            Icon(
+-                icon,
+-                contentDescription = label,
+-                tint = if (enabled) MiuixTheme.colorScheme.onSurface
+-                    else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
+-                modifier = Modifier.size(18.dp),
+-            )
+-        }
++        Icon(
++            icon,
++            contentDescription = label,
++            tint = if (enabled) MiuixTheme.colorScheme.onSurface
++                else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
++            modifier = Modifier.size(18.dp),
++        )
+     }
+ }
+ 
 diff --git a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/HorizontalSwipeGuardTest.kt b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/HorizontalSwipeGuardTest.kt
 new file mode 100644
-index 00000000..86e0cb76
+index 00000000..76af8660
 --- /dev/null
 +++ b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/HorizontalSwipeGuardTest.kt
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,103 @@
 +package com.xjtu.toolbox.schedule
 +
 +import androidx.compose.ui.geometry.Offset
 +import androidx.compose.ui.input.nestedscroll.NestedScrollSource
++import androidx.compose.ui.unit.LayoutDirection
 +import androidx.compose.ui.unit.Velocity
 +import kotlinx.coroutines.test.runTest
 +import kotlin.test.Test
@@ -926,7 +1449,7 @@ index 00000000..86e0cb76
 +class HorizontalSwipeGuardTest {
 +
 +    @Test
-+    fun `还能往这个方向翻时不越界`() {
++    fun `LTR 下还能往这个方向翻时不越界`() {
 +        // 正位移 = 想看上一页：还能往回翻就不算越界
 +        assertFalse(horizontalSwipeOverflows(1f, canForward = false, canBackward = true))
 +        // 负位移 = 想看下一页
@@ -934,12 +1457,29 @@ index 00000000..86e0cb76
 +    }
 +
 +    @Test
-+    fun `翻到头就认定越界`() {
++    fun `LTR 下翻到头就认定越界`() {
 +        assertTrue(horizontalSwipeOverflows(-1f, canForward = false, canBackward = true))
 +        assertTrue(horizontalSwipeOverflows(1f, canForward = true, canBackward = false))
 +        // 两头都到头（单张的格子）两个方向都算越界
 +        assertTrue(horizontalSwipeOverflows(1f, canForward = false, canBackward = false))
 +        assertTrue(horizontalSwipeOverflows(-1f, canForward = false, canBackward = false))
++    }
++
++    /**
++     * RTL 不许按 LTR 写死：镜像排版下正位移指的是「往后一页」。
++     * 写错的症状是首页 / 末页那一张永远划不动（审查在 #764 上抓到的那条）。
++     */
++    @Test
++    fun `RTL 下方向是镜像的、首页和末页都不会卡住`() {
++        val rtl = LayoutDirection.Rtl
++        // 末页：不能往后翻，正位移（往结束边）就该判越界并吞下来
++        assertTrue(horizontalSwipeOverflows(1f, canForward = false, canBackward = true, direction = rtl))
++        // 末页：负位移是往回翻，还能翻 ⇒ 让开
++        assertFalse(horizontalSwipeOverflows(-1f, canForward = false, canBackward = true, direction = rtl))
++        // 首页：不能往回翻，负位移就该判越界
++        assertTrue(horizontalSwipeOverflows(-1f, canForward = true, canBackward = false, direction = rtl))
++        // 首页：正位移是往后翻，还能翻 ⇒ 让开
++        assertFalse(horizontalSwipeOverflows(1f, canForward = true, canBackward = false, direction = rtl))
 +    }
 +
 +    @Test
@@ -956,6 +1496,19 @@ index 00000000..86e0cb76
 +        val consumed = guard.onPreScroll(Offset(-12f, 34f), NestedScrollSource.UserInput)
 +        assertEquals(-12f, consumed.x)
 +        assertEquals(0f, consumed.y)
++    }
++
++    @Test
++    fun `RTL 下守卫也让末页的往后一划被吞掉`() {
++        // 末页：canForward = false，RTL 里正位移就是「往后」
++        val guard = HorizontalSwipeGuard(
++            canForward = { false },
++            canBackward = { true },
++            layoutDirection = { LayoutDirection.Rtl },
++        )
++        assertEquals(20f, guard.onPreScroll(Offset(20f, 0f), NestedScrollSource.UserInput).x)
++        // 反向还能翻 ⇒ 放行
++        assertEquals(Offset.Zero, guard.onPreScroll(Offset(-20f, 0f), NestedScrollSource.UserInput))
 +    }
 +
 +    @Test
@@ -978,8 +1531,103 @@ index 00000000..86e0cb76
 +        assertEquals(-900f, guard.onPostFling(Velocity.Zero, Velocity(-900f, 0f)).x)
 +    }
 +}
+diff --git a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleTabMotionTest.kt b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleTabMotionTest.kt
+deleted file mode 100644
+index aaef5e2c..00000000
+--- a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleTabMotionTest.kt
++++ /dev/null
+@@ -1,89 +0,0 @@
+-package com.xjtu.toolbox.schedule
+-
+-import androidx.compose.foundation.background
+-import androidx.compose.foundation.layout.Box
+-import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.layout.fillMaxSize
+-import androidx.compose.material.icons.Icons
+-import androidx.compose.material.icons.filled.ChevronLeft
+-import androidx.compose.material.icons.filled.ChevronRight
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.ui.Alignment
+-import androidx.compose.ui.ExperimentalComposeUiApi
+-import androidx.compose.ui.ImageComposeScene
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.layout.onSizeChanged
+-import androidx.compose.ui.unit.Density
+-import com.xjtu.toolbox.ui.components.AppSegmentedTabs
+-import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
+-import java.io.File
+-import javax.swing.SwingUtilities
+-import kotlin.test.Test
+-import kotlin.test.assertEquals
+-import kotlin.test.assertNotNull
+-import kotlin.test.assertTrue
+-import top.yukonga.miuix.kmp.theme.MiuixTheme
+-
+-@OptIn(ExperimentalComposeUiApi::class)
+-class ScheduleTabMotionTest {
+-    @Test
+-    fun weekArrowSlotsResizeTheTabsGraduallyInBothDirections() {
+-        SwingUtilities.invokeAndWait {
+-            val selected = mutableStateOf(0)
+-            var tabsWidth = 0
+-            val scene = ImageComposeScene(390, 90, Density(1f)) {
+-                XJTUToolBoxTheme(darkModeOverride = "light") {
+-                    val weekSelected = selected.value == 1
+-                    Row(
+-                        Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface),
+-                        verticalAlignment = Alignment.CenterVertically,
+-                    ) {
+-                        ScheduleWeekArrow(weekSelected, Icons.Default.ChevronLeft, "上一周", true) {}
+-                        Box(Modifier.weight(1f).onSizeChanged { tabsWidth = it.width }) {
+-                            AppSegmentedTabs(
+-                                tabs = listOf("今日", if (weekSelected) "第3周 ▾" else "第3周", "学期"),
+-                                selectedTabIndex = selected.value,
+-                                onTabSelected = { selected.value = it },
+-                            )
+-                        }
+-                        ScheduleWeekArrow(weekSelected, Icons.Default.ChevronRight, "下一周", true) {}
+-                    }
+-                }
+-            }
+-            try {
+-                var time = 0L
+-                fun frames(count: Int) {
+-                    repeat(count) {
+-                        scene.render(time)
+-                        time += 16_000_000L
+-                    }
+-                }
+-                fun saveFrame(name: String) {
+-                    val file = File("build/reports/layout/schedule-tabs-$name.png")
+-                    file.parentFile.mkdirs()
+-                    file.writeBytes(assertNotNull(scene.render(time).encodeToData()).bytes)
+-                }
+-
+-                frames(3)
+-                assertEquals(390, tabsWidth)
+-                saveFrame("today")
+-
+-                selected.value = 1
+-                frames(7)
+-                assertTrue(tabsWidth in 303..389, "进入周视图时标签栏应逐步变窄，宽度为 $tabsWidth")
+-                saveFrame("transition")
+-                frames(17)
+-                assertEquals(302, tabsWidth)
+-                saveFrame("week")
+-
+-                selected.value = 2
+-                frames(7)
+-                assertTrue(tabsWidth in 303..389, "离开周视图时标签栏应逐步变宽，宽度为 $tabsWidth")
+-                frames(17)
+-                assertEquals(390, tabsWidth)
+-            } finally {
+-                scene.close()
+-            }
+-        }
+-    }
+-}
 diff --git a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
-index 22b4cd05..b6ce1a1e 100644
+index 22b4cd05..2e5d439b 100644
 --- a/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
 +++ b/shared/designsystem/src/androidMain/kotlin/com/xjtu/toolbox/ui/glass/CouiPageTopAppBar.android.kt
 @@ -141,6 +141,7 @@ actual fun CouiPageTopAppBar(
@@ -1002,7 +1650,7 @@ index 22b4cd05..b6ce1a1e 100644
      fontSize: TextUnit? = null,
      /** 顶栏折叠进度：副标题随它淡出并收起高度，收起后只剩居中的小标题（布局阶段读）。 */
      collapsedFraction: () -> Float = { 0f },
-+    /** 挂在这一块标题上的手势（主界面「标题上左右滑切模块」），null 时不影响版式。 */
++    /** 挂在这一块标题上的手势（主界面「标题上左右滑切模块」），默认不动 → 版式与从前一致。 */
 +    modifier: Modifier = Modifier,
  ) {
      // 覆盖字号时按 COUI 的 HomeTitle 排版重新算一遍（字号变了行高要跟着变），
@@ -1047,6 +1695,169 @@ index 1c86672a..695b1a08 100644
                  alpha = if (hasSearchBar) (1f - f) * searchState.contentAlpha else 1f
                  scaleX = (1f - (1f - collapsedScale) * titleFraction) *
                      (if (hasSearchBar) .8f + .2f * searchState.contentAlpha else 1f)
+diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/SwipeActionRow.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/SwipeActionRow.kt
+deleted file mode 100644
+index 6006f5d4..00000000
+--- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/SwipeActionRow.kt
++++ /dev/null
+@@ -1,157 +0,0 @@
+-package com.xjtu.toolbox.ui.components
+-
+-import androidx.compose.animation.core.Animatable
+-import androidx.compose.foundation.background
+-import androidx.compose.foundation.gestures.Orientation
+-import androidx.compose.foundation.gestures.draggable
+-import androidx.compose.foundation.gestures.rememberDraggableState
+-import androidx.compose.foundation.layout.Box
+-import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.layout.Spacer
+-import androidx.compose.foundation.layout.fillMaxHeight
+-import androidx.compose.foundation.layout.absoluteOffset
+-import androidx.compose.foundation.layout.padding
+-import androidx.compose.foundation.layout.size
+-import androidx.compose.foundation.layout.width
+-import androidx.compose.foundation.layout.wrapContentWidth
+-import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableFloatStateOf
+-import androidx.compose.runtime.mutableIntStateOf
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.remember
+-import androidx.compose.runtime.rememberCoroutineScope
+-import androidx.compose.runtime.rememberUpdatedState
+-import androidx.compose.runtime.setValue
+-import androidx.compose.ui.AbsoluteAlignment
+-import androidx.compose.ui.Alignment
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.draw.clipToBounds
+-import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.graphics.vector.ImageVector
+-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+-import androidx.compose.ui.layout.onSizeChanged
+-import androidx.compose.ui.platform.LocalDensity
+-import androidx.compose.ui.platform.LocalHapticFeedback
+-import androidx.compose.ui.text.font.FontWeight
+-import androidx.compose.ui.unit.IntOffset
+-import androidx.compose.ui.unit.dp
+-import kotlinx.coroutines.launch
+-import top.yukonga.miuix.kmp.basic.Icon
+-import top.yukonga.miuix.kmp.basic.Text
+-import top.yukonga.miuix.kmp.theme.MiuixTheme
+-import kotlin.math.abs
+-import kotlin.math.roundToInt
+-
+-/**
+- * 一行滑出来的动作。[removesRow] 为 false 的动作（标为已读）做完这一行还在，要弹回原位。
+- */
+-class SwipeSpec(
+-    val label: String,
+-    val icon: ImageVector,
+-    val color: Color,
+-    val removesRow: Boolean = true,
+-    val run: () -> Unit,
+-)
+-
+-/**
+- * 能左右滑的一行，做法同 GitHub Mobile 的收件箱：拖过行宽的 [TRIGGER_FRACTION] 松手就执行，
+- * 没拖到就弹回去；过线时震一下、底色变实，松手前看得出会不会触发。
+- *
+- * [swipeLeft] 是手指往左拖时执行的动作，底色从右边露出来；[swipeRight] 反之。给 null 的那一边拖不动。
+- * 横向拖动要先越过系统的触摸阈值才接管，竖着滚列表不受影响。
+- */
+-@Composable
+-fun SwipeActionRow(
+-    swipeLeft: SwipeSpec?,
+-    swipeRight: SwipeSpec?,
+-    modifier: Modifier = Modifier,
+-    content: @Composable () -> Unit,
+-) {
+-    if (swipeLeft == null && swipeRight == null) {
+-        Box(modifier) { content() }
+-        return
+-    }
+-    val scope = rememberCoroutineScope()
+-    val haptic = LocalHapticFeedback.current
+-    val density = LocalDensity.current
+-    val offset = remember { Animatable(0f) }
+-    var width by remember { mutableIntStateOf(0) }
+-    var armed by remember { mutableStateOf(false) }
+-    // 拖动中按手指位移同步累加，不等动画协程回读，同一帧多次回调也不丢
+-    var target by remember { mutableFloatStateOf(0f) }
+-    val left by rememberUpdatedState(swipeLeft)
+-    val right by rememberUpdatedState(swipeRight)
+-    val threshold = width * TRIGGER_FRACTION
+-
+-    fun clamp(x: Float): Float = x.coerceIn(if (left != null) -width.toFloat() else 0f, if (right != null) width.toFloat() else 0f)
+-
+-    fun settle(velocity: Float) = scope.launch {
+-        val x = offset.value
+-        val spec = if (x > 0) right else if (x < 0) left else null
+-        // 快速甩一下也算：拖过一半阈值、速度朝同一个方向就够
+-        val flung = abs(velocity) > FLING_VELOCITY && velocity * x > 0 && abs(x) > threshold / 2
+-        if (spec != null && (abs(x) >= threshold || flung)) {
+-            offset.animateTo(if (x > 0) width.toFloat() else -width.toFloat())
+-            spec.run()
+-            if (!spec.removesRow) offset.animateTo(0f)
+-        } else {
+-            offset.animateTo(0f)
+-        }
+-        armed = false
+-        target = offset.value
+-    }
+-
+-    Box(modifier.onSizeChanged { width = it.width }.clipToBounds()) {
+-        val x = offset.value
+-        val spec = if (x > 0) swipeRight else if (x < 0) swipeLeft else null
+-        if (spec != null) {
+-            val gap = with(density) { abs(x).toDp() }
+-            Box(Modifier.matchParentSize()) {
+-                Box(
+-                    Modifier
+-                        .align(if (x > 0) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight)
+-                        .width(gap)
+-                        .fillMaxHeight()
+-                        .clipToBounds()
+-                        .background(if (armed) spec.color else spec.color.copy(alpha = 0.55f)),
+-                    contentAlignment = if (x > 0) AbsoluteAlignment.CenterLeft else AbsoluteAlignment.CenterRight,
+-                ) {
+-                    Row(
+-                        Modifier.wrapContentWidth(if (x > 0) AbsoluteAlignment.Left else AbsoluteAlignment.Right, unbounded = true).padding(horizontal = 22.dp),
+-                        verticalAlignment = Alignment.CenterVertically,
+-                    ) {
+-                        Icon(spec.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+-                        Spacer(Modifier.width(6.dp))
+-                        Text(spec.label, color = Color.White, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+-                    }
+-                }
+-            }
+-        }
+-        Box(
+-            Modifier
+-                .absoluteOffset { IntOffset(offset.value.roundToInt(), 0) }
+-                .draggable(
+-                    orientation = Orientation.Horizontal,
+-                    state = rememberDraggableState { delta ->
+-                        val next = clamp(target + delta)
+-                        target = next
+-                        scope.launch { offset.snapTo(next) }
+-                        val nowArmed = abs(next) >= threshold
+-                        if (nowArmed != armed) {
+-                            armed = nowArmed
+-                            if (nowArmed) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+-                        }
+-                    },
+-                    onDragStarted = { target = offset.value },
+-                    onDragStopped = { velocity -> settle(velocity) },
+-                ),
+-        ) { content() }
+-    }
+-}
+-
+-/** 拖过行宽的这个比例松手才执行。 */
+-private const val TRIGGER_FRACTION = 0.35f
+-
+-/** 甩动的速度门槛（px/s）。 */
+-private const val FLING_VELOCITY = 1500f
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TitleSwipe.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TitleSwipe.kt
 new file mode 100644
 index 00000000..9cae5047
@@ -1190,3 +2001,30 @@ index 91f3a4cf..02d069e4 100644
      navigationIcon: @Composable () -> Unit,
      actions: @Composable RowScope.() -> Unit,
      bottomContent: @Composable () -> Unit,
+diff --git a/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebDownloadsHost.kt b/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebDownloadsHost.kt
+index 98e20f0c..0864d901 100644
+--- a/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebDownloadsHost.kt
++++ b/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebDownloadsHost.kt
+@@ -9,7 +9,6 @@ import com.xjtu.toolbox.media.DownloadStats
+ import com.xjtu.toolbox.media.DownloadsHost
+ import com.xjtu.toolbox.media.DownloadsSnapshot
+ import com.xjtu.toolbox.media.ServeDownloadsApi
+-import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.MutableSharedFlow
+@@ -51,11 +50,11 @@ internal class WebDownloadsHost(private val api: ServeDownloadsApi) : DownloadsH
+     }
+ 
+     override suspend fun snapshot(): DownloadsSnapshot {
+-        // 取数失败时发一句提示，并标记快照无效，避免清掉上次成功加载的任务和选择。
++        // 取数失败也要有说法（serve 那边会话过期 / 没登录都会落这里）：发一句提示 + 回空快照，
++        // 屏上就只剩那一句「没做成」，而不是一个看起来像「一个下载都没有」的空列表。
+         val list = runCatching { api.list() }.getOrElse { error ->
+-            if (error is CancellationException) throw error
+             _notices.tryEmit(FriendlyError.of(error, "读下载列表"))
+-            return DownloadsSnapshot(tasks = emptyList(), stats = DownloadStats(0, 0, 0), isFresh = false)
++            return DownloadsSnapshot(tasks = emptyList(), stats = DownloadStats(0, 0, 0))
+         }
+         // 目录那一格跟着列表一起回来（同一个响应），顺手更新给屏上的弹窗用
+         dirInfo = list.dir
