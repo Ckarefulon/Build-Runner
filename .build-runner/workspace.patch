@@ -17109,7 +17109,7 @@ index ec667505..fd7964ba 100644
              //  ① 后端配全了、但**本端不能写**（serve 契约 §5.7 不端 `submit` 那个写路径）⇒ 只读说明；
              //  ② 后端配全了、也能写（Android / 桌面）⇒ 原样的表单；
 diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt
-index d5e56605..89580d08 100644
+index d5e56605..883fcc25 100644
 --- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt
 +++ b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt
 @@ -2,6 +2,8 @@
@@ -17163,15 +17163,17 @@ index d5e56605..89580d08 100644
                          Alignment.Center,
                      ) {
                          LinearProgressIndicator(Modifier.width(120.dp))
-@@ -225,7 +219,7 @@ fun MatchScreen(
+@@ -225,8 +219,8 @@ fun MatchScreen(
                  } else {
                      val listPadding = PaddingValues(
                          start = 16.dp, end = 16.dp,
 -                        top = glassTop + 8.dp,
+-                        bottom = padding.calculateBottomPadding() + 24.dp,
 +                        top = page.top + 8.dp,
-                         bottom = padding.calculateBottomPadding() + 24.dp,
++                        bottom = page.scaffold.calculateBottomPadding() + 24.dp,
                      )
                      val resultItem: @Composable () -> Unit = {
+                         result?.let { r ->
 @@ -256,9 +250,8 @@ fun MatchScreen(
                      Row(
                          Modifier
