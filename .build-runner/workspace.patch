@@ -1134,7 +1134,7 @@ index cbf01483..fe7c8cd6 100644
              vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
              if (vm.busy && data == null) item { SkeletonList(rows = 4, rowHeight = 100.dp) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthBusinessScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthBusinessScreen.kt
-index 649d81cb..8603b9c4 100644
+index 649d81cb..1d8bb915 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthBusinessScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthBusinessScreen.kt
 @@ -1,6 +1,7 @@
@@ -1279,15 +1279,6 @@ index 649d81cb..8603b9c4 100644
                              if (vm.tabs.size > 1) item { AppChipTabRow(vm.tabs, vm.tab.ifBlank { vm.tabs.first() }, { if (it != vm.tab) { selected = null; vm.load(it) } }, { it }) }
                              item { AppSearchBar(query, { query = it }, label = "搜索已加载记录", modifier = Modifier.fillMaxWidth()) }
                              if (counselingApi != null) item { Button(onClick = { counseling = true; counselingInstance++ }, enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("新增心理咨询预约") } }
-@@ -296,7 +261,7 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
-                                 if (type == GrowthBusinessType.ARCHIVE && section.title == "素养能力") return@forEachIndexed
-                                 val rows = section.items.filter { item -> query.isBlank() || businessText(item.title).contains(query, true) || item.values.any { businessText(it.second).contains(query, true) } }
-                                 item(key = "section_$sectionIndex") { Text(section.title, style = MiuixTheme.textStyles.footnote1,
--                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) }
-+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 12.dp, page.top = 8.dp)) }
-                                 if (rows.isEmpty() && !vm.loading) item { GrowthEmptyState(if (query.isBlank()) section.empty else "没有匹配记录", "可下拉刷新学校数据") }
-                                 itemsIndexed(rows, key = { index, _ -> "${vm.tab}_${sectionIndex}_$index" }) { _, item ->
-                                     val fund = if (type == GrowthBusinessType.FUNDS && section.title == "发放记录") growthFund(item.raw) else null
 @@ -335,7 +300,6 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
                              }
                          }
@@ -1534,7 +1525,7 @@ index 62d2e6ee..f17a788f 100644
              vm.error?.let { item { GrowthErrorCard(it, { vm.load() }) } }
              if (vm.busy && vm.records == null) item { SkeletonList(rows = 3, rowHeight = 90.dp) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthLearningScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthLearningScreen.kt
-index 08c2228a..000e58eb 100644
+index 08c2228a..92f19fac 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthLearningScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthLearningScreen.kt
 @@ -1,6 +1,7 @@
@@ -1566,17 +1557,23 @@ index 08c2228a..000e58eb 100644
              vm.error?.let { item { GrowthErrorCard(it, vm::load) } }
              vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
              if (vm.busy && vm.course == null) item { SkeletonList(rows = 3, rowHeight = 100.dp) }
-@@ -213,8 +217,8 @@ private fun GrowthClassroomPlayer(api: GrowthLearningApi, video: GrowthClassroom
+@@ -213,9 +217,13 @@ private fun GrowthClassroomPlayer(api: GrowthLearningApi, video: GrowthClassroom
              }
          }
      }
 -    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
 -    AppPageScaffold(topBar = { GlassTopAppBar("在线学习", glass, scroll, ::back) }) { padding ->
+-        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
 +    val scroll = rememberCouiTopAppBarScrollBehavior()
-+    Scaffold(topBar = { GlassTopAppBar("在线学习", glass, scroll, ::back) }) { padding ->
-         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
++    PageScaffold(
++        title = "在线学习",
++        onBack = ::back,
++        scrollBehavior = scroll,
++    ) { page ->
++        Column(Modifier.fillMaxSize().padding(page.scaffold).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
              AndroidView(factory = { PlayerView(it).apply { this.player = player; setShowFastForwardButton(!video.record); setShowNextButton(false); setShowPreviousButton(false) } },
                  modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), update = { it.player = player; it.useController = !blocked })
+             GrowthStatus(if (video.record) "按实际播放保存学习进度" else "当前观看不记录新进度", if (video.record) "点击播放开始学习。可回看已观看部分，不能跳过尚未观看的内容。离开或切到后台会暂停。" else "该章节已完成，或课程尚未开始/已经结束。")
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthProfileScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthProfileScreen.kt
 index 05a51ddf..941ea70a 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthProfileScreen.kt
