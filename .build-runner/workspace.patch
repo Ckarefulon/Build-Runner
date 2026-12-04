@@ -3215,7 +3215,7 @@ index 750403b2..bd39e900 100644
          record.manifest.tools.asSequence()
              .filter { it.name !in record.disabledTools && it.definitionError() == null }
 diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolsScreen.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolsScreen.kt
-index 0872a223..1b502bcf 100644
+index 0872a223..1d8f4d21 100644
 --- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolsScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolsScreen.kt
 @@ -32,7 +32,7 @@ import com.xjtu.toolbox.ui.components.CouiPreferenceItem
@@ -3259,7 +3259,8 @@ index 0872a223..1b502bcf 100644
              EmptyState(
                  title = "插件不在了",
                  subtitle = "可能已经卸载了",
-                 modifier = Modifier.padding(padding),
+-                modifier = Modifier.padding(padding),
++                modifier = Modifier.padding(page.scaffold),
              )
 -            return@AppPageScaffold
 +            return@PageScaffold
