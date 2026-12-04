@@ -23,7 +23,7 @@ index 4ef88cba..cbc2fb5b 100644
 -      MARKET_R2_ACCESS_KEY_ID: ${{ secrets.MARKET_R2_ACCESS_KEY_ID }}
 -      MARKET_R2_SECRET_ACCESS_KEY: ${{ secrets.MARKET_R2_SECRET_ACCESS_KEY }}
 diff --git a/.gitignore b/.gitignore
-index 2383732c..61808a23 100644
+index 2383732c..dd613ca8 100644
 --- a/.gitignore
 +++ b/.gitignore
 @@ -2,7 +2,6 @@
@@ -34,6 +34,13 @@ index 2383732c..61808a23 100644
  .kotlin/
  /captures
  .externalNativeBuild
+@@ -66,3 +65,6 @@ plan.md
+ 
+ # 示例插件的签名私钥（演示用，不进仓库）
+ plugin/sample/signing/
++
++# ��ʱǨ�ƽű���ֻ�ڱ����ã�
++/.migrate/
 diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
 index 1bacb81a..fc05012b 100644
 --- a/CONTRIBUTING.md
@@ -12374,7 +12381,7 @@ index 583b7993..34108857 100644
          topBar = {
              GlassTopAppBar(
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/bus/BusScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/bus/BusScreen.kt
-index 5e1e78e3..477c4065 100644
+index 5e1e78e3..3ef5bd72 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/bus/BusScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/bus/BusScreen.kt
 @@ -73,7 +73,7 @@ import kotlin.time.Clock
@@ -12386,15 +12393,55 @@ index 5e1e78e3..477c4065 100644
  import top.yukonga.miuix.kmp.basic.Surface
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.theme.MiuixTheme
-@@ -118,7 +118,7 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
+@@ -90,7 +90,6 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
+     val vm: BusViewModel = viewModel { BusViewModel(source) }
+     val listState = rememberLazyStaggeredGridState()
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+-    val glass = rememberPageGlass()
+     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+     var showDeparted by rememberSaveable { mutableStateOf(false) }
+     val today = vm.dates.first()
+@@ -118,17 +117,18 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
          }
      }
  
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = { GlassTopAppBar(title = "校车查询", glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
-     ) { padding ->
-         val glassTop = padding.glassTop(glass)
+-        topBar = { GlassTopAppBar(title = "校车查询", glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
+-        BoxWithConstraints(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
++    PageScaffold(
++        title = "校车查询",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
++        BoxWithConstraints(Modifier.fillMaxSize()) {
+             val twoPane = maxWidth >= TWO_PANE_MIN_WIDTH && maxWidth > maxHeight
+             Row(Modifier.fillMaxSize()) {
+                 if (twoPane) {
+                     Column(
+                         Modifier.width(SIDE_PANE_WIDTH).fillMaxHeight().verticalScroll(rememberScrollState())
+-                            .padding(start = 16.dp, end = 8.dp, top = 8.dp + glassTop, bottom = 16.dp),
++                            .padding(start = 16.dp, end = 8.dp, top = 8.dp + page.top, bottom = 16.dp),
+                         verticalArrangement = Arrangement.spacedBy(10.dp),
+                     ) { BusFilters(vm, today, shown.size, narrowSearch = true) }
+                 }
+@@ -136,13 +136,13 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
+                     isRefreshing = vm.isLoading && vm.runs.isNotEmpty(),
+                     onRefresh = vm::load,
+                     scrollBehavior = scrollBehavior,
+-                    topPadding = glassTop,
++                    topPadding = page.top,
+                     modifier = Modifier.weight(1f).fillMaxHeight(),
+                 ) {
+                     AdaptiveCardGrid(
+                         modifier = Modifier.fillMaxSize().overScrollVertical(),
+                         state = listState,
+-                        contentPadding = PaddingValues(start = if (twoPane) 8.dp else 16.dp, end = 16.dp, top = 8.dp + glassTop, bottom = 16.dp),
++                        contentPadding = PaddingValues(start = if (twoPane) 8.dp else 16.dp, end = 16.dp, top = 8.dp + page.top, bottom = 16.dp),
+                         spacing = 10.dp,
+                     ) {
+                         if (!twoPane) {
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt
 index 559f2c36..eff22dbc 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt
@@ -12892,7 +12939,7 @@ index 861e959f..8aac1b4d 100644
              GlassTopAppBar(
                  title = "快速考勤流水",
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt
-index e8ed43e7..bf14775b 100644
+index e8ed43e7..ce34cfc6 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt
 @@ -1,6 +1,5 @@
@@ -12902,15 +12949,159 @@ index e8ed43e7..bf14775b 100644
  import androidx.compose.animation.*
  import androidx.compose.animation.core.animateFloatAsState
  import androidx.compose.foundation.ExperimentalFoundationApi
-@@ -164,7 +163,7 @@ fun VenueScreen(
+@@ -42,14 +41,8 @@ import com.xjtu.toolbox.ui.components.ErrorState
+ import com.xjtu.toolbox.ui.components.FullPageState
+ import com.xjtu.toolbox.ui.components.LoadingState
+ import com.xjtu.toolbox.ui.components.SkeletonList
+-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+ import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
+-import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
+-import com.xjtu.toolbox.ui.glass.glassBarColor
+-import com.xjtu.toolbox.ui.glass.glassSource
+-import com.xjtu.toolbox.ui.glass.glassTop
+-import com.xjtu.toolbox.ui.glass.rememberPageGlass
+-import com.xjtu.toolbox.ui.glass.withoutTop
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.util.todayOnCampus
+ import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
+ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+@@ -147,8 +140,6 @@ fun VenueScreen(
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+     // 和顶栏同级：选时段时场馆列表离开组合，返回后列表位置要和仍折叠着的顶栏对得上
+     val venueGridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
+-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
+-    val glass = rememberPageGlass()
+     // 「场馆预订」「我的订单」两个顶层标签共用的选中回调：标签行点击、
+     // 翻页器滑动停稳都会走这里，切到「我的订单」时顺带首次拉一页。
+     val onSelectTab: (Int) -> Unit = { index ->
+@@ -164,51 +155,44 @@ fun VenueScreen(
      }
      val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
      BackHandler(enabled = pageVisible.value && (selectedTab == 1 || vm.page == VenuePage.SlotSelection), onBack = navigateBack)
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             CouiPageTopAppBar(
-                 title = if (selectedTab == 1) "我的订单" else when (vm.page) {
+-        topBar = {
+-            CouiPageTopAppBar(
+-                title = if (selectedTab == 1) "我的订单" else when (vm.page) {
+-                    VenuePage.VenueList -> "场馆预订"
+-                    VenuePage.SlotSelection -> vm.selectedVenue?.name ?: "选择时段"
+-                },
+-                largeTitle = if (selectedTab == 1) "我的订单" else when (vm.page) {
+-                    VenuePage.VenueList -> "场馆预订"
+-                    VenuePage.SlotSelection -> vm.selectedVenue?.name ?: "选择时段"
+-                },
+-                color = glassBarColor(glass),
+-                pageBackdrop = couiPageBackdropFor(glass),
+-                scrollBehavior = scrollBehavior,
+-                navigationIcon = { com.xjtu.toolbox.ui.components.BackButton(navigateBack) },
+-                // 选日期挂在顶栏里，和顶栏一起做一整块玻璃，列表从它下面滚过去；
+-                // 「场馆预订 / 我的订单」
+-                bottomContent = {
+-                    CompositionLocalProvider(LocalOnGlassBar provides (glass != null)) {
+-                        Column {
+-                            com.xjtu.toolbox.ui.components.DockedPageTabs(
+-                                tabs = listOf("场馆预订", "我的订单"),
+-                                selectedTabIndex = selectedTab,
+-                                onTabSelected = onSelectTab,
++    PageScaffold(
++        title = if (selectedTab == 1) "我的订单" else when (vm.page) {
++            VenuePage.VenueList -> "场馆预订"
++            VenuePage.SlotSelection -> vm.selectedVenue?.name ?: "选择时段"
++        },
++        largeTitle = if (selectedTab == 1) "我的订单" else when (vm.page) {
++            VenuePage.VenueList -> "场馆预订"
++            VenuePage.SlotSelection -> vm.selectedVenue?.name ?: "选择时段"
++        },
++        scrollBehavior = scrollBehavior,
++        onBack = navigateBack,
++        // 选日期挂在顶栏里，和顶栏一起做一整块玻璃，列表从它下面滚过去；
++        // 「场馆预订 / 我的订单」
++        bottomContent = {
++            CompositionLocalProvider(LocalOnGlassBar provides (page.glass != null)) {
++                Column {
++                    com.xjtu.toolbox.ui.components.DockedPageTabs(
++                        tabs = listOf("场馆预订", "我的订单"),
++                        selectedTabIndex = selectedTab,
++                        onTabSelected = onSelectTab,
++                    )
++                    // 选时段时的日期条。放在下拉刷新外面，避免和横向选日抢手势
++                    val venue = vm.selectedVenue
++                    AnimatedVisibility(
++                        visible = selectedTab == 0 && vm.page == VenuePage.SlotSelection && venue != null,
++                    ) {
++                        if (venue != null) {
++                            DateSelector(
++                                selectedDate = vm.selectedDate,
++                                onDateChange = vm::selectDate,
++                                advanceDay = venue.advanceDay,
+                             )
+-                            // 选时段时的日期条。放在下拉刷新外面，避免和横向选日抢手势
+-                            val venue = vm.selectedVenue
+-                            AnimatedVisibility(
+-                                visible = selectedTab == 0 && vm.page == VenuePage.SlotSelection && venue != null,
+-                            ) {
+-                                if (venue != null) {
+-                                    DateSelector(
+-                                        selectedDate = vm.selectedDate,
+-                                        onDateChange = vm::selectDate,
+-                                        advanceDay = venue.advanceDay,
+-                                    )
+-                                }
+-                            }
+                         }
+                     }
+-                },
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++                }
++            }
++        },
++    ) { page ->
+ 
+         // 首次使用改为列表内非阻塞提示横幅，不再弹窗拦截首屏
+         val hintSummary = remember(canBook, source.canCancel, payHint) {
+@@ -234,10 +218,10 @@ fun VenueScreen(
+         Column(
+             Modifier
+                 .fillMaxSize()
+-                .padding(padding.withoutTop(glass))
+-                .glassSource(glass)
++                
++                
+         ) {
+-            // 列表各自把 glassTop 放进 contentPadding，底部让出悬浮切换条（tabContentPadding）
++            // 列表各自把 page.top 放进 contentPadding，底部让出悬浮切换条（tabContentPadding）
+             AppTabPager(
+                 pageCount = 2,
+                 selectedTabIndex = selectedTab,
+@@ -266,7 +250,7 @@ fun VenueScreen(
+                         canCancel = source.canCancel,
+                         modifier = Modifier.fillMaxSize(),
+                         scrollBehavior = scrollBehavior,
+-                        topPadding = glassTop,
++                        topPadding = page.top,
+                     )
+                 } else {
+                     AnimatedContent(
+@@ -303,7 +287,7 @@ fun VenueScreen(
+                                 },
+                                 modifier = Modifier.fillMaxSize(),
+                                 scrollBehavior = scrollBehavior,
+-                                topPadding = glassTop,
++                                topPadding = page.top,
+                             )
+ 
+                             VenuePage.SlotSelection -> SlotSelectionContent(
+@@ -320,7 +304,7 @@ fun VenueScreen(
+                                 selectable = canBook,
+                                 modifier = Modifier.fillMaxSize(),
+                                 scrollBehavior = scrollBehavior,
+-                                topPadding = glassTop,
++                                topPadding = page.top,
+                             )
+                         }
+                     }
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/yellowpage/YellowPageScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/yellowpage/YellowPageScreen.kt
 index 20bc203e..645e634e 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/yellowpage/YellowPageScreen.kt
@@ -15941,7 +16132,7 @@ index 3f69b569..82d66985 100644
                  com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
  
 diff --git a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/judge/JudgeListScreen.kt b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/judge/JudgeListScreen.kt
-index 53f78591..103d2025 100644
+index 53f78591..7e3fbddb 100644
 --- a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/judge/JudgeListScreen.kt
 +++ b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/judge/JudgeListScreen.kt
 @@ -35,7 +35,7 @@ import top.yukonga.miuix.kmp.basic.Card
@@ -15953,15 +16144,87 @@ index 53f78591..103d2025 100644
  import top.yukonga.miuix.kmp.basic.Surface
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.basic.TextButton
-@@ -67,7 +67,7 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
+@@ -65,26 +65,18 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
+         }
+     }
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-     val glass = rememberPageGlass()
+-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
+-    val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = title,
+-        topBar = {
+-            GlassTopAppBar(
+-                title = title,
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-                bottomContent = {
+-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
+-                        tabs = listOf("未评 (${vm.unfinished.size})", "已评 (${vm.finished.size})"),
+-                        selectedTabIndex = selectedTab,
+-                        onTabSelected = { selectedTab = it },
+-                    )
+-                },
++    PageScaffold(
++        title = title,
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++        bottomContent = {
++            com.xjtu.toolbox.ui.components.DockedPageTabs(
++                tabs = listOf("未评 (${vm.unfinished.size})", "已评 (${vm.finished.size})"),
++                selectedTabIndex = selectedTab,
++                onTabSelected = { selectedTab = it },
+             )
+         },
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    ) { page ->
+         // 未评 / 已评
+         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
+             tabs = listOf("未评 (${vm.unfinished.size})", "已评 (${vm.finished.size})"),
+@@ -95,9 +87,7 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
+         // 课程卡分两三列铺开（AdaptiveCardGrid），标签和「一键好评」这种控件限宽居中
+         Column(
+             Modifier
+-                .padding(padding.withoutTop(glass))
+                 .fillMaxSize()
+-                .glassSource(glass)
+         ) {
+             BackHandler(enabled = confirming) { confirming = false }
+             OverlayDialog(
+@@ -123,12 +113,12 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
+                 onRefresh = { vm.load(silent = true) },
+                 scrollBehavior = scrollBehavior,
+                 // 下拉指示器从玻璃顶栏（含标签行）下面出来
+-                topPadding = glassTop,
++                topPadding = page.top,
+                 modifier = Modifier.fillMaxSize(),
+             ) {
+                 when {
+-                    vm.isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) { SkeletonList(Modifier.fillMaxSize()) }
+-                    vm.errorMessage != null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) { ErrorState(message = vm.errorMessage.orEmpty(), onRetry = { vm.load() }, modifier = Modifier.fillMaxSize()) }
++                    vm.isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) { SkeletonList(Modifier.fillMaxSize()) }
++                    vm.errorMessage != null -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) { ErrorState(message = vm.errorMessage.orEmpty(), onRetry = { vm.load() }, modifier = Modifier.fillMaxSize()) }
+                     else -> AppTabPager(
+                         pageCount = 2,
+                         selectedTabIndex = selectedTab,
+@@ -137,7 +127,7 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
+                     ) { tab ->
+                         val list = if (tab == 0) vm.unfinished else vm.finished
+                         if (list.isEmpty()) {
+-                            FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
++                            FullPageState(Modifier.fillMaxSize().padding(top = page.top)) {
+                                 EmptyState(
+                                     title = if (tab == 0) "暂无待评课程" else "暂无已评课程",
+                                     subtitle = if (tab == 0) "本学期所有课程均已完成评教" else "尚未完成任何课程评教",
+@@ -148,7 +138,7 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
+                             com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid(
+                                 modifier = Modifier.fillMaxSize().overScrollVertical(),
+                                 spacing = 10.dp,
+-                                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + glassTop, bottom = 12.dp))
++                                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 12.dp))
+                             ) {
+                                 // 一键好评是「未评」列表的第一项，跟着列表滚
+                                 // 一键好评是「未评」列表的第一项，跟着列表滚。
 diff --git a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreScreen.kt b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreScreen.kt
 index dd043502..442a91ab 100644
 --- a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreScreen.kt
@@ -18546,14 +18809,15 @@ index 1e8a81ec..0b41ced5 100644
              follow.stable - follow.current()
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
 new file mode 100644
-index 00000000..a5efc728
+index 00000000..e6acd207
 --- /dev/null
 +++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,117 @@
 +package com.xjtu.toolbox.ui.glass
 +
 +import androidx.compose.foundation.layout.Box
 +import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.RowScope
 +import androidx.compose.foundation.layout.WindowInsets
 +import androidx.compose.foundation.layout.calculateEndPadding
 +import androidx.compose.foundation.layout.calculateStartPadding
@@ -18564,150 +18828,33 @@ index 00000000..a5efc728
 +import androidx.compose.ui.input.nestedscroll.nestedScroll
 +import androidx.compose.ui.platform.LocalLayoutDirection
 +import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.TextUnit
 +import androidx.compose.ui.unit.dp
 +import com.kyant.backdrop.backdrops.LayerBackdrop
 +import top.yukonga.miuix.kmp.basic.Scaffold
 +
 +/**
-+ * 一页的骨架：**只 hosting 正文和它的玻璃采样源，顶栏由外面的容器画**。
++ * **全仓唯一的页面骨架，也是唯一把顶栏画上屏的地方**（它内部调 [ShellTopBar]，别处不许调）。
 + *
-+ * 为什么顶栏不在这里：同一个 `PageScaffold` 服务两种页面——底栏上的格（顶栏由壳画，
-+ * 页面外面已经有一层）和压栈页（没有外层）。顶栏要是在这里画，底栏格就会出现两个顶栏。
-+ * 所以分工是：
++ * 页面只交内容，版式一律不选：
 + *
-+ * - **容器**（Android 的壳 / 压栈条目包装层，desktop 与 web 各自的宿主包装层）
-+ *   负责「这一页有没有顶栏、顶栏长什么样」——它调唯一的 [ShellTopBar]；
-+ * - **页面**（就这个 `PageScaffold`）负责正文、正文的玻璃采样源、以及正文该让出的顶部留白。
++ * - [title] / [largeTitle] / [subtitle]：标题本身。
++ * - [onBack]：传了就有返回键，标题让到它右边居左；不传就是底栏上的一格，没有上一级。
++ * - [actions] / [bottomContent]：交 lambda，所以依赖页面局部状态的按钮（校园卡的时间范围菜单、
++ *   成绩页的选择态）留在页面自己的作用域里，不必上抛。
++ * - [scrollBehavior]：正文接了这一份折叠行为，上滑就把大标题收成居中小标题；不传就钉住不动。
++ *   **折不折叠只有这一个判据，没有开关、没有第二种版式**——棋牌、阅读器那些钉住的页不传它。
 + *
-+ * 顶栏与采样源要配对，配在对的那一层：容器同时握着顶栏和页面的采样源
-+ * （玻璃时顶栏采的就是正文这一层），页面这里只把采样源录出来、把留白算准。
++ * 玻璃这一层也在这里配平：顶栏采的是正文这层（[glassSource]），正文的顶部留白按「见过的最高顶栏」
++ * 给（[glassTop]），折叠时用 [followTopBar] 在布局阶段补位移。这三件事本来是一对，
++ * 分开写必然对不上，所以只在这里做一次。
 + *
-+ * [topPadding] 由容器算好传进来（玻璃时是「见过的最高顶栏」，经典时是状态栏高度）；
-+ * 不传就走「没有顶栏」的留白。正文拿到的 [PageContentPadding.top] 直接填进列表的
-+ * `contentPadding` 即可。
++ * 首页那行问候是唯一自绘例外：它不是顶栏，用不上这里。
 + */
 +@Composable
 +fun PageScaffold(
-+    modifier: Modifier = Modifier,
-+    contentWindowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
-+    /** 正文的折叠行为；传了才跟着顶栏的可见高度走。不传 = 这一页不折叠。 */
-+    scrollBehavior: CouiTopBarScrollBehavior? = null,
-+    /** 正文顶部要留出的那一截（容器按顶栏量出来的）。 */
-+    topPadding: Dp = 0.dp,
-+    content: @Composable (PageContentPadding) -> Unit,
-+) {
-+    val glass = rememberPageGlass()
-+    Scaffold(
-+        modifier = modifier,
-+        contentWindowInsets = contentWindowInsets,
-+    ) { padding ->
-+        val bodyModifier = Modifier
-+            .fillMaxSize()
-+            .padding(padding)
-+            .glassSource(glass)
-+            .then(
-+                if (scrollBehavior != null) {
-+                    Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
-+                } else {
-+                    Modifier
-+                },
-+            )
-+        Box(bodyModifier) {
-+            content(PageContentPadding(top = topPadding, glass = glass, scaffold = padding))
-+        }
-+    }
-+}
-+
-+/**
-+ * 页面正文要用的留白：顶部那一截由容器按顶栏配好（[top]），其余沿用 Scaffold 给的。
-+ *
-+ * [scaffold] 是 Scaffold 原始那份（横向与底部安全区都在里面），极少数页要把整份
-+ * 传给嵌套容器时用得上；常规页面只取 [top] 填 `contentPadding`。
-+ */
-+class PageContentPadding(
-+    val top: Dp,
-+    /** 采样源；经典风格为 null。极少数页要自己再挂 `glassSource` 时才用得上。 */
-+    val glass: LayerBackdrop?,
-+    val scaffold: PaddingValues,
-+)
-+
-+/** 顶部换成容器配好的那一截，其余照 Scaffold 给的来（含横向与底部安全区）。 */
-+@Composable
-+fun PageContentPadding.toPaddingValues(): PaddingValues {
-+    val dir = LocalLayoutDirection.current
-+    return PaddingValues(
-+        start = scaffold.calculateStartPadding(dir),
-+        top = top,
-+        end = scaffold.calculateEndPadding(dir),
-+        bottom = scaffold.calculateBottomPadding(),
-+    )
-+}
-diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageTopBar.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageTopBar.kt
-new file mode 100644
-index 00000000..526acb8b
---- /dev/null
-+++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageTopBar.kt
-@@ -0,0 +1,114 @@
-+package com.xjtu.toolbox.ui.glass
-+
-+import androidx.compose.foundation.layout.RowScope
-+import androidx.compose.runtime.Composable
-+import androidx.compose.runtime.staticCompositionLocalOf
-+import androidx.compose.ui.unit.TextUnit
-+import com.xjtu.toolbox.ui.components.BackButton
-+
-+/**
-+ * 一页顶栏要画什么——页面**只交这个**，不自己上屏。
-+ *
-+ * 全仓只有 [ShellTopBar] 这一个绘制入口；原生底栏格、用户挑进底栏的子页、压栈打开的二级页，
-+ * 三种打开方式走的是同一条路，差别全落在这份内容里：
-+ *
-+ * - 返回键：底栏上的一格没有上一级，不传 [onBack]；压栈页传。
-+ * - 居左 / 居中、大标题 / 小标题：由 [ShellTopBar] 按「有没有返回键、正文有没有折叠行为」
-+ *   这一套测量自己表达，页面不用挑版式，也没有第二种顶栏可挑。
-+ *
-+ * actions 与 [bottomContent] 是 composable，所以页面里那些依赖页面局部状态的按钮
-+ * （校园卡的时间范围菜单、成绩页的选择态）留在页面自己的作用域里，不必上抛。
-+ */
-+class PageTopBarSpec(
-+    val title: String,
-+    /** 大标题与收起小标题不同时给；默认同 [title]。 */
-+    val largeTitle: String = title,
-+    /** 大标题下面的一行小字，收起时淡出。 */
-+    val subtitle: String? = null,
-+    /** 传了才有返回键，标题也因此让到它右边居左。 */
-+    val onBack: (() -> Unit)? = null,
-+    /** 覆盖默认返回键的图标/文字（如「关闭」）；null = 默认返回箭头。 */
-+    val navigationIcon: (@Composable () -> Unit)? = null,
-+    val actions: (@Composable RowScope.() -> Unit)? = null,
-+    /** 标题下面那一行：日程的分段控件、学辅的搜索 + 排序。 */
-+    val bottomContent: (@Composable () -> Unit)? = null,
-+    /** 正文的折叠行为；null = 这一页不折叠，标题固定在收起态。 */
-+    val scrollBehavior: CouiTopBarScrollBehavior? = null,
-+    val titleSize: TextUnit? = null,
-+)
-+
-+/**
-+ * 容器给页面准备的「顶栏投递箱」。页面把 [PageTopBarSpec] 放进来，容器取走自己画。
-+ *
-+ * 默认 null = 这一页不在任何会画顶栏的容器里（预览、独立渲染、测试）：页面交上来的东西
-+ * 没人接，也就不会冒出第二种样式，更不会崩。
-+ */
-+class TopBarBox {
-+    var spec: PageTopBarSpec? = null
-+}
-+
-+internal val LocalTopBarBox = staticCompositionLocalOf<TopBarBox?> { null }
-+
-+/**
-+ * 页面声明自己的顶栏 —— **不上屏**，只把内容交给画它的容器。
-+ *
-+ * 这就是 feature 里唯一该出现的那一行：不再有 `GlassTopAppBar` / `CouiPageTopAppBar` 调用，
-+ * 也就没有第三种样式、没有页面自绘分支可言。首页那行问候是唯一例外，它本来就不是顶栏。
-+ */
-+@Composable
-+fun PageTopBar(
 +    title: String,
++    modifier: Modifier = Modifier,
 +    largeTitle: String = title,
 +    subtitle: String? = null,
 +    onBack: (() -> Unit)? = null,
@@ -18716,8 +18863,11 @@ index 00000000..526acb8b
 +    bottomContent: (@Composable () -> Unit)? = null,
 +    scrollBehavior: CouiTopBarScrollBehavior? = null,
 +    titleSize: TextUnit? = null,
++    contentWindowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
++    content: @Composable (PageContentPadding) -> Unit,
 +) {
-+    LocalTopBarBox.current?.spec = PageTopBarSpec(
++    val glass = rememberPageGlass()
++    val spec = PageTopBarSpec(
 +        title = title,
 +        largeTitle = largeTitle,
 +        subtitle = subtitle,
@@ -18728,38 +18878,56 @@ index 00000000..526acb8b
 +        scrollBehavior = scrollBehavior,
 +        titleSize = titleSize,
 +    )
++    Scaffold(
++        modifier = modifier,
++        contentWindowInsets = contentWindowInsets,
++        topBar = { ShellTopBar(spec) },
++    ) { padding ->
++        val top = padding.glassTop(glass)
++        Box(
++            Modifier
++                .fillMaxSize()
++                .padding(padding.withoutTop(glass))
++                .glassSource(glass)
++                .then(
++                    if (scrollBehavior == null) {
++                        Modifier
++                    } else if (glass != null) {
++                        // 玻璃：正文跟着顶栏的可见高度走，只在布局阶段读
++                        Modifier
++                            .nestedScroll(scrollBehavior.nestedScrollConnection)
++                            .followTopBar({ top }, padding)
++                    } else {
++                        Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
++                    },
++                ),
++        ) {
++            content(PageContentPadding(top = top, glass = glass, scaffold = padding))
++        }
++    }
 +}
 +
 +/**
-+ * **全仓唯一的顶栏绘制入口**。容器（壳的 tab 容器、压栈页的条目容器）调它，页面不调。
-+ *
-+ * 只负责把 [PageTopBarSpec] 摊成一遍平台绘制，不判断「这是第几种样式」：
-+ * 有返回键就让出位置、没有就靠左；正文有折叠行为就上滑收，没有就钉住——
-+ * 都是同一套测量本来就能表达的位置差异，不为它们加参数、开分支。
++ * 页面正文要用的留白：顶部那一截由骨架按顶栏配好（[top]，玻璃时是「见过的最高顶栏」），
++ * 其余沿用 Scaffold 给的。直接拿去填列表的 `contentPadding` 就行。
 + */
++class PageContentPadding(
++    val top: Dp,
++    /** 采样源；经典风格为 null。极少数页要自己再挂 `glassSource` 时才用得上。 */
++    val glass: LayerBackdrop?,
++    /** Scaffold 原始那份（横向与底部安全区都在里面）。 */
++    val scaffold: PaddingValues,
++)
++
++/** 顶部换成骨架配好的那一截，其余照 Scaffold 给的来（含横向与底部安全区）。 */
 +@Composable
-+fun ShellTopBar(spec: PageTopBarSpec) {
-+    CouiPageTopAppBar(
-+        title = spec.title,
-+        largeTitle = spec.largeTitle,
-+        subtitle = spec.subtitle,
-+        scrollBehavior = spec.scrollBehavior,
-+        pageBackdrop = LocalCouiPageBackdrop.current,
-+        // 有返回键 = 压栈页：标题让到它右边居左。没有 = 底栏上的一格，标题靠左铺开。
-+        // 折叠与否由正文有没有接 behavior 决定，不另设版式开关。
-+        pinned = spec.onBack != null,
-+        titleSize = spec.titleSize,
-+        navigationIcon = {
-+            val custom = spec.navigationIcon
-+            if (custom != null) {
-+                custom()
-+            } else {
-+                val back = spec.onBack
-+                if (back != null) BackButton(back)
-+            }
-+        },
-+        actions = { spec.actions?.invoke(this) },
-+        bottomContent = { spec.bottomContent?.invoke() },
++fun PageContentPadding.toPaddingValues(): PaddingValues {
++    val dir = LocalLayoutDirection.current
++    return PaddingValues(
++        start = scaffold.calculateStartPadding(dir),
++        top = top,
++        end = scaffold.calculateEndPadding(dir),
++        bottom = scaffold.calculateBottomPadding(),
 +    )
 +}
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/markdown/CodeHighlight.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/markdown/CodeHighlight.kt
