@@ -926,7 +926,7 @@ index cbf01483..77ed6c68 100644
          LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
              contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthBusinessScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthBusinessScreen.kt
-index 0ec9fc76..ec977ed4 100644
+index 649d81cb..ec977ed4 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthBusinessScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthBusinessScreen.kt
 @@ -1,6 +1,5 @@
@@ -936,7 +936,117 @@ index 0ec9fc76..ec977ed4 100644
  import android.text.Html
  import androidx.activity.compose.BackHandler
  import androidx.compose.animation.*
-@@ -227,7 +226,7 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
+@@ -15,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material.icons.Icons
+ import androidx.compose.material.icons.outlined.Assignment
+ import androidx.compose.runtime.*
+-import androidx.compose.runtime.saveable.Saver
+ import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.platform.LocalContext
+@@ -30,13 +28,6 @@ import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.withContext
+-import kotlinx.serialization.json.Json
+-import kotlinx.serialization.json.JsonArray
+-import kotlinx.serialization.json.JsonObject
+-import kotlinx.serialization.json.JsonPrimitive
+-import kotlinx.serialization.json.jsonArray
+-import kotlinx.serialization.json.jsonObject
+-import kotlinx.serialization.json.jsonPrimitive
+ import top.yukonga.miuix.kmp.basic.*
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
+ import top.yukonga.miuix.kmp.utils.overScrollVertical
+@@ -121,31 +112,6 @@ internal class GrowthBusinessViewModel(private val manager: SessionManager, val
+ 
+ private data class GrowthDestination(val screen: String, val item: GrowthBusinessItem? = null, val instance: Int = 0)
+ 
+-/** 子页目标条目的 saveable 形态：整条压成 JSON 字符串。页面被压栈盖住时 miuix-nav 不组合后栈页，
+- *  普通 remember 会清零、destination 落回 "home"；存进 saveable 才能在回到栈顶时恢复子页（#751）。 */
+-private val growthItemSaver = Saver<GrowthBusinessItem?, String>(
+-    save = { item -> item?.let {
+-        JsonObject(mapOf(
+-            "title" to JsonPrimitive(it.title),
+-            "values" to JsonArray(it.values.map { pair -> JsonArray(listOf(JsonPrimitive(pair.first), JsonPrimitive(pair.second))) }),
+-            "raw" to it.raw,
+-        )).toString()
+-    } },
+-    restore = { text -> text?.let { t ->
+-        runCatching {
+-            val obj = Json.parseToJsonElement(t).jsonObject
+-            GrowthBusinessItem(
+-                obj["title"]?.jsonPrimitive?.content.orEmpty(),
+-                obj["values"]?.jsonArray.orEmpty().map { pair ->
+-                    val parts = pair.jsonArray
+-                    parts.getOrNull(0)?.jsonPrimitive?.content.orEmpty() to parts.getOrNull(1)?.jsonPrimitive?.content.orEmpty()
+-                },
+-                obj["raw"]?.jsonObject ?: JsonObject(emptyMap()),
+-            )
+-        }.getOrNull()
+-    } },
+-)
+-
+ private fun businessText(value: String): String = Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY).toString().trim()
+ 
+ @Composable
+@@ -175,27 +141,25 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
+     var query by rememberSaveable { mutableStateOf("") }
+     var selected by remember { mutableStateOf<GrowthBusinessItem?>(null) }
+     var action by remember { mutableStateOf<GrowthBusinessAction?>(null) }
+-    // 子页目标与实例号都要 saveable：被盖住再回栈顶时 miuix-nav 只保留 saveable 状态和 ViewModelStore，
+-    // 普通 remember 全部清零（destination 落回 "home"、序号归零还会撞回旧 ViewModel key）。
+-    var examination by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+-    var examInstance by rememberSaveable { mutableStateOf(0) }
+-    var questionnaire by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+-    var surveyInstance by rememberSaveable { mutableStateOf(0) }
+-    var psychometric by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+-    var psychometricInstance by rememberSaveable { mutableStateOf(0) }
+-    var evaluation by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+-    var evaluationInstance by rememberSaveable { mutableStateOf(0) }
+-    var learning by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+-    var learningInstance by rememberSaveable { mutableStateOf(0) }
+-    var credit by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+-    var creditInstance by rememberSaveable { mutableStateOf(0) }
+-    var award by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+-    var awardInstance by rememberSaveable { mutableStateOf(0) }
+-    var counseling by rememberSaveable { mutableStateOf(false) }
+-    var counselingInstance by rememberSaveable { mutableStateOf(0) }
++    var examination by remember { mutableStateOf<GrowthBusinessItem?>(null) }
++    var examInstance by remember { mutableIntStateOf(0) }
++    var questionnaire by remember { mutableStateOf<GrowthBusinessItem?>(null) }
++    var surveyInstance by remember { mutableIntStateOf(0) }
++    var psychometric by remember { mutableStateOf<GrowthBusinessItem?>(null) }
++    var psychometricInstance by remember { mutableIntStateOf(0) }
++    var evaluation by remember { mutableStateOf<GrowthBusinessItem?>(null) }
++    var evaluationInstance by remember { mutableIntStateOf(0) }
++    var learning by remember { mutableStateOf<GrowthBusinessItem?>(null) }
++    var learningInstance by remember { mutableIntStateOf(0) }
++    var credit by remember { mutableStateOf<GrowthBusinessItem?>(null) }
++    var creditInstance by remember { mutableIntStateOf(0) }
++    var award by remember { mutableStateOf<GrowthBusinessItem?>(null) }
++    var awardInstance by remember { mutableIntStateOf(0) }
++    var counseling by remember { mutableStateOf(false) }
++    var counselingInstance by remember { mutableIntStateOf(0) }
+     val counselingApi = remember(vm, vm.ready) { vm.counselingApi() }
+-    var footprint by rememberSaveable(stateSaver = growthItemSaver) { mutableStateOf<GrowthBusinessItem?>(null) }
+-    var footprintInstance by rememberSaveable { mutableStateOf(0) }
++    var footprint by remember { mutableStateOf<GrowthBusinessItem?>(null) }
++    var footprintInstance by remember { mutableIntStateOf(0) }
+     val footprintApi = remember(vm, vm.ready) { vm.footprintApi() }
+     val povertyApi = remember(vm, vm.ready) { vm.povertyApi() }
+     val povertySurveyApi = remember(povertyApi) { povertyApi?.questionnaire() }
+@@ -234,9 +198,6 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
+         else -> GrowthDestination("home")
+     }
+     fun returnToList() {
+-        // 从考试页主动退出就是放弃：序号往前走一格，重进同一场考试拿一套新的 ViewModel，
+-        // 不会捡到 abandoned 锁死的旧实例（#751）。其它子页保持序号，重进同一记录接着填。
+-        if (destination.screen == "exam") examInstance++
+         counseling = false; footprint = null; award = null; learning = null; credit = null
+         evaluation = null; psychometric = null; questionnaire = null; examination = null; vm.load()
+     }
+@@ -265,7 +226,7 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
              else -> {
                  val glass = rememberPageGlass()
                  val scroll = rememberCouiTopAppBarScrollBehavior()
@@ -1032,17 +1142,62 @@ index 2ec5a662..ac2c0f97 100644
          LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
              contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthExamScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthExamScreen.kt
-index 38bd49fe..60a32245 100644
+index c0f1245f..60a32245 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthExamScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthExamScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,9 +1,9 @@
  package com.xjtu.toolbox.growth
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
  import android.os.SystemClock
  import android.text.Html
  import androidx.activity.compose.BackHandler
-@@ -98,7 +97,7 @@ internal fun GrowthExamScreen(api: GrowthExamApi, item: GrowthBusinessItem, inst
++import androidx.activity.compose.LocalActivity
+ import androidx.compose.foundation.layout.*
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.itemsIndexed
+@@ -35,16 +35,10 @@ internal class GrowthExamViewModel(private val api: GrowthExamApi, private val i
+     private var deadline = 0L
+     private var timer: Job? = null
+     private var abandoned = false
+-    /** 截止自动交卷由「可见的作答尝试」负责：页面在栈顶组合中才计时，被盖住时停表等回来再续。 */
+-    private var uiActive = false
+     fun stopTimer() { timer?.cancel(); timer = null }
+     fun abandon() { abandoned = true; stopTimer() }
+-    /** ViewModel 真正销毁才算最终放弃；被盖住离开组合不能走到这里（#751）。 */
+-    override fun onCleared() { abandon() }
+-    fun onScreenShown() { uiActive = true; resumeTimer() }
+-    fun onScreenHidden() { uiActive = false; stopTimer() }
+     fun resumeTimer() {
+-        if (!uiActive || abandoned || deadline <= 0 || paper == null || result != null || uncertain || timer?.isActive == true) return
++        if (abandoned || deadline <= 0 || paper == null || result != null || uncertain || timer?.isActive == true) return
+         timer = viewModelScope.launch {
+             while (result == null && !uncertain && !abandoned) {
+                 val now = SystemClock.elapsedRealtime()
+@@ -66,8 +60,6 @@ internal class GrowthExamViewModel(private val api: GrowthExamApi, private val i
+                 if (loaded.minutes > 0) {
+                     deadline = begin + loaded.minutes * 60_000L
+                     seconds = loaded.minutes * 60
+-                    // 卷子在页面被盖住后才到达时不启动计时（uiActive=false 拦下），
+-                    // 回栈顶 onScreenShown 续上，截止已过则当场补交，不在暗处代交（#816 审查）。
+                     resumeTimer()
+                 }
+             } catch (e: Exception) { uncertain = true; error = "本次考试可能已开始，不能再次取卷。请到学校考试记录核实。${failure(e)}" }
+@@ -98,19 +90,14 @@ private fun examText(value: String) = Html.fromHtml(value, Html.FROM_HTML_MODE_L
+ internal fun GrowthExamScreen(api: GrowthExamApi, item: GrowthBusinessItem, instanceKey: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
+     val id = item.raw["WJDM"].growthText()
+     val vm: GrowthExamViewModel = viewModel(key = "exam_$instanceKey") { GrowthExamViewModel(api, id) }
+-    // 被盖住离开组合只停 UI 计时：学校按截止时间计时照走，回到栈顶接着算（#751）。
+-    // 截止自动交卷只在页面可见时进行——卷子晚到、页面被盖住时不会在暗处代交，
+-    // 回到栈顶若截止已过则当场补交，用户在场看到结果（#816 审查）。
+-    // 放弃只发生在用户点「确认离开」和 ViewModel 销毁（onCleared）时。
+-    DisposableEffect(vm) { vm.onScreenShown(); onDispose { vm.onScreenHidden() } }
++    val activity = LocalActivity.current
++    DisposableEffect(vm) { vm.resumeTimer(); onDispose { if (activity?.isChangingConfigurations == true) vm.stopTimer() else vm.abandon() } }
+     var confirm by remember { mutableStateOf(false) }
+     var leave by remember { mutableStateOf(false) }
+-    // 倒计时归零自动交卷成功后，开着的手动交卷/离开弹窗自己收起（#751）。
+-    LaunchedEffect(vm.result) { if (vm.result != null) { confirm = false; leave = false } }
      fun back() { if (vm.started && vm.result == null) leave = true else onBack() }
      BackHandler { back() }
      val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
@@ -19278,7 +19433,7 @@ index c2fb56bc..a352d8f4 100644
      NAV_STYLE,
  
 diff --git a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsScreen.kt b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsScreen.kt
-index 8fe156e3..fbad22ac 100644
+index 8fe156e3..44c91c6c 100644
 --- a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsScreen.kt
 +++ b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsScreen.kt
 @@ -1,7 +1,5 @@
@@ -19426,51 +19581,134 @@ index 8fe156e3..fbad22ac 100644
                  },
              ) {
                  groups.getOrNull(shownGroup)?.let { group ->
-@@ -659,7 +634,7 @@ private fun SettingsHome(
+@@ -657,26 +632,12 @@ private fun SettingsHome(
+     modifier: Modifier = Modifier,
+ ) {
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-     val glass = rememberPageGlass()
+-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
+-    val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
++    PageScaffold(
          modifier = modifier,
-         topBar = {
-             CouiPageTopAppBar(
-@@ -684,7 +659,7 @@ private fun SettingsHome(
+-        topBar = {
+-            CouiPageTopAppBar(
+-                title = "设置",
+-                largeTitle = "设置",
+-                color = glassBarColor(glass),
+-                pageBackdrop = couiPageBackdropFor(glass),
+-                scrollBehavior = scrollBehavior,
+-                navigationIcon = {
+-                    CouiToolbarActionButton(onClick = onBack) {
+-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+-                    }
+-                }
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++        title = "设置",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+ 
+         // 宽屏：左栏组名列表 + 右栏选中组。选中项 rememberSaveable，跨旋转不丢。
+         var selectedGroup by rememberSaveable { mutableIntStateOf(0) }
+@@ -684,9 +645,9 @@ private fun SettingsHome(
              com.xjtu.toolbox.ui.adaptive.TwoPane(
                  modifier = Modifier
                      .fillMaxSize()
 -                    .background(pageBackgroundColor)
+-                    .padding(padding.withoutTop(glass))
+-                    .glassSource(glass),
 +                    .background(MiuixTheme.colorScheme.surface)
-                     .padding(padding.withoutTop(glass))
-                     .glassSource(glass),
++                    
++                    ,
                  listWidth = 240.dp,
-@@ -731,7 +706,7 @@ private fun SettingsHome(
+                 list = {
+                     Column(
+@@ -695,7 +656,7 @@ private fun SettingsHome(
+                             .overScrollVertical()
+                             .verticalScroll(rememberScrollState()).tabContentBottomPadding()
+                     ) {
+-                        Spacer(Modifier.height(glassTop + 8.dp))
++                        Spacer(Modifier.height(page.top + 8.dp))
+                         SettingsCard {
+                             groups.forEachIndexed { i, group ->
+                                 BasicComponent(
+@@ -713,11 +674,10 @@ private fun SettingsHome(
+                     Column(
+                         Modifier
+                             .fillMaxSize()
+-                            .nestedScroll(scrollBehavior.nestedScrollConnection)
+                             .overScrollVertical()
+                             .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
+                     ) {
+-                        Spacer(Modifier.height(glassTop))
++                        Spacer(Modifier.height(page.top))
+                         groups[selectedGroup.coerceIn(groups.indices)].body()
+                         Spacer(Modifier.height(16.dp))
+                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+@@ -730,14 +690,13 @@ private fun SettingsHome(
+                     .fillMaxSize()
                      // 采样源必须挂在滚动之前：挂在 verticalScroll 后面录下的是整条跟着滚的长内容，
                      // 不是屏幕上这块视口，顶栏按屏幕位置采样就对不上，只剩透明没有模糊
-                     .glassSource(glass)
+-                    .glassSource(glass)
 -                    .background(pageBackgroundColor)
+-                    .nestedScroll(scrollBehavior.nestedScrollConnection)
++                    
 +                    .background(MiuixTheme.colorScheme.surface)
-                     .nestedScroll(scrollBehavior.nestedScrollConnection)
                      .overScrollVertical()
                      .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
-@@ -759,7 +734,7 @@ private fun SettingsHome(
+-                    .padding(padding.withoutTop(glass))
++                    
+             ) {
+-                Spacer(Modifier.height(glassTop + 8.dp))
++                Spacer(Modifier.height(page.top + 8.dp))
+                 SettingsCard {
+                     groups.forEachIndexed { i, group ->
+                         ArrowPreference(
+@@ -758,34 +717,19 @@ private fun SettingsHome(
+ @Composable
  private fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             CouiPageTopAppBar(
-                 title = title,
-@@ -779,7 +754,7 @@ private fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composa
+-        topBar = {
+-            CouiPageTopAppBar(
+-                title = title,
+-                largeTitle = title,
+-                color = glassBarColor(glass),
+-                pageBackdrop = couiPageBackdropFor(glass),
+-                scrollBehavior = scrollBehavior,
+-                navigationIcon = {
+-                    CouiToolbarActionButton(onClick = onBack) {
+-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+-                    }
+-                }
+-            )
+-        }
+-    ) { padding ->
++    PageScaffold(
++        title = title,
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         Column(
              modifier = Modifier
                  .fillMaxSize()
-                 .glassSource(glass)
+-                .glassSource(glass)
 -                .background(pageBackgroundColor)
+-                .nestedScroll(scrollBehavior.nestedScrollConnection)
 +                .background(MiuixTheme.colorScheme.surface)
-                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                  .overScrollVertical()
                  .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior))
+-                .padding(padding.withoutTop(glass))
+         ) {
+-            Spacer(Modifier.height(padding.glassTop(glass)))
++            Spacer(Modifier.height(page.top))
+             content()
+             Spacer(Modifier.height(16.dp))
+             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
 diff --git a/feature/webvpn/src/commonMain/kotlin/com/xjtu/toolbox/webvpn/WebVpnConverterScreen.kt b/feature/webvpn/src/commonMain/kotlin/com/xjtu/toolbox/webvpn/WebVpnConverterScreen.kt
 index a19af7fd..b68026bc 100644
 --- a/feature/webvpn/src/commonMain/kotlin/com/xjtu/toolbox/webvpn/WebVpnConverterScreen.kt
