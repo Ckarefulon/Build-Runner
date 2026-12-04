@@ -17559,6 +17559,166 @@ index 10803aad..2fb592c3 100644
                  // 休闲游戏两两并排做成大卡：分数就是它们的全部，所以最高分放大当主角
                  arcade.filter { canOpen(it.route) }.chunked(2).forEachIndexed { i, pair ->
                      if (i > 0) Spacer(Modifier.height(12.dp))
+diff --git a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/g2048/Gpa2048Screen.kt b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/g2048/Gpa2048Screen.kt
+index 7ae68587..125b7344 100644
+--- a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/g2048/Gpa2048Screen.kt
++++ b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/g2048/Gpa2048Screen.kt
+@@ -67,7 +67,7 @@ import com.xjtu.toolbox.game.ui.RestartConfirmMenu
+ import com.xjtu.toolbox.game.ui.rememberLeaveGuard
+ import com.xjtu.toolbox.game.ui.ScoreCard
+ import com.xjtu.toolbox.ui.adaptive.readableWidth
+-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+ import com.xjtu.toolbox.ui.rememberHaptics
+ import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+@@ -227,32 +227,23 @@ fun Gpa2048Screen(onBack: () -> Unit) {
+     }
+     BackHandler(enabled = confirmRestart) { confirmRestart = false }
+ 
+-    Scaffold(
+-        topBar = {
+-            // 不滚动的页面，大标题只占地方；透明才和页面连成一片
+-            // 棋盘是自绘的不透明画面，不上页面采样层，顶栏用页面底色（Scaffold 的 surface，
+-            // 和原来透明顶栏看到的一致）；按钮材质采这层底色，没有页面采样源也不会崩。
+-            CouiPageTopAppBar(
+-                title = "GPA 2048",
+-                navigationIcon = {
++    PageScaffold(
++        title = "GPA 2048",
++        navigationIcon = {
+                     LeaveButton(inProgress, leave::request)
+                 },
+-                color = MiuixTheme.colorScheme.surface,
+-                pinned = true,
+-                actions = {
++        actions = {
+                     if (Leaderboard.enabled) {
+                         CouiToolbarActionButton(onClick = { Leaderboard.openRanking(GameIds.G2048) }) {
+                             Icon(Icons.Default.EmojiEvents, contentDescription = "排行榜")
+                         }
+                     }
+                 },
+-            )
+-        },
+-    ) { padding ->
++    ) { page ->
+         Column(
+             Modifier
+                 .fillMaxSize()
+-                .padding(padding)
++                .padding(page.scaffold)
+                 .readableWidth()
+                 .onKeyEvent { event ->
+                     val direction = when (event.key) {
+diff --git a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/go/GoScreen.kt b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/go/GoScreen.kt
+index f67f2acf..763a2f6d 100644
+--- a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/go/GoScreen.kt
++++ b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/go/GoScreen.kt
+@@ -73,7 +73,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
+ import top.yukonga.miuix.kmp.basic.Scaffold
+ import top.yukonga.miuix.kmp.basic.Text
+ import top.yukonga.miuix.kmp.basic.TextButton
+-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import top.yukonga.miuix.kmp.overlay.OverlayDialog
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
+ import kotlin.math.roundToInt
+@@ -109,17 +109,11 @@ fun GoScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
+     }
+     val leave = rememberLeaveGuard(inProgress) { match.leave(); onBack() }
+ 
+-    Scaffold(
+-        topBar = {
+-            CouiPageTopAppBar(
+-                title = "围棋",
+-                navigationIcon = { LeaveButton(inProgress, leave::request) },
+-                color = MiuixTheme.colorScheme.background,
+-                pinned = true,
+-            )
+-        },
+-    ) { padding ->
+-        Column(Modifier.fillMaxSize().padding(padding)) {
++    PageScaffold(
++        title = "围棋",
++        navigationIcon = { LeaveButton(inProgress, leave::request) },
++    ) { page ->
++        Column(Modifier.fillMaxSize().padding(page.scaffold)) {
+             // 联机这一格只有在平台提供联机入口时才出现（Web 没有 BLE ⇒ 只剩同屏双人，
+             // 单一模式不必占一条切换栏）。
+             if (onlineLobby != null) {
+diff --git a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/gomoku/GomokuScreen.kt b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/gomoku/GomokuScreen.kt
+index 6f5cc44e..b68bebb9 100644
+--- a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/gomoku/GomokuScreen.kt
++++ b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/gomoku/GomokuScreen.kt
+@@ -83,7 +83,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
+ import top.yukonga.miuix.kmp.basic.Scaffold
+ import top.yukonga.miuix.kmp.basic.Text
+ import top.yukonga.miuix.kmp.basic.TextButton
+-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
+ 
+ /**
+@@ -244,17 +244,11 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
+     val leave = rememberLeaveGuard(inProgress) { online.leave(); onBack() }
+     val leaveSubtitle = if (isOnline) "联机对局中，退出会断开连接" else "已下 ${ui.board.moveCount()} 手"
+ 
+-    Scaffold(
+-        topBar = {
+-            CouiPageTopAppBar(
+-                title = "五子棋",
+-                navigationIcon = { LeaveButton(inProgress, leave::request) },
+-                color = MiuixTheme.colorScheme.background,
+-                pinned = true,
+-            )
+-        },
+-    ) { padding ->
+-        Column(Modifier.fillMaxSize().padding(padding)) {
++    PageScaffold(
++        title = "五子棋",
++        navigationIcon = { LeaveButton(inProgress, leave::request) },
++    ) { page ->
++        Column(Modifier.fillMaxSize().padding(page.scaffold)) {
+             AppSegmentedTabs(
+                 // 联机这一格只有在平台提供联机入口时才出现（Web 没有 BLE ⇒ 只有前两格）。
+                 tabs = if (onlineLobby != null) listOf("人机对战", "同屏双人", "联机对战") else listOf("人机对战", "同屏双人"),
+diff --git a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/xiangqi/XiangqiScreen.kt b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/xiangqi/XiangqiScreen.kt
+index d8446ec4..d08b6e78 100644
+--- a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/xiangqi/XiangqiScreen.kt
++++ b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/xiangqi/XiangqiScreen.kt
+@@ -86,7 +86,7 @@ import top.yukonga.miuix.kmp.basic.Button
+ import top.yukonga.miuix.kmp.basic.Scaffold
+ import top.yukonga.miuix.kmp.basic.Text
+ import top.yukonga.miuix.kmp.basic.TextButton
+-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import top.yukonga.miuix.kmp.overlay.OverlayDialog
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
+ 
+@@ -161,17 +161,11 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
+     }
+     val leave = rememberLeaveGuard(inProgress) { match.leave(); onBack() }
+ 
+-    Scaffold(
+-        topBar = {
+-            CouiPageTopAppBar(
+-                title = "象棋",
+-                color = MiuixTheme.colorScheme.background,
+-                pinned = true,
+-                navigationIcon = { LeaveButton(inProgress, leave::request) },
+-            )
+-        },
+-    ) { padding ->
+-      Column(Modifier.fillMaxSize().padding(padding)) {
++    PageScaffold(
++        title = "象棋",
++        navigationIcon = { LeaveButton(inProgress, leave::request) },
++    ) { page ->
++      Column(Modifier.fillMaxSize().padding(page.scaffold)) {
+         // 联机这一格只有在平台提供联机入口时才出现（Web 没有 BLE ⇒ 只剩同屏双人，
+         // 单一模式不必占一条切换栏）。
+         if (onlineLobby != null) {
 diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt
 index 1f7072b4..96571680 100644
 --- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt
