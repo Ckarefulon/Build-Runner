@@ -12783,7 +12783,7 @@ index 9805de04..032900d4 100644
      fun markSeen(kind: ReminderKind, ids: Collection<String>) = synchronized(LOCK) {
          if (ids.isEmpty()) return@synchronized
 diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
-index a803e6bc..f737d399 100644
+index a803e6bc..c79d8a7a 100644
 --- a/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
 +++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
 @@ -71,11 +71,10 @@ import com.xjtu.toolbox.ui.components.FullPageState
@@ -12833,11 +12833,13 @@ index a803e6bc..f737d399 100644
 +    ) { page ->
          PageBottomTabsHost(tabs = tabs, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) {
 -            Box(Modifier.padding(padding.withoutTop(glass)).fillMaxSize().glassSource(glass)) {
-+            Box(Modifier.fillMaxSize()) {
-                 AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) { page ->
+-                AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) { page ->
 -                    val listPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + glassTop, bottom = 16.dp))
+-                    if (page == 0) {
++            Box(Modifier.fillMaxSize()) {
++                AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) { tabIndex ->
 +                    val listPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 16.dp))
-                     if (page == 0) {
++                    if (tabIndex == 0) {
                          AppPullToRefresh(
                              isRefreshing = vm.refreshing,
                              onRefresh = { vm.reload(silent = true) },
@@ -14828,7 +14830,7 @@ index 559f2c36..eff22dbc 100644
          topBar = {
              CouiPageTopAppBar(
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/coupon/CouponScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/coupon/CouponScreen.kt
-index 4a14257c..12a13a06 100644
+index 4a14257c..767f0d56 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/coupon/CouponScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/coupon/CouponScreen.kt
 @@ -54,7 +54,7 @@ import top.yukonga.miuix.kmp.basic.Button
@@ -14897,13 +14899,16 @@ index 4a14257c..12a13a06 100644
                  modifier = Modifier.fillMaxSize(),
              ) {
                  // 四个分类左右滑动切换，和别的分段标签页一样用 AppTabPager。
-@@ -130,11 +122,11 @@ fun CouponScreen(
+@@ -128,13 +120,13 @@ fun CouponScreen(
+                     selectedTabIndex = filterIndex,
+                     onTabSelected = { vm.selectFilter(CouponFilter.entries[it]) },
                      modifier = Modifier.fillMaxSize(),
-                 ) { page ->
+-                ) { page ->
++                ) { tabPage ->
                  when {
 -                    page != filterIndex -> SkeletonList(Modifier.fillMaxSize().padding(top = glassTop), rowHeight = 96.dp)
 -                    vm.isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
-+                    page != filterIndex -> SkeletonList(Modifier.fillMaxSize().padding(top = page.top), rowHeight = 96.dp)
++                    tabPage != filterIndex -> SkeletonList(Modifier.fillMaxSize().padding(top = page.top), rowHeight = 96.dp)
 +                    vm.isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) {
                          SkeletonList(Modifier.fillMaxSize(), rowHeight = 96.dp)
                      }
@@ -17004,7 +17009,7 @@ index dc5ce30f..462f5bf1 100644
          topBar = {
              GlassTopAppBar(
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
-index a4ebc1e2..ffbac9ae 100644
+index a4ebc1e2..a44c86c5 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
 +++ b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
 @@ -1,5 +1,7 @@
@@ -17059,7 +17064,7 @@ index a4ebc1e2..ffbac9ae 100644
          // 书架 / 全文库
          com.xjtu.toolbox.ui.components.PageBottomTabsHost(
              tabs = listOf("书架", "全文库"),
-@@ -156,10 +152,9 @@ fun Jiaocai1LibraryScreen(
+@@ -156,19 +152,18 @@ fun Jiaocai1LibraryScreen(
          ) {
          Column(
              Modifier
@@ -17072,15 +17077,18 @@ index a4ebc1e2..ffbac9ae 100644
          ) {
              AppTabPager(
                  pageCount = 2,
-@@ -167,7 +162,7 @@ fun Jiaocai1LibraryScreen(
+                 selectedTabIndex = selectedTab,
                  onTabSelected = { selectedTab = it },
                  modifier = Modifier.fillMaxSize(),
-             ) { page ->
+-            ) { page ->
 -                Box(Modifier.fillMaxSize().padding(top = glassTop)) {
+-                    when (page) {
++            ) { tabIndex ->
 +                Box(Modifier.fillMaxSize().padding(top = page.top)) {
-                     when (page) {
++                    when (tabIndex) {
                          0 -> Jiaocai1ShelfContent(vm, images, onOpenBook, onImportPdf)
                          else -> Jiaocai1BrowseContent(vm, images, onOpenBook)
+                     }
 diff --git a/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt b/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt
 index e1568de9..1e44782b 100644
 --- a/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt
