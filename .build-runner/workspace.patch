@@ -1511,7 +1511,7 @@ index 07cfd416..b58330f0 100644
          LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
              contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthScreen.kt
-index e2ffadf9..bd0d2106 100644
+index e2ffadf9..7b0e1ab1 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthScreen.kt
 @@ -1,6 +1,7 @@
@@ -1584,7 +1584,7 @@ index e2ffadf9..bd0d2106 100644
 -    ) { padding ->
 -        val top = padding.glassTop(glass)
 +    ) { page ->
-+        val top = page.top(glass)
++        val top = page.top
          AppPullToRefresh(isRefreshing = vm.loading && doc != null, onRefresh = { if (!vm.historyOpen) vm.reload() },
              scrollBehavior = scroll, topPadding = top,
 -            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
@@ -1593,7 +1593,7 @@ index e2ffadf9..bd0d2106 100644
                  contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = 24.dp),
                  verticalArrangement = Arrangement.spacedBy(16.dp)) {
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthServicesScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthServicesScreen.kt
-index 48c284fe..7e811a45 100644
+index 48c284fe..da2155a8 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthServicesScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthServicesScreen.kt
 @@ -1,5 +1,7 @@
@@ -1626,7 +1626,7 @@ index 48c284fe..7e811a45 100644
 +        onBack = onBack,
 +        scrollBehavior = scroll,
 +    ) { page ->
-+        val top = page.top(glass)
++        val top = page.top
          AppPullToRefresh(isRefreshing = vm.loading && directory != null, onRefresh = vm::refresh, scrollBehavior = scroll, topPadding = top,
 -            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
 +            modifier = Modifier.fillMaxSize()) {
@@ -15567,7 +15567,7 @@ index 91b3ed48..215e2f67 100644
  ## 开发
  
 diff --git a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt b/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt
-index cba34857..2c9f7ac5 100644
+index cba34857..bb384d81 100644
 --- a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt
 +++ b/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt
 @@ -1,6 +1,7 @@
@@ -15653,7 +15653,7 @@ index cba34857..2c9f7ac5 100644
 +
          ) {
 -            Spacer(Modifier.height(padding.glassTop(glass)))
-+            Spacer(Modifier.height(page.top(glass)))
++            Spacer(Modifier.height(page.top))
              ActiveAccountPanel(
                  account = activeAccount,
                  accountCount = accounts.size,
@@ -15735,7 +15735,7 @@ index 06dde2bb..b9f42d5d 100644
          ) {
              Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentSettingsPage.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentSettingsPage.kt
-index 912fc1fa..d28ec8b7 100644
+index 912fc1fa..cc07b499 100644
 --- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentSettingsPage.kt
 +++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentSettingsPage.kt
 @@ -1,5 +1,7 @@
@@ -15805,7 +15805,7 @@ index 912fc1fa..d28ec8b7 100644
 -                .padding(padding.withoutTop(glass)),
 -            listTopPadding = padding.glassTop(glass),
 +                ,
-+            listTopPadding = page.top(glass),
++            listTopPadding = page.top,
          )
      }
  }
