@@ -7884,10 +7884,10 @@ index f55f6cdd..11dbedad 100644
              }
          }
 diff --git a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-index bb5688c2..318476fd 100644
+index f521f835..318476fd 100644
 --- a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-@@ -37,20 +37,9 @@ object AppChangelog {
+@@ -37,21 +37,9 @@ object AppChangelog {
          "6.3.1" to VersionChangelog(
              items = listOf(
                  "🪶" to "图难于其易，为大于其细。",
@@ -7905,6 +7905,7 @@ index bb5688c2..318476fd 100644
 -                "📅" to "首次同步和下拉刷新都按节假日更新课表缓存；周视图同名同时段的系统日程可分别打开详情",
 -                "✨" to "学期总结点「去加载」后返回时继续查看原报告，并自动用最新数据重算；往期存档也会提示缺少的数据",
 -                "🤖" to "恢复平板竖屏悬浮底栏的小岱入口，提醒气泡跟随小岱球定位",
+-                "💡" to "新增首页小贴士，介绍如何留空分组名称来隐藏卡片组标题",
                  "🧩" to "安装、更新插件时立即弹窗，显示新旧版本、更新说明和进度",
                  "🛠️" to "修复连续点标签会停在原来那一页；修整一批代码扫描发现的小问题；校历原图会重新下载一次",
                  "👆" to "同一时间有几门课时，往那个格子里划只翻这几门课，课表不再跟着跳到隔壁周；首页和日程、学辅、我的的标题左右划就能换模块",
@@ -12783,7 +12784,7 @@ index 9805de04..032900d4 100644
      fun markSeen(kind: ReminderKind, ids: Collection<String>) = synchronized(LOCK) {
          if (ids.isEmpty()) return@synchronized
 diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
-index a803e6bc..c79d8a7a 100644
+index a803e6bc..c294a889 100644
 --- a/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
 +++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
 @@ -71,11 +71,10 @@ import com.xjtu.toolbox.ui.components.FullPageState
@@ -12808,7 +12809,11 @@ index a803e6bc..c79d8a7a 100644
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.basic.TextButton
  import top.yukonga.miuix.kmp.basic.TextField
-@@ -134,39 +133,35 @@ fun SsActivityScreen(
+@@ -130,43 +129,38 @@ fun SsActivityScreen(
+         }
+     }
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+-    val glass = rememberPageGlass()
      // 网页上办完（或取消）报名回来，重拉详情与「我的报名」
      val openWeb: (String) -> Unit = { url -> vm.markWebPending(); onOpenWeb(url) }
      androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshAfterWeb() }
@@ -17009,18 +17014,10 @@ index dc5ce30f..462f5bf1 100644
          topBar = {
              GlassTopAppBar(
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
-index a4ebc1e2..a44c86c5 100644
+index a4ebc1e2..d4e05ec9 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
 +++ b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
-@@ -1,5 +1,7 @@
- package com.xjtu.toolbox.jiaocai1
- 
-+import com.xjtu.toolbox.ui.glass.PageScaffold
-+
- import androidx.lifecycle.compose.collectAsStateWithLifecycle
- import com.xjtu.toolbox.ui.glass.tabContentPadding
- import com.xjtu.toolbox.platform.BackHandler
-@@ -85,7 +87,7 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
+@@ -85,7 +85,7 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
  import com.xjtu.toolbox.ui.components.AppSegmentedTabs
  import com.xjtu.toolbox.ui.components.AppTabPager
  import com.xjtu.toolbox.ui.glass.*
@@ -17029,66 +17026,15 @@ index a4ebc1e2..a44c86c5 100644
  import kotlin.time.Clock
  import com.xjtu.toolbox.nav.AppRoute
  import com.xjtu.toolbox.util.campusDateTimeOf
-@@ -129,24 +131,18 @@ fun Jiaocai1LibraryScreen(
+@@ -129,7 +129,7 @@ fun Jiaocai1LibraryScreen(
      var selectedTab by rememberSaveable { mutableIntStateOf(1) }
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      val glass = rememberPageGlass()
 -    AppPageScaffold(
--        topBar = {
--            GlassTopAppBar(
--                title = "教材全文",
--                glass = glass,
--                scrollBehavior = scrollBehavior,
--                onBack = onBack,
--                bottomContent = {
--                    com.xjtu.toolbox.ui.components.DockedPageTabs(
--                        tabs = listOf("书架", "全文库"),
--                        selectedTabIndex = selectedTab,
--                        onTabSelected = { selectedTab = it },
--                    )
--                },
-+    PageScaffold(
-+        title = "教材全文",
-+        onBack = onBack,
-+        scrollBehavior = scrollBehavior,
-+        bottomContent = {
-+            com.xjtu.toolbox.ui.components.DockedPageTabs(
-+                tabs = listOf("书架", "全文库"),
-+                selectedTabIndex = selectedTab,
-+                onTabSelected = { selectedTab = it },
-             )
-         },
--    ) { padding ->
--        val glassTop = padding.glassTop(glass)
-+    ) { page ->
-         // 书架 / 全文库
-         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-             tabs = listOf("书架", "全文库"),
-@@ -156,19 +152,18 @@ fun Jiaocai1LibraryScreen(
-         ) {
-         Column(
-             Modifier
--                .padding(padding.withoutTop(glass))
-+                
-                 .fillMaxSize()
--                .glassSource(glass)
--                .nestedScroll(scrollBehavior.nestedScrollConnection)
-+                
-         ) {
-             AppTabPager(
-                 pageCount = 2,
-                 selectedTabIndex = selectedTab,
-                 onTabSelected = { selectedTab = it },
-                 modifier = Modifier.fillMaxSize(),
--            ) { page ->
--                Box(Modifier.fillMaxSize().padding(top = glassTop)) {
--                    when (page) {
-+            ) { tabIndex ->
-+                Box(Modifier.fillMaxSize().padding(top = page.top)) {
-+                    when (tabIndex) {
-                         0 -> Jiaocai1ShelfContent(vm, images, onOpenBook, onImportPdf)
-                         else -> Jiaocai1BrowseContent(vm, images, onOpenBook)
-                     }
++    Scaffold(
+         topBar = {
+             GlassTopAppBar(
+                 title = "教材全文",
 diff --git a/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt b/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt
 index e1568de9..1e44782b 100644
 --- a/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt
@@ -25130,6 +25076,19 @@ index 8f7a82f1..4d2c9cac 100644
  }
  
  /**
+diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/tips/Tips.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/tips/Tips.kt
+index 14b9599d..1440aa43 100644
+--- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/tips/Tips.kt
++++ b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/tips/Tips.kt
+@@ -70,8 +70,6 @@ object Tips {
+             "图书馆座位列表里长按座位就能收藏；在座位图上先点选中再长按。", AppRoute.Library),
+         Tip("home-edit", TipKind.FEATURE, "首页卡片可以挪位置",
+             "卡片组布局下，长按首页空白处进入编辑，拖动卡片调整位置。"),
+-        Tip("home-group-title", TipKind.FEATURE, "首页卡片组可以隐藏标题",
+-            "长按首页空白处进入编辑，点组名打开「分组设置」。清空「分组名称」，点「确定」并退出编辑，标题行就会收起，给卡片留出更多空间。"),
+         Tip("pidai-proactive", TipKind.FEATURE, "小岱的提醒气泡可以调",
+             "小岱球头上的提醒气泡（上课、余额、考试、新成绩等）嫌多，可以在小岱页右上角设置的「主动提醒」里调频率或关掉。",
+             AppRoute.Agent, agentSettings = true, androidOnly = true),
 diff --git a/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt b/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt
 index 23b1e52f..790bcc89 100644
 --- a/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt
