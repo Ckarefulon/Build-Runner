@@ -18296,7 +18296,7 @@ index 8803ddc8..0596100f 100644
                  SwitchPreference(
                      title = "首页显示小贴士",
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/TextbookScreen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/TextbookScreen.kt
-index dc5ce30f..f4f28510 100644
+index dc5ce30f..b75ced8f 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/TextbookScreen.kt
 +++ b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/TextbookScreen.kt
 @@ -1,5 +1,7 @@
@@ -18369,15 +18369,19 @@ index dc5ce30f..f4f28510 100644
          ) {
              // 三栏顶上都是不滚动的检索框 / 分类条，整栏让出顶栏高度，不压到玻璃后面
              AppTabPager(
-@@ -187,7 +180,7 @@ fun TextbookScreen(
+@@ -186,9 +179,9 @@ fun TextbookScreen(
+                 selectedTabIndex = selectedTab,
                  onTabSelected = { selectedTab = it },
                  modifier = Modifier.fillMaxSize(),
-             ) { page ->
+-            ) { page ->
 -              Box(Modifier.fillMaxSize().padding(top = glassTop)) {
+-                when (page) {
++            ) { tabIndex ->
 +              Box(Modifier.fillMaxSize().padding(top = page.top)) {
-                 when (page) {
++                when (tabIndex) {
                      0 -> JiaocaiSearchContent(
                          source = source,
+                         termTextbooks = termTextbooks,
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
 index a4ebc1e2..d4e05ec9 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
