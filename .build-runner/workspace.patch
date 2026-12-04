@@ -645,6 +645,24 @@ index edfa56be..8c2b477f 100644
 +        store.get(id)?.let { store.upsert(it.copy(accountType = detected)) }
 +    }
  }
+diff --git a/app/src/main/java/com/xjtu/toolbox/agent/AndroidAgentHost.kt b/app/src/main/java/com/xjtu/toolbox/agent/AndroidAgentHost.kt
+index 295f3681..fdec4a5c 100644
+--- a/app/src/main/java/com/xjtu/toolbox/agent/AndroidAgentHost.kt
++++ b/app/src/main/java/com/xjtu/toolbox/agent/AndroidAgentHost.kt
+@@ -88,13 +88,6 @@ internal class AndroidAgentHost(
+     override suspend fun testMcp(config: AgentConfig): String =
+         com.xjtu.toolbox.agent.McpAgentTools(config, confirm = { _, _, _ -> false }).testConnection()
+ 
+-    /** 「我的」学生资料工具：公开字段直接读，个人级每次确认，敏感级不返回（#721）。 */
+-    override fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools =
+-        StudentInfoAgentTools(
+-            fetch = { com.xjtu.toolbox.profile.StudentInfoSource.fetch(loginState) },
+-            confirm = confirm,
+-        )
+-
+     override fun transport(): AgentTransport = SseAgentTransport()
+ 
+     // ── 登录态 ────────────────────────────────────────────────────────────────
 diff --git a/app/src/main/java/com/xjtu/toolbox/agent/PidaiHoverPanel.kt b/app/src/main/java/com/xjtu/toolbox/agent/PidaiHoverPanel.kt
 index 517ba5a5..c61dcf80 100644
 --- a/app/src/main/java/com/xjtu/toolbox/agent/PidaiHoverPanel.kt
@@ -680,6 +698,140 @@ index 517ba5a5..c61dcf80 100644
              enter = slideInVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { it },
              exit = slideOutVertically(tween(240)) { it },
              modifier = Modifier.align(Alignment.BottomCenter),
+diff --git a/app/src/main/java/com/xjtu/toolbox/agent/StudentInfoAgentTools.kt b/app/src/main/java/com/xjtu/toolbox/agent/StudentInfoAgentTools.kt
+deleted file mode 100644
+index 88fc0a08..00000000
+--- a/app/src/main/java/com/xjtu/toolbox/agent/StudentInfoAgentTools.kt
++++ /dev/null
+@@ -1,128 +0,0 @@
+-package com.xjtu.toolbox.agent
+-
+-import com.xjtu.toolbox.profile.StudentFieldLevel
+-import com.xjtu.toolbox.profile.StudentInfoDoc
+-import com.xjtu.toolbox.profile.StudentInfoPrivacy
+-import com.xjtu.toolbox.util.AppJson
+-import kotlinx.serialization.json.JsonArray
+-import kotlinx.serialization.json.JsonObject
+-import kotlinx.serialization.json.JsonPrimitive
+-import kotlinx.serialization.json.buildJsonObject
+-import kotlinx.serialization.json.contentOrNull
+-import kotlinx.serialization.json.jsonArray
+-import kotlinx.serialization.json.jsonObject
+-import kotlinx.serialization.json.jsonPrimitive
+-import kotlinx.serialization.json.put
+-
+-/**
+- * 小岱的学生资料工具 `student_info`（#721）：一个工具、一个参数（要读的字段名），分级放行——
+- * - 公开（学院、专业、班级、年级、辅导员……）：直接返回；
+- * - 个人（手机号、邮箱、宿舍、生源地……）：不进常驻上下文，每次读取都要用户在确认弹窗里同意，
+- *   弹窗写清要读哪些字段；返回的明文登记进 [StudentInfoMasking]，会话存档里存的是遮挡值；
+- * - 敏感（身份证号、家庭住址、家庭成员姓名与电话、血型、政治面貌、民族、宗教……）：永远不提供，
+- *   用户主动要也不给，只回「请到『我的』页自行查看」；认不出的字段一律按敏感处理。
+- *
+- * 工具描述只写有哪些字段、各属于哪一级，不写使用建议。
+- */
+-internal class StudentInfoAgentTools(
+-    /** 现取 ss 基本信息；null = 未登录成长支持或学校未开放。敏感字段不缓存，每次调用都现取。 */
+-    private val fetch: suspend () -> StudentInfoDoc?,
+-    /** 个人级字段的逐次确认；false = 用户拒绝。 */
+-    private val confirm: suspend (fields: List<String>) -> Boolean,
+-) : AgentTools {
+-
+-    /** 纯描述，只列字段与分级，不含任何字段值，也不写使用建议。 */
+-    private val description: String =
+-        "读取用户的学生基本信息（来自学校成长支持）。字段按隐私分三级：" +
+-            "公开：姓名、学号、学院、书院、专业、班级、年级、学制、校区、入学时间、辅导员、班主任，可直接返回；" +
+-            "个人：手机号、电子邮箱、宿舍、生源地等，每次读取都要用户在弹窗里同意；" +
+-            "敏感：身份证号、家庭住址、家庭成员的姓名与电话、血型、政治面貌、民族、宗教、教育经历等，以及任何没有列出的字段——永远不返回。"
+-
+-    override val toolDefinitions: String by lazy {
+-        val def = buildJsonObject {
+-            put("type", "function")
+-            put("function", buildJsonObject {
+-                put("name", TOOL)
+-                put("description", description)
+-                put("parameters", buildJsonObject {
+-                    put("type", "object")
+-                    put("properties", buildJsonObject {
+-                        put("fields", buildJsonObject {
+-                            put("type", "array")
+-                            put("items", buildJsonObject { put("type", "string") })
+-                            put("description", "要读的字段名列表，用「我的」页资料里的中文栏目名，如 [\"学院\",\"手机号\"]。")
+-                        })
+-                    })
+-                    put("required", JsonArray(listOf(JsonPrimitive("fields"))))
+-                })
+-            })
+-        }
+-        AppJson.encodeToString(JsonArray.serializer(), JsonArray(listOf(def)))
+-    }
+-
+-
+-    override fun rateLimitKeyOf(toolName: String): String? = if (toolName == TOOL) "ss_profile" else null
+-
+-    override suspend fun execute(name: String, argsJson: String): String {
+-        if (name != TOOL) return ToolReply.notFound("tool", name)
+-        val requested = runCatching {
+-            AppJson.parseToJsonElement(argsJson).jsonObject["fields"]?.jsonArray
+-                ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+-                .orEmpty()
+-        }.getOrDefault(emptyList())
+-        if (requested.isEmpty()) return ToolReply.missing("fields")
+-
+-        val doc = fetch() ?: return ToolReply.failed("student_info", "growth_profile_unavailable")
+-        val all = doc.parts.asSequence().flatMap { it.rows.asSequence() }.flatten().toList()
+-
+-        val matched = mutableListOf<Pair<String, com.xjtu.toolbox.profile.StudentInfoField>>()
+-        val sensitive = mutableListOf<String>()
+-        for (q in requested) {
+-            // 精确匹配优先（栏目名全等或字段码全等）；都找不到才模糊，且只在唯一命中时采用——
+-            // 「姓名」不能因为先扫到「辅导员姓名」就把辅导员的名字当用户的返回
+-            val hit = all.firstOrNull { f -> f.caption == q || f.code.equals(q, ignoreCase = true) }
+-                ?: all.filter { f -> f.caption.contains(q) || q.contains(f.caption) }
+-                    .takeIf { it.size == 1 }
+-                    ?.single()
+-            when {
+-                // 学校没返回这个栏目，或认不出：一律按敏感处理，不猜
+-                hit == null -> sensitive.add(q)
+-                hit.level == StudentFieldLevel.SENSITIVE -> sensitive.add(hit.caption)
+-                else -> matched.add(q to hit)
+-            }
+-        }
+-
+-        val public = matched.filter { it.second.level == StudentFieldLevel.PUBLIC }
+-        val personal = matched.filter { it.second.level == StudentFieldLevel.PERSONAL }
+-
+-        if (public.isEmpty() && personal.isEmpty() && sensitive.isEmpty()) {
+-            return ToolReply.empty("student_info")
+-        }
+-
+-        if (personal.isNotEmpty()) {
+-            if (!confirm(personal.map { it.second.caption })) {
+-                return "user_declined: true; note: 用户拒绝了读取这些个人信息；未执行。不要自行重试。"
+-            }
+-        }
+-
+-        return buildString {
+-            (public + personal).forEach { (q, field) ->
+-                append("${field.caption}：${field.value}\n")
+-                if (field.level == StudentFieldLevel.PERSONAL) {
+-                    // 明文进会话历史；存档（写盘）时经 StudentInfoMasking 换成遮挡值
+-                    StudentInfoMasking.record(field.value, StudentInfoPrivacy.maskValue(field.value))
+-                }
+-            }
+-            if (personal.isNotEmpty()) {
+-                append("note: 以上${personal.size}项是个人级字段，本次读取已经用户确认。\n")
+-            }
+-            if (sensitive.isNotEmpty()) {
+-                append("sensitive: ${sensitive.joinToString("、")}; note: 敏感信息不提供给小岱，请到「我的」页自行查看。\n")
+-            }
+-        }.trim()
+-    }
+-
+-    companion object {
+-        const val TOOL = "student_info"
+-    }
+-}
 diff --git a/app/src/main/java/com/xjtu/toolbox/auth/AppLoginState.kt b/app/src/main/java/com/xjtu/toolbox/auth/AppLoginState.kt
 index f24129d3..941f04b7 100644
 --- a/app/src/main/java/com/xjtu/toolbox/auth/AppLoginState.kt
@@ -927,6 +1079,27 @@ index e99b7460..36909b2d 100644
      companion object {
          internal const val FILE_NAME = "xjtu_credentials"
          /** 非敏感的应用设置（外观、协议、更新……），普通 SharedPreferences。 */
+diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthArchiveExport.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthArchiveExport.kt
+index 20774586..91da44ec 100644
+--- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthArchiveExport.kt
++++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthArchiveExport.kt
+@@ -36,15 +36,7 @@ internal fun writeGrowthArchive(output: OutputStream, data: GrowthBusinessPage)
+                 y += 12; text(section.title, bold = true, size = 14f)
+                 section.items.forEachIndexed { index, item ->
+                     if (section.items.size > 1) text("${index + 1}. ${item.title}", bold = true)
+-                    // 分级按字段名从严（#721）：敏感字段不进导出，个人级字段遮挡后再保存
+-                    item.values.forEach { (caption, value) ->
+-                        when (com.xjtu.toolbox.profile.StudentInfoPrivacy.levelOf(caption)) {
+-                            com.xjtu.toolbox.profile.StudentFieldLevel.SENSITIVE -> {}
+-                            com.xjtu.toolbox.profile.StudentFieldLevel.PERSONAL ->
+-                                text("$caption：${com.xjtu.toolbox.profile.StudentInfoPrivacy.maskValue(value)}")
+-                            com.xjtu.toolbox.profile.StudentFieldLevel.PUBLIC -> text("$caption：$value")
+-                        }
+-                    }
++                    item.values.forEach { (caption, value) -> text("$caption：$value") }
+                     y += 7
+                 }
+             }
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthAwardScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthAwardScreen.kt
 index cbf01483..77ed6c68 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthAwardScreen.kt
@@ -1338,17 +1511,19 @@ index 07cfd416..b58330f0 100644
          LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
              contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthScreen.kt
-index e2ffadf9..8e8cd764 100644
+index e2ffadf9..bd0d2106 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.growth
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import android.graphics.Bitmap
  import android.graphics.Canvas as AndroidCanvas
  import android.graphics.Paint
-@@ -37,7 +36,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
+@@ -37,7 +38,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
  import com.xjtu.toolbox.auth.LocalAuthExpiry
  import com.xjtu.toolbox.auth.SiteSession
  import com.xjtu.toolbox.nav.AppRoute
@@ -1356,7 +1531,15 @@ index e2ffadf9..8e8cd764 100644
  import com.xjtu.toolbox.ui.components.*
  import com.xjtu.toolbox.ui.glass.*
  import kotlinx.coroutines.delay
-@@ -75,7 +73,18 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit,
+@@ -53,7 +53,6 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit,
+     val authExpiry = LocalAuthExpiry.current
+     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(route, onBack) } }
+     BackHandler(vm.historyOpen) { vm.backFromHistory() }
+-    val glass = rememberPageGlass()
+     val scroll = rememberCouiTopAppBarScrollBehavior()
+     var signatureField by remember { mutableStateOf<GrowthField?>(null) }
+     var uploadField by rememberSaveable { mutableStateOf<String?>(null) }
+@@ -75,7 +74,18 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit,
                  if (it.moveToFirst()) it.getString(0) else null
              } }.getOrNull() ?: "附件", readBytes = {
                  context.contentResolver.openInputStream(uri)?.use { input ->
@@ -1376,20 +1559,52 @@ index e2ffadf9..8e8cd764 100644
                  } ?: error("无法读取所选文件")
              })
          }
-@@ -84,7 +93,7 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit,
+@@ -84,21 +94,20 @@ fun GrowthScreen(site: SiteSession, service: GrowthService, onBack: () -> Unit,
      val normalized = doc?.let { GrowthRules.normalized(service, vm.values, it.settings) }.orEmpty()
      val visible = doc?.fields.orEmpty().filter { GrowthRules.visible(service, it, normalized) }
      val listState = key(vm.historyOpen, vm.historyDetail != null) { rememberReportedLazyListState(scroll) }
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(title = if (vm.historyOpen) "登记历史" else service.title, glass = glass, scrollBehavior = scroll,
-                 onBack = { if (!vm.backFromHistory()) onBack() }, actions = {
+-        topBar = {
+-            GlassTopAppBar(title = if (vm.historyOpen) "登记历史" else service.title, glass = glass, scrollBehavior = scroll,
+-                onBack = { if (!vm.backFromHistory()) onBack() }, actions = {
+-                    if (!vm.historyOpen) IconButton(onClick = vm::reload, enabled = !vm.busy && !vm.loading) {
+-                        Icon(Icons.Outlined.Refresh, "刷新学校记录")
+-                    }
+-                })
++    PageScaffold(
++        title = if (vm.historyOpen) "登记历史" else service.title,
++        onBack = { if (!vm.backFromHistory()) onBack() },
++        scrollBehavior = scroll,
++        actions = {
++            if (!vm.historyOpen) IconButton(onClick = vm::reload, enabled = !vm.busy && !vm.loading) {
++                Icon(Icons.Outlined.Refresh, "刷新学校记录")
++            }
+         },
+-        bottomBar = { GrowthActions(vm, visible) },
+-    ) { padding ->
+-        val top = padding.glassTop(glass)
++    ) { page ->
++        val top = page.top(glass)
+         AppPullToRefresh(isRefreshing = vm.loading && doc != null, onRefresh = { if (!vm.historyOpen) vm.reload() },
+             scrollBehavior = scroll, topPadding = top,
+-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
++            modifier = Modifier.fillMaxSize()) {
+             LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = listState,
+                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = 24.dp),
+                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthServicesScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthServicesScreen.kt
-index 48c284fe..58214ec5 100644
+index 48c284fe..7e811a45 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthServicesScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthServicesScreen.kt
-@@ -22,7 +22,7 @@ import kotlinx.coroutines.CancellationException
+@@ -1,5 +1,7 @@
+ package com.xjtu.toolbox.growth
+ 
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
+ import android.widget.Toast
+ import androidx.compose.foundation.layout.*
+ import androidx.compose.foundation.lazy.LazyColumn
+@@ -22,7 +24,7 @@ import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.channels.Channel
  import kotlinx.coroutines.flow.receiveAsFlow
  import kotlinx.coroutines.launch
@@ -1398,15 +1613,26 @@ index 48c284fe..58214ec5 100644
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.theme.MiuixTheme
  import top.yukonga.miuix.kmp.utils.overScrollVertical
-@@ -103,7 +103,7 @@ fun GrowthServicesScreen(
+@@ -101,12 +103,15 @@ fun GrowthServicesScreen(
+         val native = nativeGrowthRoute(app)
+         if (native != null) onNavigate(native) else onOpenWeb(app.launchUrl)
      }
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
      val scroll = rememberCouiTopAppBarScrollBehavior()
 -    AppPageScaffold(topBar = { GlassTopAppBar(title = "成长支持", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
-+    Scaffold(topBar = { GlassTopAppBar(title = "成长支持", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
-         val top = padding.glassTop(glass)
+-        val top = padding.glassTop(glass)
++    PageScaffold(
++        title = "成长支持",
++        onBack = onBack,
++        scrollBehavior = scroll,
++    ) { page ->
++        val top = page.top(glass)
          AppPullToRefresh(isRefreshing = vm.loading && directory != null, onRefresh = vm::refresh, scrollBehavior = scroll, topPadding = top,
-             modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
+-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
++            modifier = Modifier.fillMaxSize()) {
+             val state = rememberReportedLazyListState()
+             LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = state,
+                 contentPadding = PaddingValues(top = top + 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthSpaceScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthSpaceScreen.kt
 index 16aeeb08..1482142b 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthSpaceScreen.kt
@@ -4004,10 +4230,18 @@ index 75f08be6..00000000
 -    }
 -}
 diff --git a/app/src/main/java/com/xjtu/toolbox/profile/ProfileTab.kt b/app/src/main/java/com/xjtu/toolbox/profile/ProfileTab.kt
-index 14f38ab4..c7f56856 100644
+index cb2105d0..c7f56856 100644
 --- a/app/src/main/java/com/xjtu/toolbox/profile/ProfileTab.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/profile/ProfileTab.kt
-@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
+@@ -9,7 +9,6 @@ import androidx.compose.animation.core.animateFloatAsState
+ import androidx.compose.animation.core.tween
+ import androidx.compose.foundation.ExperimentalFoundationApi
+ import androidx.compose.foundation.background
+-import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.combinedClickable
+ import androidx.compose.foundation.layout.*
+ import androidx.compose.foundation.rememberScrollState
+@@ -34,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
  import androidx.compose.ui.text.style.TextOverflow
  import androidx.compose.ui.unit.dp
  import com.xjtu.toolbox.auth.*
@@ -4015,7 +4249,15 @@ index 14f38ab4..c7f56856 100644
  import com.xjtu.toolbox.ui.components.AppCardColor
  import com.xjtu.toolbox.ui.components.ArrowPreference
  import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
-@@ -75,10 +76,7 @@ import com.xjtu.toolbox.account.ProfileHeroCard
+@@ -54,7 +54,6 @@ import kotlinx.coroutines.withContext
+ import top.yukonga.miuix.kmp.basic.Button
+ import top.yukonga.miuix.kmp.basic.ButtonDefaults
+ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+-import top.yukonga.miuix.kmp.basic.HorizontalDivider
+ import top.yukonga.miuix.kmp.basic.Icon
+ import top.yukonga.miuix.kmp.basic.IconButton
+ import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+@@ -77,10 +76,7 @@ import com.xjtu.toolbox.account.ProfileHeroCard
  import com.xjtu.toolbox.account.ProfileMenuGroup
  import com.xjtu.toolbox.account.ProfileMenuRow
  import com.xjtu.toolbox.account.ProfileTipsRow
@@ -4026,7 +4268,300 @@ index 14f38ab4..c7f56856 100644
  import com.xjtu.toolbox.account.profilePressOverlay
  import com.xjtu.toolbox.nav.AppRoute
  
-@@ -247,7 +245,6 @@ internal fun ProfileTab(
+@@ -89,19 +85,11 @@ import com.xjtu.toolbox.nav.AppRoute
+ // ══════════════════════════════════════════
+ 
+ /**
+- * 学籍档案卡。上半是 hello.xjtu.edu.cn 的学籍结构（字段缺失时整行不渲染——宁可少一行，
+- * 也不要出现"专业：—"这种占位），下半是成长支持「基本信息」的分级资料（#721）：
+- * 公开直接显示、个人遮挡点开看、敏感要系统验证且 60 秒自动隐藏。
+- * hello 资料取不到时卡片上半不渲染，但成长支持资料仍独立可用——两个站点互不阻断。
++ * 学籍档案卡。数据来自 hello.xjtu.edu.cn，字段缺失时整行不渲染——
++ * 宁可少一行，也不要出现"专业：—"这种占位。
+  */
+ @Composable
+-private fun ProfileInfoCard(
+-    p: com.xjtu.toolbox.hello.HelloProfile?,
+-    accountId: String,
+-    fetchStudentInfo: suspend () -> StudentInfoDoc?,
+-    onNavigate: (AppRoute) -> Unit,
+-    modifier: Modifier = Modifier,
+-) {
++private fun ProfileInfoCard(p: com.xjtu.toolbox.hello.HelloProfile, modifier: Modifier = Modifier) {
+     var expanded by rememberSaveable { mutableStateOf(false) }
+     Column(
+         modifier
+@@ -113,7 +101,7 @@ private fun ProfileInfoCard(
+             icon = Icons.Default.School,
+             tint = TINT_BLUE,
+             title = "学籍信息",
+-            subtitle = p?.departmentName?.takeIf { it.isNotBlank() },
++            subtitle = p.departmentName.takeIf { it.isNotBlank() },
+             trailingIcon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+             onClick = { expanded = !expanded },
+         )
+@@ -127,227 +115,28 @@ private fun ProfileInfoCard(
+                 ),
+                 verticalArrangement = Arrangement.spacedBy(8.dp),
+             ) {
+-                if (p != null) {
+-                    val rows = buildList {
+-                        p.departmentName.takeIf { it.isNotBlank() }?.let { add("学院" to it) }
+-                        p.academyName.takeIf { it.isNotBlank() }?.let { add("书院" to it) }
+-                        p.professionName.takeIf { it.isNotBlank() }?.let { add("专业" to it) }
+-                        p.className.takeIf { it.isNotBlank() }?.let { add("班级" to it) }
+-                        p.campusName.takeIf { it.isNotBlank() }?.let { add("校区" to it) }
+-                        if (p.grade > 0) {
+-                            val len = if (p.schoolingLen > 0) "（学制 ${p.schoolingLen} 年）" else ""
+-                            add("年级" to "${p.grade} 级$len")
+-                        }
+-                        p.enterSchoolDate.takeIf { it.isNotBlank() }?.let { add("入学" to it) }
+-                        p.cardId.takeIf { it.isNotBlank() }?.let { add("校园卡号" to it) }
+-                    }
+-                    rows.forEach { (label, value) -> InfoLine(label, value) }
+-
+-                    if (p.hasMentor()) {
+-                        Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-                            p.counselorName.takeIf { it.isNotBlank() }?.let { MentorLine("辅导员", it, p.counselorPhone) }
+-                            p.counselorOffice.takeIf { it.isNotBlank() }?.let { InfoLine("办公室", it) }
+-                            p.classTeacherName.takeIf { it.isNotBlank() }?.let { MentorLine("班主任", it, p.classTeacherPhone) }
+-                        }
+-                    }
+-                }
+-
+-                SsInfoSection(accountId, fetchStudentInfo, onNavigate)
+-            }
+-        }
+-    }
+-}
+-
+-/**
+- * 学籍卡下半：成长支持「基本信息 · 家庭成员 · 教育经历」的分级展示（#721）。
+- *
+- * - 数据每次展开都现取（敏感字段不写任何本地缓存）；
+- * - 公开字段直接显示；个人字段遮挡显示、点一下看完整；
+- * - 敏感字段默认收起，点「验证查看」走系统锁屏验证（指纹 / 密码），通过后重新现取再展示，
+- *   显示期间页面禁止截图（FLAG_SECURE），60 秒后自动隐藏；
+- * - 分级按字段名写死（见 [StudentInfoPrivacy]），认不出的字段一律按敏感。
+- */
+-@Composable
+-private fun SsInfoSection(
+-    accountId: String,
+-    fetchStudentInfo: suspend () -> StudentInfoDoc?,
+-    onNavigate: (AppRoute) -> Unit,
+-) {
+-    val context = LocalContext.current
+-    val scope = rememberCoroutineScope()
+-    // 状态全部绑账号：切换账号时销毁重建，旧账号的资料与验证状态不会带过来（#721 CodeRabbit）
+-    var loading by remember(accountId) { mutableStateOf(false) }
+-    var doc by remember(accountId) { mutableStateOf<StudentInfoDoc?>(null) }
+-    var error by remember(accountId) { mutableStateOf<String?>(null) }
+-    /** 敏感组是否已通过验证并展示；展示期间窗口加 FLAG_SECURE。 */
+-    var sensitiveRevealed by remember(accountId) { mutableStateOf(false) }
+-    /** 这次展示的锚点：再次验证会更新它，60 秒计时跟着重置。 */
+-    var revealedAt by remember(accountId) { mutableStateOf<Long?>(null) }
+-    /** 个人字段里被点开看完整的栏目名。 */
+-    var personalShown by remember(accountId) { mutableStateOf(setOf<String>()) }
+-
+-    fun load() {
+-        loading = true; error = null
+-        scope.launch {
+-            try {
+-                doc = fetchStudentInfo()
+-                error = if (doc == null) "暂时取不到成长支持资料，可能没登录统一认证" else null
+-            } catch (e: kotlinx.coroutines.CancellationException) {
+-                throw e
+-            } catch (e: Exception) {
+-                error = e.message?.take(80) ?: "取数失败"
+-            } finally {
+-                loading = false
+-            }
+-        }
+-    }
+-
+-    // 每次展开卡片 / 切换账号都重新现取：不做任何本地缓存
+-    LaunchedEffect(accountId) { load() }
+-
+-    // 敏感字段显示 60 秒后自动隐藏；重新验证会重置计时
+-    LaunchedEffect(revealedAt) {
+-        if (revealedAt != null) {
+-            kotlinx.coroutines.delay(60_000)
+-            sensitiveRevealed = false
+-            revealedAt = null
+-        }
+-    }
+-
+-    // 敏感字段展示期间禁止截图 / 概览（FLAG_SECURE）
+-    DisposableEffect(sensitiveRevealed) {
+-        var c: android.content.Context? = context
+-        while (c != null && c !is android.app.Activity && c is android.content.ContextWrapper) c = c.baseContext
+-        val window = (c as? android.app.Activity)?.window
+-        if (sensitiveRevealed) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+-        else window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+-        onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+-    }
+-
+-    val authLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+-        if (result.resultCode == android.app.Activity.RESULT_OK) {
+-            // 验证通过：重新现取再展示（每次查看都现取），并重置 60 秒计时
+-            scope.launch {
+-                loading = true
+-                try {
+-                    doc = fetchStudentInfo()
+-                    if (doc != null) {
+-                        sensitiveRevealed = true
+-                        revealedAt = android.os.SystemClock.elapsedRealtime()
+-                    } else {
+-                        error = "暂时取不到成长支持资料"
+-                    }
+-                } finally {
+-                    loading = false
+-                }
+-            }
+-        }
+-    }
+-
+-    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-        HorizontalDivider(thickness = 0.5.dp, color = MiuixTheme.colorScheme.dividerLine)
+-
+-        Row(verticalAlignment = Alignment.CenterVertically) {
+-            Text(
+-                "成长支持档案",
+-                style = MiuixTheme.textStyles.body2,
+-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+-                modifier = Modifier.weight(1f),
+-            )
+-            Text(
+-                "在「基本信息」里修改",
+-                style = MiuixTheme.textStyles.body2,
+-                color = MiuixTheme.colorScheme.primary,
+-                modifier = Modifier.clickable { onNavigate(AppRoute.GrowthBusiness("jbxxapp")) },
+-            )
+-        }
+-
+-        when {
+-            loading -> Text(
+-                "正在读取成长支持资料…",
+-                style = MiuixTheme.textStyles.body2,
+-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+-            )
+-            error != null -> Text(error!!, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error, modifier = Modifier.clickable { load() })
+-            doc == null -> {}
+-            else -> {
+-                val d = doc!!
+-                val base = d.parts.firstOrNull { !it.restricted }
+-                val restricted = d.parts.filter { it.restricted }
+-                val baseRows = base?.rows.orEmpty().flatten()
+-                val public = baseRows.filter { it.level == StudentFieldLevel.PUBLIC }
+-                val personal = baseRows.filter { it.level == StudentFieldLevel.PERSONAL }
+-                val baseSensitive = baseRows.filter { it.level == StudentFieldLevel.SENSITIVE }
+-
+-                public.forEach { InfoLine(it.caption, it.value) }
+-                personal.forEach { field ->
+-                    val shown = field.caption in personalShown
+-                    Row(
+-                        Modifier.fillMaxWidth().clickable {
+-                            personalShown = if (shown) personalShown - field.caption else personalShown + field.caption
+-                        },
+-                    ) {
+-                        InfoLabel(field.caption)
+-                        Text(
+-                            if (shown) field.value else StudentInfoPrivacy.maskValue(field.value),
+-                            style = MiuixTheme.textStyles.body2,
+-                            fontWeight = FontWeight.Medium,
+-                            modifier = Modifier.weight(1f),
+-                        )
+-                        Icon(
+-                            if (shown) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+-                            contentDescription = if (shown) "隐藏" else "显示",
+-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+-                            modifier = Modifier.padding(start = 6.dp).size(14.dp),
+-                        )
++                val rows = buildList {
++                    p.departmentName.takeIf { it.isNotBlank() }?.let { add("学院" to it) }
++                    p.academyName.takeIf { it.isNotBlank() }?.let { add("书院" to it) }
++                    p.professionName.takeIf { it.isNotBlank() }?.let { add("专业" to it) }
++                    p.className.takeIf { it.isNotBlank() }?.let { add("班级" to it) }
++                    p.campusName.takeIf { it.isNotBlank() }?.let { add("校区" to it) }
++                    if (p.grade > 0) {
++                        val len = if (p.schoolingLen > 0) "（学制 ${p.schoolingLen} 年）" else ""
++                        add("年级" to "${p.grade} 级$len")
+                     }
++                    p.enterSchoolDate.takeIf { it.isNotBlank() }?.let { add("入学" to it) }
++                    p.cardId.takeIf { it.isNotBlank() }?.let { add("校园卡号" to it) }
+                 }
++                rows.forEach { (label, value) -> InfoLine(label, value) }
+ 
+-                // 敏感组：基本信息里的敏感字段 + 家庭成员 + 教育经历，验证后才展开
+-                val hasSensitive = baseSensitive.isNotEmpty() || restricted.any { it.rows.isNotEmpty() }
+-                if (hasSensitive && !sensitiveRevealed) {
+-                    Row(
+-                        Modifier.fillMaxWidth().clickable {
+-                            val km = context.getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+-                            if (km == null || !km.isKeyguardSecure) {
+-                                error = "这台手机没设置锁屏密码或指纹，无法验证；请先在系统里设置锁屏"
+-                            } else {
+-                                val intent = km.createConfirmDeviceCredentialIntent("查看敏感信息", "验证后将显示身份证号、家庭成员等敏感字段，60 秒后自动隐藏")
+-                                authLauncher.launch(intent)
+-                            }
+-                        },
+-                        verticalAlignment = Alignment.CenterVertically,
+-                    ) {
+-                        Icon(Icons.Default.Lock, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(14.dp))
+-                        Text(
+-                            "敏感信息 · 点击验证后查看",
+-                            style = MiuixTheme.textStyles.body2,
+-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+-                            modifier = Modifier.padding(start = 6.dp),
+-                        )
++                if (p.hasMentor()) {
++                    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                        p.counselorName.takeIf { it.isNotBlank() }?.let { MentorLine("辅导员", it, p.counselorPhone) }
++                        p.counselorOffice.takeIf { it.isNotBlank() }?.let { InfoLine("办公室", it) }
++                        p.classTeacherName.takeIf { it.isNotBlank() }?.let { MentorLine("班主任", it, p.classTeacherPhone) }
+                     }
+                 }
+-                if (sensitiveRevealed) {
+-                    baseSensitive.forEach { InfoLine(it.caption, it.value, copyable = false) }
+-                    restricted.forEach { part ->
+-                        part.rows.forEachIndexed { index, row ->
+-                            if (part.rows.size > 1) {
+-                                Text(
+-                                    "${part.title} ${index + 1}",
+-                                    style = MiuixTheme.textStyles.body2,
+-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+-                                    modifier = Modifier.padding(top = 4.dp),
+-                                )
+-                            }
+-                            row.forEach { field -> InfoLine(field.caption, field.value, copyable = false) }
+-                        }
+-                    }
+-                    Text(
+-                        "敏感信息 60 秒后自动隐藏；显示期间本页禁止截图",
+-                        style = MiuixTheme.textStyles.footnote1,
+-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+-                    )
+-                }
+             }
+         }
+     }
+@@ -410,13 +199,9 @@ private fun MentorLine(label: String, name: String, phone: String) {
+ }
+ 
+ @Composable
+-/** [copyable] = false 时不响应长按复制：敏感值明文只活在受保护的展示里，不进剪贴板。 */
+-private fun InfoLine(label: String, value: String, copyable: Boolean = true) {
++private fun InfoLine(label: String, value: String) {
+     val copy = rememberCopyText()
+-    Row(
+-        if (copyable) Modifier.fillMaxWidth().copyOnLongPress(value, copy)
+-        else Modifier.fillMaxWidth()
+-    ) {
++    Row(Modifier.fillMaxWidth().copyOnLongPress(value, copy)) {
+         InfoLabel(label)
+         Text(value, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+     }
+@@ -460,7 +245,6 @@ internal fun ProfileTab(
      var username by remember { mutableStateOf("") }
      var password by remember { mutableStateOf("") }
      var isLoggingIn by remember { mutableStateOf(false) }
@@ -4034,7 +4569,7 @@ index 14f38ab4..c7f56856 100644
      var loginError by remember { mutableStateOf<String?>(null) }
      var loginProgress by remember { mutableStateOf(0f) }   // 0.0 ~ 1.0
      var loginStage by remember { mutableStateOf("") }       // 当前步骤描述
-@@ -258,21 +255,21 @@ internal fun ProfileTab(
+@@ -471,21 +255,21 @@ internal fun ProfileTab(
      val ctx = LocalContext.current
      // 只在副作用里等它变真，组合里不读（读了整页每次切底栏都重组）
      val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
@@ -4061,7 +4596,7 @@ index 14f38ab4..c7f56856 100644
      }
      // ── 自定义头像 ──
      // 默认仍是学工证件照，用户点头像可换成自己的图；换完只刷新这一处 state，不动档案缓存。
-@@ -293,54 +290,25 @@ internal fun ProfileTab(
+@@ -506,54 +290,25 @@ internal fun ProfileTab(
          avatarCropUri = uri
      }
  
@@ -4073,12 +4608,7 @@ index 14f38ab4..c7f56856 100644
 -            helloProfile = profile
 -            helloAvatar = avatar
 -            rememberRealName(activation.accountId, profile.name)
-+    LaunchedEffect(loginState.isLoggedIn, loginState.activeUsername) {
-+        if (!loginState.isLoggedIn) {
-+            helloProfile = null
-+            helloAvatar = null
-+            return@LaunchedEffect
-         }
+-        }
 -    }
 -
 -    suspend fun refreshYwtb(activation: AccountActivation) = withContext<Unit>(Dispatchers.IO) {
@@ -4091,6 +4621,28 @@ index 14f38ab4..c7f56856 100644
 -                loginState.ywtbUserInfo = info
 -                rememberRealName(activation.accountId, info.userName)
 -                applyDetectedAccountType(ctx, loginState, activation.accountId, info.identityTypeName)
+-            }
+-        } catch (e: kotlinx.coroutines.CancellationException) {
+-            throw e
+-        } catch (e: Exception) {
+-            android.util.Log.w("ProfileTab", "YWTB profile refresh failed", e)
++    LaunchedEffect(loginState.isLoggedIn, loginState.activeUsername) {
++        if (!loginState.isLoggedIn) {
++            helloProfile = null
++            helloAvatar = null
++            return@LaunchedEffect
+         }
+-    }
+-
+-    val accountId = loginState.accountId
+-    LaunchedEffect(accountId, isLoggingIn) {
+-        // 等登录流程交出本次激活，再用新账号这一轮组合的档案和头像状态刷新。
+-        if (isLoggingIn || accountId.isBlank()) return@LaunchedEffect
+-        accountManager.captureActivation()?.takeIf { it.accountId == accountId }?.let { initial ->
+-            val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, accountId) }
+-            accountManager.withActivation(initial) {
+-                helloAvatar = avatar
+-                hasCustomAvatar = HelloProfileStore.hasCustomAvatar(ctx)
 +        // 切账号后缓存目录随之变化，这里重新读一次本账号的
 +        helloProfile = com.xjtu.toolbox.hello.HelloProfileStore.cached(ctx)
 +        helloAvatar = com.xjtu.toolbox.hello.HelloProfileStore.cachedAvatar(ctx)
@@ -4104,23 +4656,6 @@ index 14f38ab4..c7f56856 100644
 +                helloAvatar = com.xjtu.toolbox.hello.HelloProfileStore.cachedAvatar(ctx)
 +                rememberRealName(it.name)
              }
--        } catch (e: kotlinx.coroutines.CancellationException) {
--            throw e
--        } catch (e: Exception) {
--            android.util.Log.w("ProfileTab", "YWTB profile refresh failed", e)
--        }
--    }
--
--    val accountId = loginState.accountId
--    LaunchedEffect(accountId, isLoggingIn) {
--        // 等登录流程交出本次激活，再用新账号这一轮组合的档案和头像状态刷新。
--        if (isLoggingIn || accountId.isBlank()) return@LaunchedEffect
--        accountManager.captureActivation()?.takeIf { it.accountId == accountId }?.let { initial ->
--            val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, accountId) }
--            accountManager.withActivation(initial) {
--                helloAvatar = avatar
--                hasCustomAvatar = HelloProfileStore.hasCustomAvatar(ctx)
--            }
 -        }
 -        val justLoggedIn = refreshAfterLogin?.takeIf { it.accountId == accountId }
 -        if (justLoggedIn == null || !accountManager.isCurrentActivation(justLoggedIn)) {
@@ -4133,7 +4668,7 @@ index 14f38ab4..c7f56856 100644
      }
  
      // 智能登录：JWXT→核心登录→YWTB后台
-@@ -349,13 +317,19 @@ internal fun ProfileTab(
+@@ -562,13 +317,19 @@ internal fun ProfileTab(
          isLoggingIn = true
          loginError = null
          loginProgress = 0f
@@ -4154,7 +4689,7 @@ index 14f38ab4..c7f56856 100644
                  isLoggingIn = false
                  if (e is kotlinx.coroutines.CancellationException) throw e
                  // 熔断已上＝CAS 明确判了密码错（包括原样重试被熔断拦下），直接说人话
-@@ -365,8 +339,43 @@ internal fun ProfileTab(
+@@ -578,8 +339,43 @@ internal fun ProfileTab(
              }
  
              loginProgress = 1f
@@ -4198,7 +4733,7 @@ index 14f38ab4..c7f56856 100644
          }
      }
  
-@@ -446,6 +455,28 @@ internal fun ProfileTab(
+@@ -659,6 +455,28 @@ internal fun ProfileTab(
          }
      }
  
@@ -4227,9 +4762,23 @@ index 14f38ab4..c7f56856 100644
      // 账号数、下载统计都在后台读一次：以前 accountCount() 直接写在组合里，每次重组都解析一遍加密账号库
      val accountCount by produceState(0, loginState.accountId) {
          value = withContext(Dispatchers.IO) { runCatching { accountManager.accountCount() }.getOrDefault(0) }
-@@ -655,7 +686,33 @@ internal fun ProfileTab(
-                     Spacer(Modifier.height(PROFILE_GAP))
+@@ -863,17 +681,38 @@ internal fun ProfileTab(
                  }
+             } else {
+                 // ━━ 已登录 ━━
+-                // 学籍卡不再依赖 hello 资料加载成功：hello 挂了成长支持资料也要能看（#721 CodeRabbit）
+-                ProfileInfoCard(
+-                    helloProfile?.takeIf { it.hasContent() },
+-                    accountId = loginState.accountId,
+-                    fetchStudentInfo = { StudentInfoSource.fetch(loginState) },
+-                    onNavigate = onNavigate,
+-                    modifier = Modifier.enterOnce(1),
+-                )
+-                Spacer(Modifier.height(PROFILE_GAP))
++                helloProfile?.takeIf { it.hasContent() }?.let { p ->
++                    ProfileInfoCard(p, Modifier.enterOnce(1))
++                    Spacer(Modifier.height(PROFILE_GAP))
++                }
  
 -                // #720：在读证明收进首页「证明材料」，这里不再单列
 +                if (loginState.accountType == AccountType.UNDERGRADUATE) {
@@ -4262,6 +4811,201 @@ index 14f38ab4..c7f56856 100644
  
                  ProfileMenuGroup(Modifier.enterOnce(3)) {
                      ProfileAccountsRow(TINT_INDIGO, accountCount, onNavigate)
+diff --git a/app/src/main/java/com/xjtu/toolbox/profile/StudentInfoPrivacy.kt b/app/src/main/java/com/xjtu/toolbox/profile/StudentInfoPrivacy.kt
+deleted file mode 100644
+index 10dfb0e0..00000000
+--- a/app/src/main/java/com/xjtu/toolbox/profile/StudentInfoPrivacy.kt
++++ /dev/null
+@@ -1,98 +0,0 @@
+-package com.xjtu.toolbox.profile
+-
+-/**
+- * 「我的」页学生资料的字段分级（#721）。分级按字段名写死，默认从严：
+- * 学校新增的、认不出的字段一律按「敏感」处理——宁可多藏一行，也不能把隐私漏出去。
+- */
+-enum class StudentFieldLevel {
+-    /** 公开：学院、专业、班级、年级、辅导员等，直接显示，小岱可读。 */
+-    PUBLIC,
+-
+-    /** 个人：手机号、邮箱、宿舍、生源地等，遮挡显示（138\*\*\*\*1234），点一下看完整。 */
+-    PERSONAL,
+-
+-    /** 敏感：身份证号、家庭住址、父母姓名与电话等，默认不显示，系统验证后才看、60 秒自动隐藏。 */
+-    SENSITIVE,
+-}
+-
+-/** ss「基本信息」（成长支持）里分栏的口径：家庭成员、教育经历整栏从严。 */
+-enum class StudentInfoPartScope {
+-    /** 基本信息栏目：按字段名分级。 */
+-    BASE,
+-
+-    /** 家庭成员、教育经历：整栏都按敏感处理（父母的姓名电话、就读经历都是家庭隐私）。 */
+-    RESTRICTED,
+-}
+-
+-/**
+- * 字段名 → 分级的匹配表。匹配的是学校表单里配置的栏目名（caption）：
+- * 先按敏感关键词从严（「父亲姓名」「家长电话」这类复合字段不管带什么字眼都算敏感），
+- * 再放行「辅导员/班主任」这个公开例外（他们的名字与联系方式跟着头衔走），
+- * 然后才是个人、公开；都没匹配上就落在默认的敏感。
+- */
+-internal object StudentInfoPrivacy {
+-
+-    /** 公开字段：学籍结构与人。 */
+-    private val publicKeywords = listOf(
+-        "学院", "系别", "专业", "班级", "年级", "书院", "学制", "校区", "入学",
+-        "辅导员", "班主任", "姓名", "学号", "培养方案",
+-    )
+-
+-    /** 个人字段：只定位到本人的联系方式与住处，值会先遮挡。 */
+-    private val personalKeywords = listOf(
+-        "手机", "电话", "邮箱", "邮件", "email", "宿舍", "寝室", "公寓", "床位", "生源地", "qq", "微信",
+-    )
+-
+-    /** 敏感字段：验证后才显示；导出直接不进。 */
+-    private val sensitiveKeywords = listOf(
+-        "身份证", "证件", "护照", "户口", "户籍", "籍贯", "出生", "住址", "地址",
+-        "血型", "政治面貌", "民族", "宗教", "婚姻", "兵役", "家庭", "父母", "父亲", "母亲", "家长",
+-        "病史", "健康", "残疾", "照片", "履历", "经历",
+-    )
+-
+-    /** [caption] 是学校返回的栏目名，[code] 是字段码（如 XSBH），认不出的一律敏感。 */
+-    fun levelOf(caption: String, scope: StudentInfoPartScope = StudentInfoPartScope.BASE): StudentFieldLevel {
+-        if (scope == StudentInfoPartScope.RESTRICTED) return StudentFieldLevel.SENSITIVE
+-        val text = caption.trim()
+-        if (text.isEmpty()) return StudentFieldLevel.SENSITIVE
+-        val lower = text.lowercase()
+-        // 敏感优先：「父亲姓名」不能因为带「姓名」漏成公开，「家庭联系电话」不能因为带「电话」漏成个人
+-        if (sensitiveKeywords.any { text.contains(it, ignoreCase = true) || lower.contains(it) }) return StudentFieldLevel.SENSITIVE
+-        // 公开例外：辅导员/班主任的名字与联系方式跟着头衔走
+-        if ("辅导员" in text || "班主任" in text) return StudentFieldLevel.PUBLIC
+-        if (personalKeywords.any { text.contains(it, ignoreCase = true) || lower.contains(it) }) return StudentFieldLevel.PERSONAL
+-        if (publicKeywords.any { text.contains(it, ignoreCase = true) || lower.contains(it) }) return StudentFieldLevel.PUBLIC
+-        return StudentFieldLevel.SENSITIVE
+-    }
+-
+-    /**
+-     * 个人级值的遮挡。手机号保前 3 后 2（138\*\*\*\*1234），邮箱保前两位和域名，
+-     * 其余只留前两位——住址、生源地这类后半截就是定位信息，一律不露。
+-     */
+-    fun maskValue(value: String): String {
+-        val v = value.trim()
+-        if (v.isEmpty()) return v
+-        val digits = v.filter { it.isDigit() }
+-        if (digits.length >= 7 && digits.length * 2 >= v.length) {
+-            // 按「数字在原串里的位置」逐个遮挡：前 3 后 2 保留，中间全打星。
+-            // 不能用去空格后的连续数字去 replace——「138-1234-5678」里没有这个连续子串。
+-            val maskedDigits = buildString {
+-                digits.forEachIndexed { i, c ->
+-                    append(if (i < 3 || i >= digits.length - 2) c else '*')
+-                }
+-            }
+-            var di = 0
+-            return buildString {
+-                v.forEach { ch ->
+-                    if (ch.isDigit()) append(maskedDigits[di++]) else append(ch)
+-                }
+-            }
+-        }
+-        val at = v.indexOf('@')
+-        if (at > 0) {
+-            val local = v.take(at)
+-            return if (local.length <= 2) "${local.take(1)}**${v.substring(at)}" else "${local.take(2)}***${v.substring(at)}"
+-        }
+-        return if (v.length <= 2) "**" else v.take(2) + "****"
+-    }
+-}
+diff --git a/app/src/main/java/com/xjtu/toolbox/profile/StudentInfoSource.kt b/app/src/main/java/com/xjtu/toolbox/profile/StudentInfoSource.kt
+deleted file mode 100644
+index adeac1fc..00000000
+--- a/app/src/main/java/com/xjtu/toolbox/profile/StudentInfoSource.kt
++++ /dev/null
+@@ -1,85 +0,0 @@
+-package com.xjtu.toolbox.profile
+-
+-import com.xjtu.toolbox.auth.AppLoginState
+-import com.xjtu.toolbox.auth.ensureSite
+-import com.xjtu.toolbox.growth.GrowthBusinessApi
+-import com.xjtu.toolbox.growth.GrowthBusinessType
+-import com.xjtu.toolbox.growth.GrowthProfileApi
+-import com.xjtu.toolbox.growth.GrowthProfilePart
+-import com.xjtu.toolbox.growth.growthText
+-import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.withContext
+-
+-/** 「我的」页学籍卡要展示的一条 ss 资料字段。 */
+-internal data class StudentInfoField(
+-    val caption: String,
+-    val code: String,
+-    val value: String,
+-    val level: StudentFieldLevel,
+-)
+-
+-/**
+- * 一个栏目的内容：[rows] 每行是一组字段（基本信息单行，家庭成员/教育经历多行）。
+- * 敏感栏目的值也在内存里，但只有系统验证通过后 UI 才展示。
+- */
+-internal data class StudentInfoPart(
+-    val title: String,
+-    val rows: List<List<StudentInfoField>>,
+-    val restricted: Boolean,
+-)
+-
+-/** 一次现取的 ss 基本信息文档。敏感策略要求不写任何本地缓存，所以只在内存里活一次。 */
+-internal data class StudentInfoDoc(val parts: List<StudentInfoPart>)
+-
+-/**
+- * 成长支持「基本信息」的取数口：基本信息栏目、家庭成员、教育经历，全部现取。
+- * 这里是敏感字段唯一的取数路径——不落盘、不进 DataCache、不打日志，取完只活在内存里。
+- */
+-internal object StudentInfoSource {
+-
+-    /** 未登录统一认证或成长支持不可用时返回 null；学校拒绝的栏目按缺省跳过。 */
+-    suspend fun fetch(loginState: AppLoginState): StudentInfoDoc? = withContext(Dispatchers.IO) {
+-        val manager = loginState.sessionManager ?: return@withContext null
+-        val site = try {
+-            // 用户展开卡片才算主动看资料；撞上短信验证时静默退出，不发短信不弹窗
+-            manager.ensureSite(GrowthBusinessType.PROFILE.siteKey, userInitiated = true, silent = true)
+-        } catch (e: kotlinx.coroutines.CancellationException) {
+-            throw e
+-        } catch (e: Exception) {
+-            return@withContext null
+-        }
+-        val api = GrowthProfileApi(GrowthBusinessApi(site, GrowthBusinessType.PROFILE))
+-        val parts = buildList {
+-            basePart(api)?.let { add(it) }
+-            restrictedPart(api, GrowthProfilePart.FAMILY, "家庭成员")?.let { add(it) }
+-            restrictedPart(api, GrowthProfilePart.EDUCATION, "教育经历")?.let { add(it) }
+-        }
+-        if (parts.all { it.rows.isEmpty() }) null else StudentInfoDoc(parts)
+-    }
+-
+-    private fun mapRow(doc: com.xjtu.toolbox.growth.GrowthRecordDocument, row: kotlinx.serialization.json.JsonObject, levelOf: (String) -> StudentFieldLevel): List<StudentInfoField> =
+-        doc.fields.filterNot { it.hidden }.mapNotNull { field ->
+-            // 选择类字段（学院/政治面貌等）原生页优先读 XXX_DISPLAY 的显示值，这里同口径，避免把代码当名称
+-            val value = row["${field.name}_DISPLAY"]?.growthText()?.trim().orEmpty()
+-                .ifBlank { row[field.name]?.growthText()?.trim().orEmpty() }
+-            if (value.isEmpty()) return@mapNotNull null
+-            StudentInfoField(field.caption, field.name, value, levelOf(field.caption))
+-        }
+-
+-    /** 基本信息栏目：按字段名分级。 */
+-    private suspend fun basePart(api: GrowthProfileApi): StudentInfoPart? {
+-        val doc = runCatching { api.load(GrowthProfilePart.BASE) }.getOrNull() ?: return null
+-        val row = doc.rows.firstOrNull() ?: return null
+-        val fields = mapRow(doc, row) { StudentInfoPrivacy.levelOf(it) }
+-        if (fields.isEmpty()) return null
+-        return StudentInfoPart("基本信息", listOf(fields), restricted = false)
+-    }
+-
+-    /** 家庭成员 / 教育经历：整栏从严，每行每个字段都按敏感处理。 */
+-    private suspend fun restrictedPart(api: GrowthProfileApi, part: GrowthProfilePart, title: String): StudentInfoPart? {
+-        val doc = runCatching { api.load(part) }.getOrNull() ?: return null
+-        val rows = doc.rows.map { mapRow(doc, it) { StudentFieldLevel.SENSITIVE } }.filter { it.isNotEmpty() }
+-        if (rows.isEmpty()) return null
+-        return StudentInfoPart(title, rows, restricted = true)
+-    }
+-}
 diff --git a/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt b/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt
 index 5deaefd3..d632be93 100644
 --- a/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt
@@ -7884,10 +8628,10 @@ index f55f6cdd..11dbedad 100644
              }
          }
 diff --git a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-index f521f835..318476fd 100644
+index 5d71e080..318476fd 100644
 --- a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-@@ -37,21 +37,9 @@ object AppChangelog {
+@@ -37,22 +37,9 @@ object AppChangelog {
          "6.3.1" to VersionChangelog(
              items = listOf(
                  "🪶" to "图难于其易，为大于其细。",
@@ -7899,6 +8643,7 @@ index f521f835..318476fd 100644
                  "⭐" to "成长支持采用与移动交大一致的分类宫格；点击服务直接进入，长按收藏或取消收藏，收藏以同款分类宫格展示并同步学校；事务消息统一纳入消息收纳",
                  "📅" to "系统日历可在日程页「更多」里开关、选择要显示的日历；点日程能跳到系统日历或存成自建日程，支持导入 ICS；首页下一项、总览也会显示，小组件和小岱按需打开",
 -                "📥" to "下载管理支持左滑删除、按来源折叠和按组全选",
+-                "🔔" to "长按通知可从标题选词或手动输入，快速添加该来源的屏蔽词。规则立即应用，也可以撤销。",
 -                "💳" to "关闭系统通知时，校园卡持续低余额也只在消息收纳提醒一次，充值后再次跌破才重新提醒",
 -                "📂" to "学辅资料下载完成后会显示提示，可通过文件夹按钮在下载管理中定位，再点文件时用本机应用打开",
 -                "📅" to "日程顶栏移除切周箭头，切换标签时宽度固定；周视图可横滑切周，点当前周次可打开选周菜单",
@@ -8800,6 +9545,73 @@ index 6c498bfe..00000000
 -        assertEquals(20L, returnDelayMinutes(19 * 60 + 30))
 -    }
 -}
+diff --git a/app/src/test/java/com/xjtu/toolbox/notification/NoticeQuickBlockTest.kt b/app/src/test/java/com/xjtu/toolbox/notification/NoticeQuickBlockTest.kt
+deleted file mode 100644
+index 1920d612..00000000
+--- a/app/src/test/java/com/xjtu/toolbox/notification/NoticeQuickBlockTest.kt
++++ /dev/null
+@@ -1,61 +0,0 @@
+-package com.xjtu.toolbox.notification
+-
+-import android.app.Application
+-import androidx.compose.runtime.CompositionLocalProvider
+-import androidx.compose.ui.test.assertIsDisplayed
+-import androidx.compose.ui.test.assertIsOn
+-import androidx.compose.ui.test.junit4.createComposeRule
+-import androidx.compose.ui.test.longClick
+-import androidx.compose.ui.test.onAllNodesWithText
+-import androidx.compose.ui.test.onNodeWithText
+-import androidx.compose.ui.test.performClick
+-import androidx.compose.ui.test.performTouchInput
+-import com.xjtu.toolbox.platform.initAndroidPlatform
+-import com.xjtu.toolbox.ui.components.LocalReducedEffects
+-import org.junit.Rule
+-import org.junit.Test
+-import org.junit.runner.RunWith
+-import org.robolectric.RobolectricTestRunner
+-import org.robolectric.RuntimeEnvironment
+-import org.robolectric.annotation.Config
+-import org.robolectric.annotation.GraphicsMode
+-import org.robolectric.annotation.LooperMode
+-import top.yukonga.miuix.kmp.theme.MiuixTheme
+-
+-@RunWith(RobolectricTestRunner::class)
+-@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp")
+-@GraphicsMode(GraphicsMode.Mode.NATIVE)
+-@LooperMode(LooperMode.Mode.PAUSED)
+-class NoticeQuickBlockTest {
+-    @get:Rule val compose = createComposeRule()
+-
+-    @Test fun longPressCanBlockTwoWordsAndUndoWithoutAnAgent() {
+-        initAndroidPlatform(RuntimeEnvironment.getApplication())
+-        val notice = Notification("关于开展教师育人专题培训的通知", "https://example.invalid/notice", NotificationSource.JWC)
+-        val api = object : NoticeSource {
+-            override suspend fun page(source: NotificationSource, page: Int) = NotificationPage(listOf(notice), false)
+-            override suspend fun merged(sources: List<NotificationSource>, page: Int) =
+-                MergedNotificationPage(listOf(notice), emptySet(), false)
+-            override suspend fun search(sources: List<NotificationSource>, keyword: String) =
+-                MergedNotificationPage(emptyList(), emptySet(), false)
+-        }
+-        compose.setContent {
+-            MiuixTheme {
+-                CompositionLocalProvider(LocalReducedEffects provides true) {
+-                    NotificationScreen(source = api, onBack = {})
+-                }
+-            }
+-        }
+-
+-        compose.onNodeWithText(notice.title).performTouchInput { longClick() }
+-        compose.onNodeWithText("屏蔽词…").performClick()
+-        compose.waitUntil(5_000) { compose.onAllNodesWithText("教师").fetchSemanticsNodes().isNotEmpty() }
+-        compose.onNodeWithText("教师").performClick().assertIsOn()
+-        compose.onNodeWithText("育人").performClick().assertIsOn()
+-        compose.onNodeWithText("添加屏蔽词").performClick()
+-
+-        compose.onNodeWithText("没有匹配的通知").assertIsDisplayed()
+-        compose.onNodeWithText("撤销").performClick()
+-        compose.onNodeWithText(notice.title).assertIsDisplayed()
+-    }
+-}
 diff --git a/app/src/test/java/com/xjtu/toolbox/plugin/PluginHostVersionTest.kt b/app/src/test/java/com/xjtu/toolbox/plugin/PluginHostVersionTest.kt
 deleted file mode 100644
 index c7840438..00000000
@@ -9300,6 +10112,141 @@ index b865fe8f..00000000
 -        assertEquals("web-ui", entry.type)
 -        assertTrue(entry.isWebUi)
 -        assertFalse(entry.isWeb)
+-    }
+-}
+diff --git a/app/src/test/java/com/xjtu/toolbox/profile/StudentInfoPrivacyTest.kt b/app/src/test/java/com/xjtu/toolbox/profile/StudentInfoPrivacyTest.kt
+deleted file mode 100644
+index c1283738..00000000
+--- a/app/src/test/java/com/xjtu/toolbox/profile/StudentInfoPrivacyTest.kt
++++ /dev/null
+@@ -1,129 +0,0 @@
+-package com.xjtu.toolbox.profile
+-
+-import com.xjtu.toolbox.agent.StudentInfoMasking
+-import org.junit.Assert.assertEquals
+-import org.junit.Assert.assertFalse
+-import org.junit.Assert.assertNotEquals
+-import org.junit.Assert.assertTrue
+-import org.junit.Test
+-
+-/** #721：字段分级从严、遮挡形状、会话存档的遮挡登记。 */
+-class StudentInfoPrivacyTest {
+-
+-    // ── 分级 ──
+-
+-    @Test
+-    fun `公开字段按例子分级`() {
+-        for (caption in listOf("学院", "专业", "班级", "年级", "书院", "校区", "辅导员", "班主任", "姓名", "学号")) {
+-            assertEquals(caption, StudentFieldLevel.PUBLIC, StudentInfoPrivacy.levelOf(caption))
+-        }
+-    }
+-
+-    @Test
+-    fun `个人字段按例子分级`() {
+-        for (caption in listOf("手机号码", "电子邮箱", "宿舍号", "生源地", "紧急联系电话")) {
+-            assertEquals(caption, StudentFieldLevel.PERSONAL, StudentInfoPrivacy.levelOf(caption))
+-        }
+-    }
+-
+-    @Test
+-    fun `敏感字段按例子分级`() {
+-        for (caption in listOf("身份证号", "家庭住址", "血型", "政治面貌", "民族", "宗教信仰", "籍贯", "出生日期")) {
+-            assertEquals(caption, StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf(caption))
+-        }
+-    }
+-
+-    @Test
+-    fun `敏感关键词优先于其他关键词`() {
+-        // 「父亲姓名」带「姓名」、「家庭联系电话」带「电话」——敏感词先查，复合字段一律从严
+-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("父亲姓名"))
+-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("家庭联系电话"))
+-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("家长手机号"))
+-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("宿舍地址"))
+-        // 公开例外：辅导员/班主任的名字与联系方式跟着头衔走
+-        assertEquals(StudentFieldLevel.PUBLIC, StudentInfoPrivacy.levelOf("辅导员电话"))
+-        assertEquals(StudentFieldLevel.PUBLIC, StudentInfoPrivacy.levelOf("班主任姓名"))
+-    }
+-
+-    @Test
+-    fun `认不出的字段一律按敏感`() {
+-        for (caption in listOf("未知的字段", "随机栏目XYZ", "新加的信息")) {
+-            assertEquals(caption, StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf(caption))
+-        }
+-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf(""))
+-    }
+-
+-    @Test
+-    fun `家庭成员和教育经历整栏从严`() {
+-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("姓名", StudentInfoPartScope.RESTRICTED))
+-        assertEquals(StudentFieldLevel.SENSITIVE, StudentInfoPrivacy.levelOf("联系电话", StudentInfoPartScope.RESTRICTED))
+-    }
+-
+-    // ── 遮挡 ──
+-
+-    @Test
+-    fun `手机号保前3后2`() {
+-        val masked = StudentInfoPrivacy.maskValue("13812345678")
+-        assertTrue(masked, masked.startsWith("138") && masked.endsWith("78"))
+-        assertFalse(masked.contains("1234"))
+-        assertNotEquals("13812345678", masked)
+-    }
+-
+-    @Test
+-    fun `邮箱保前两位和域名`() {
+-        val masked = StudentInfoPrivacy.maskValue("zhangsan@stu.xjtu.edu.cn")
+-        assertTrue(masked, masked.startsWith("zh") && masked.endsWith("@stu.xjtu.edu.cn"))
+-        assertFalse(masked.contains("zhangsan@"))
+-    }
+-
+-    @Test
+-    fun `带分隔符的号码也逐位遮挡`() {
+-        val masked = StudentInfoPrivacy.maskValue("138-1234-5678")
+-        // 格式保留、数字按位置打星：不能因为去掉了分隔符就 replace 不到而原样返回
+-        assertFalse(masked, masked.contains("1234"))
+-        assertFalse(masked, masked.contains("5678"))
+-        assertTrue(masked, masked.startsWith("138-"))
+-        assertTrue(masked, masked.endsWith("**78"))
+-        assertNotEquals("138-1234-5678", masked)
+-    }
+-
+-    @Test
+-    fun `其他值只留前两位`() {
+-        val masked = StudentInfoPrivacy.maskValue("陕西省西安市雁塔区某街道")
+-        assertTrue(masked, masked.startsWith("陕西"))
+-        assertFalse(masked.contains("西安"))
+-        assertEquals("**", StudentInfoPrivacy.maskValue("王五"))
+-    }
+-
+-    // ── 会话存档遮挡 ──
+-
+-    @Test
+-    fun `登记后明文在存档文本里被换掉`() {
+-        val raw = "13812345678"
+-        val masked = StudentInfoPrivacy.maskValue(raw)
+-        StudentInfoMasking.record(raw, masked)
+-        val text = """{"role":"assistant","content":"你的手机号是 13812345678，已填入表单。"}"""
+-        val saved = StudentInfoMasking.mask(text)
+-        assertFalse(saved.contains(raw))
+-        assertTrue(saved.contains(masked))
+-    }
+-
+-    @Test
+-    fun `没登记的文本原样返回`() {
+-        val text = "普通文本不改动"
+-        assertEquals(text, StudentInfoMasking.mask(text))
+-    }
+-
+-    @Test
+-    fun `长值也登记且长的先替换`() {
+-        val short = "西安"
+-        val long = "西安市雁塔区某某路 100 号"
+-        val shortMasked = StudentInfoPrivacy.maskValue(short)
+-        val longMasked = StudentInfoPrivacy.maskValue(long)
+-        StudentInfoMasking.record(short, shortMasked)
+-        StudentInfoMasking.record(long, longMasked)
+-        val saved = StudentInfoMasking.mask("家在 $long 附近")
+-        assertFalse(saved, saved.contains(long))
+-        assertFalse("短值替换不能把长值截断出残段", saved.contains("雁塔区"))
 -    }
 -}
 diff --git a/app/src/test/java/com/xjtu/toolbox/sports/CampusSportsUiTest.kt b/app/src/test/java/com/xjtu/toolbox/sports/CampusSportsUiTest.kt
@@ -14620,17 +15567,19 @@ index 91b3ed48..215e2f67 100644
  ## 开发
  
 diff --git a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt b/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt
-index cba34857..e7f5cf18 100644
+index cba34857..2c9f7ac5 100644
 --- a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt
 +++ b/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.account
  
 -import com.xjtu.toolbox.ui.components.pageBackgroundColor
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
  import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
  import com.xjtu.toolbox.ui.adaptive.readableWidth
-@@ -63,7 +62,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
+@@ -63,7 +64,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
  import top.yukonga.miuix.kmp.basic.Icon
  import top.yukonga.miuix.kmp.basic.IconButton
  import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
@@ -14639,24 +15588,75 @@ index cba34857..e7f5cf18 100644
  import com.xjtu.toolbox.ui.components.SmallTitle
  import top.yukonga.miuix.kmp.basic.Surface
  import top.yukonga.miuix.kmp.basic.Text
-@@ -134,7 +133,7 @@ fun AccountManagerScreen(
+@@ -133,46 +134,38 @@ fun AccountManagerScreen(
+     }
  
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             CouiPageTopAppBar(
-                 title = "账号管理",
-@@ -166,7 +165,7 @@ fun AccountManagerScreen(
+-        topBar = {
+-            CouiPageTopAppBar(
+-                title = "账号管理",
+-                largeTitle = "账号管理",
+-                color = glassBarColor(glass),
+-                pageBackdrop = couiPageBackdropFor(glass),
+-                scrollBehavior = scrollBehavior,
+-                navigationIcon = {
+-                    CouiToolbarActionButton(onClick = onBack) {
+-                        Icon(MiuixIcons.Back, contentDescription = "返回")
+-                    }
+-                },
+-                actions = {
+-                    CouiToolbarActionButton(
+-                        onClick = { showAddSheet = true },
+-                        enabled = !pageBusy,
+-                    ) {
+-                        Icon(MiuixIcons.Add, contentDescription = "新增账号")
+-                    }
+-                }
+-            )
+-        }
+-    ) { padding ->
++    PageScaffold(
++        title = "账号管理",
++        largeTitle = "账号管理",
++        navigationIcon = {
++            CouiToolbarActionButton(onClick = onBack) {
++                Icon(MiuixIcons.Back, contentDescription = "返回")
++            }
++            },
++        scrollBehavior = scrollBehavior,
++        actions = {
++            CouiToolbarActionButton(
++                onClick = { showAddSheet = true },
++                enabled = !pageBusy,
++            ) {
++                Icon(MiuixIcons.Add, contentDescription = "新增账号")
++            }
++        },
++    ) { page ->
+         Column(
+             modifier = Modifier
+                 .readableWidth()
+                 .fillMaxSize()
+                 // 采样源必须挂在滚动之前：挂在 verticalScroll 后面录下的是整条跟着滚的长内容，
                  // 不是屏幕上这块视口，顶栏按屏幕位置采样就对不上，只剩透明没有模糊
-                 .glassSource(glass)
+-                .glassSource(glass)
++
                  // 页面是 surface 灰底，卡片（AppCardColor）才看得出边界；用 background 就和白卡同色
 -                .background(pageBackgroundColor)
+-                .nestedScroll(scrollBehavior.nestedScrollConnection)
 +                .background(MiuixTheme.colorScheme.surface)
-                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                  .overScrollVertical()
                  .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
+-                .padding(padding.withoutTop(glass))
++
+         ) {
+-            Spacer(Modifier.height(padding.glassTop(glass)))
++            Spacer(Modifier.height(page.top(glass)))
+             ActiveAccountPanel(
+                 account = activeAccount,
+                 accountCount = accounts.size,
 diff --git a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileComponents.kt b/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileComponents.kt
 index 6f1886aa..fa4c3013 100644
 --- a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileComponents.kt
@@ -14673,6 +15673,22 @@ index 6f1886aa..fa4c3013 100644
      )
  
  @Composable
+diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentChatSession.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentChatSession.kt
+index f7362866..2ebd3a6a 100644
+--- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentChatSession.kt
++++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentChatSession.kt
+@@ -84,10 +84,4 @@ interface AgentChatSession {
+     }
+ }
+ 
+-data class ExternalToolRequest(
+-    val endpoint: String,
+-    val tool: String,
+-    val arguments: String,
+-    /** 确认弹窗的自定义标题（如学生资料的「允许小岱读取这些个人信息？」）；null 用默认的远程工具文案。 */
+-    val title: String? = null,
+-)
++data class ExternalToolRequest(val endpoint: String, val tool: String, val arguments: String)
 diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt
 index da263c7c..214d4782 100644
 --- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt
@@ -14686,11 +15702,55 @@ index da263c7c..214d4782 100644
          append("功能目录（名称：说明）：\n")
          AppServices.all.forEach { s ->
              append("- ").append(s.title).append("：").append(s.subtitle)
+diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentHost.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentHost.kt
+index 2cbc9da9..2d35806c 100644
+--- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentHost.kt
++++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentHost.kt
+@@ -54,12 +54,6 @@ interface AgentHost {
+     fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools = AgentTools.None
+     suspend fun testMcp(config: AgentConfig): String = "此端暂不支持 MCP"
+ 
+-    /**
+-     * 「我的」学生资料工具（#721）：公开字段直接读，个人级每次调用要 [confirm]（弹窗写清字段），
+-     * 敏感级永远不返回。没接学生资料的端（桌面、web）保持 None。
+-     */
+-    fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools = AgentTools.None
+-
+     /** 这一端的「发一次请求」：`:app` 与桌面都交 `:data` 的 `SseAgentTransport`。 */
+     fun transport(): AgentTransport = AgentTransport.None
+ 
+diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt
+index 06dde2bb..b9f42d5d 100644
+--- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt
++++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt
+@@ -85,9 +85,7 @@ fun AgentScreen(
+ 
+     vm.externalToolRequest?.let { request ->
+         top.yukonga.miuix.kmp.window.WindowDialog(
+-            show = true,
+-            title = request.title ?: "允许调用远程工具？",
+-            summary = "确认后，以下参数将发送至此服务。服务返回的数据也会交给当前 AI 模型。",
++            show = true, title = "允许调用远程工具？", summary = "确认后，以下参数将发送至此服务。服务返回的数据也会交给当前 AI 模型。",
+             onDismissRequest = { vm.answerExternalTool(false) },
+         ) {
+             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentSettingsPage.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentSettingsPage.kt
-index 912fc1fa..b69b8ef6 100644
+index 912fc1fa..d28ec8b7 100644
 --- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentSettingsPage.kt
 +++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentSettingsPage.kt
-@@ -21,7 +21,7 @@ import com.xjtu.toolbox.ui.glass.rememberPageGlass
+@@ -1,5 +1,7 @@
+ package com.xjtu.toolbox.agent
+ 
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+@@ -17,11 +19,10 @@ import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
+ import com.xjtu.toolbox.ui.glass.glassBarColor
+ import com.xjtu.toolbox.ui.glass.glassSource
+ import com.xjtu.toolbox.ui.glass.glassTop
+-import com.xjtu.toolbox.ui.glass.rememberPageGlass
  import com.xjtu.toolbox.ui.glass.withoutTop
  import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
  import top.yukonga.miuix.kmp.basic.Icon
@@ -14699,15 +15759,203 @@ index 912fc1fa..b69b8ef6 100644
  import top.yukonga.miuix.kmp.icon.MiuixIcons
  import top.yukonga.miuix.kmp.icon.extended.Back
  import top.yukonga.miuix.kmp.theme.MiuixTheme
-@@ -69,7 +69,7 @@ internal fun AgentSettingsPage(
+@@ -68,25 +69,16 @@ internal fun AgentSettingsPage(
+     memorySection: (@Composable () -> Unit)? = null,
  ) {
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         // 吃掉点击，免得穿到下面的聊天
-         modifier = Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {},
-         topBar = {
+-        // 吃掉点击，免得穿到下面的聊天
+-        modifier = Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {},
+-        topBar = {
+-            CouiPageTopAppBar(
+-                title = SETTINGS_TITLE,
+-                largeTitle = SETTINGS_TITLE,
+-                color = glassBarColor(glass),
+-                pageBackdrop = couiPageBackdropFor(glass),
+-                scrollBehavior = scrollBehavior,
+-                navigationIcon = {
+-                    CouiToolbarActionButton(onClick = onBack) {
+-                        Icon(MiuixIcons.Back, contentDescription = "返回")
+-                    }
+-                },
+-            )
+-        },
+-    ) { padding ->
++    PageScaffold(
++        title = SETTINGS_TITLE,
++        largeTitle = SETTINGS_TITLE,
++        navigationIcon = {
++            CouiToolbarActionButton(onClick = onBack) {
++                Icon(MiuixIcons.Back, contentDescription = "返回")
++            }
++            },
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         ConfigPanel(
+             config = config,
+             host = host,
+@@ -97,10 +89,10 @@ internal fun AgentSettingsPage(
+             onSave = onSave,
+             modifier = Modifier
+                 .fillMaxSize()
+-                .glassSource(glass)
++
+                 .background(MiuixTheme.colorScheme.surface)
+-                .padding(padding.withoutTop(glass)),
+-            listTopPadding = padding.glassTop(glass),
++                ,
++            listTopPadding = page.top(glass),
+         )
+     }
+ }
+diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentViewModel.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentViewModel.kt
+index ab459da0..f875e7b8 100644
+--- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentViewModel.kt
++++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentViewModel.kt
+@@ -1,8 +1,6 @@
+ package com.xjtu.toolbox.agent
+ 
+ import kotlinx.serialization.json.JsonElement
+-import kotlinx.serialization.json.JsonObject
+-import kotlinx.serialization.json.JsonPrimitive
+ import kotlinx.serialization.json.add
+ import kotlinx.serialization.json.put
+ import kotlinx.serialization.json.buildJsonObject
+@@ -66,24 +64,15 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
+     private var externalToolAnswer: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+     override fun answerExternalTool(allow: Boolean) { externalToolAnswer?.complete(allow) }
+ 
+-    private suspend fun confirmExternalTool(endpoint: String, tool: String, arguments: String, title: String? = null): Boolean {
++    private suspend fun confirmExternalTool(endpoint: String, tool: String, arguments: String): Boolean {
+         val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
+         externalToolAnswer = answer
+-        externalToolRequest = ExternalToolRequest(endpoint, tool, arguments, title)
++        externalToolRequest = ExternalToolRequest(endpoint, tool, arguments)
+         return try { answer.await() } finally {
+             externalToolRequest = null
+             externalToolAnswer = null
+         }
+     }
+-
+-    /** 「我的」学生资料（#721）：个人级字段每次读取都要弹窗确认，写清要读哪些字段。 */
+-    private suspend fun confirmStudentFields(fields: List<String>): Boolean =
+-        confirmExternalTool(
+-            endpoint = "「我的」页学生资料",
+-            tool = "student_info",
+-            arguments = fields.joinToString("、"),
+-            title = "允许小岱读取这些个人信息？",
+-        )
+     companion object {
+         /** 流式分片合并写入的间隔：约 3 帧，肉眼仍是连续输出，重组和解析次数降一两个数量级。 */
+         private const val STREAM_FLUSH_MS = 50L
+@@ -299,8 +288,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
+ 
+     override fun renameSession(id: String, title: String) {
+         val store = store ?: return
+-        // 手动改名也先遮挡再截断：标题进会话索引，不能带已登记的个人明文（#721 CodeRabbit）
+-        val clean = StudentInfoMasking.mask(title.trim()).take(40).ifEmpty { return }
++        val clean = title.trim().take(40).ifEmpty { return }
+         store.rename(id, clean)
+         refreshSessions()
+     }
+@@ -310,37 +298,17 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
+         sessions.clear(); sessions.addAll(store.list())
+     }
+ 
+-    /** llmHistory 存盘前在 JSON 树里逐个遮挡字符串值：值里带换行时序列化成 \n，事后对整串做字面替换会漏掉（#721）。 */
+-    private fun maskJsonTree(element: JsonElement): JsonElement = when (element) {
+-        is JsonPrimitive -> when {
+-            !element.isString -> element
+-            else -> {
+-                val masked = StudentInfoMasking.mask(element.content)
+-                // 工具调用的 arguments 本身是内嵌 JSON 字符串：里面的值带着转义引号，
+-                // 解析出来逐节点遮挡，字面替换够不到转义形态
+-                val embedded = runCatching { AppJson.parseToJsonElement(masked) }.getOrNull()
+-                if (embedded is JsonObject || embedded is JsonArray) JsonPrimitive(maskJsonTree(embedded).toString())
+-                else JsonPrimitive(masked)
+-            }
+-        }
+-        is JsonArray -> JsonArray(element.map { maskJsonTree(it) })
+-        is JsonObject -> JsonObject(element.mapValues { (_, v) -> maskJsonTree(v) })
+-        else -> element
+-    }
+-
+     /** 把当前会话写盘。保留 tool_event 工具调用记录（下次进入不丢）；标题已锁定时不自动覆盖。 */
+     private fun persist(id: String? = currentSessionId) {
+         val store = store ?: return
+         id ?: return
+         val stored = messages.map {
+-            // 会话存档里个人级学生信息存遮挡值（#721）：明文只在当前对话里活着
+             StoredMessage(
+                 it.role,
+-                com.xjtu.toolbox.agent.StudentInfoMasking.mask(it.content),
++                it.content,
+                 it.navSuggestions.map { p -> listOf(p.first, p.second) },
+                 it.widgets.map { widget -> widget.toStored() },
+-                it.reasoningContent.takeIf { reasoning -> reasoning.isNotBlank() }
+-                    ?.let { reasoning -> StudentInfoMasking.mask(reasoning) },
++                it.reasoningContent.takeIf { reasoning -> reasoning.isNotBlank() },
+                 it.timestamp,
+                 it.toolError,
+                 it.images.takeIf { images -> images.isNotEmpty() },
+@@ -348,10 +316,9 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
+             )
+         }
+         val title = if (store.isLocked(id))
+-            // 锁定标题可能登记在个人值进遮挡表之前，复用时也要过一遍遮挡（#721 CodeRabbit）
+-            sessions.firstOrNull { it.id == id }?.title?.let { StudentInfoMasking.mask(it) } ?: deriveTitle()
++            sessions.firstOrNull { it.id == id }?.title ?: deriveTitle()
+         else deriveTitle()
+-        val convo = StoredConversation(stored, maskJsonTree(JsonArray(llmHistory)).toString(), lastTotalTokens, contextExhausted)
++        val convo = StoredConversation(stored, JsonArray(llmHistory).toString(), lastTotalTokens, contextExhausted)
+         if (id != AgentPushFocus.SESSION_ID) {
+             store.save(id, convo, title)
+             refreshSessions()
+@@ -396,7 +363,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
+                 val title = host.generateTitle(config, firstUser, "")?.takeIf { it.isNotBlank() }
+                     ?: return@launch
+                 if (!store.isLocked(id)) {           // 期间用户可能已手动改名
+-                    store.rename(id, StudentInfoMasking.mask(title), lock = true, ai = true)
++                    store.rename(id, title, lock = true, ai = true)
+                     refreshSessions()
+                 }
+             } finally {
+@@ -412,19 +379,18 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
+     private fun retitleSession(id: String, raw: String, byUser: Boolean): String {
+         val store = store ?: return ToolReply.failed("rename", "no_store")
+         if (!byUser && !store.canAiRetitle(id)) return "error: user_renamed; 用户改过标题，不要自己改；用户明确要求时再改"
+-        // 先遮挡再截断：11 位手机号截成前 10 位就匹配不上登记表了（#721 CodeRabbit）
+-        val title = sanitizeAgentTitle(StudentInfoMasking.mask(raw.trim()), "", AGENT_TITLE_MAX_CHARS).ifBlank { return ToolReply.missing("title") }
++        val title = sanitizeAgentTitle(raw.trim(), "", AGENT_TITLE_MAX_CHARS).ifBlank { return ToolReply.missing("title") }
+         store.rename(id, title, lock = true, ai = !byUser)
+         refreshSessions()
+         return "ok: renamed; title: $title"
+     }
+ 
+-    /** 标题取首条用户消息（按会话标题的上限截断），无则默认。首条消息里可能带个人值，写索引前先遮挡。 */
++    /** 标题取首条用户消息（按会话标题的上限截断），无则默认。 */
+     private fun deriveTitle(): String {
+         val firstUser = messages.firstOrNull { it.role == "user" }?.content?.trim().orEmpty()
+         return when {
+             firstUser.isBlank() -> AGENT_SESSION_DEFAULT_TITLE
+-            else -> sanitizeAgentTitle(StudentInfoMasking.mask(firstUser), AGENT_SESSION_DEFAULT_TITLE, AGENT_TITLE_MAX_CHARS)
++            else -> sanitizeAgentTitle(firstUser, AGENT_SESSION_DEFAULT_TITLE, AGENT_TITLE_MAX_CHARS)
+         }
+     }
+ 
+@@ -529,10 +495,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
+                 // `*Api` + Android 能力，桌面交它能取到的那部分。没接的端 `honored` 为空，
+                 // 那几档就不会画给模型（见 `AgentCapability`）。
+                 val registry = tools ?: CompositeAgentTools(host.interactiveTools(config),
+-                    buildList {
+-                        if (config.mcpEnabled && host.supportsMcp) add(host.mcpTools(config, ::confirmExternalTool))
+-                        add(host.studentInfoTools(config, ::confirmStudentFields))
+-                    }
++                    if (config.mcpEnabled && host.supportsMcp) listOf(host.mcpTools(config, ::confirmExternalTool)) else emptyList()
+                 ).also { tools = it }
+                 val runner = AgentRunner(registry, host.transport())
+ 
 diff --git a/feature/attendance/src/commonMain/kotlin/com/xjtu/toolbox/attendance/AttendanceScreen.kt b/feature/attendance/src/commonMain/kotlin/com/xjtu/toolbox/attendance/AttendanceScreen.kt
 index 583b7993..34108857 100644
 --- a/feature/attendance/src/commonMain/kotlin/com/xjtu/toolbox/attendance/AttendanceScreen.kt
@@ -15861,10 +17109,19 @@ index ec667505..fd7964ba 100644
              //  ① 后端配全了、但**本端不能写**（serve 契约 §5.7 不端 `submit` 那个写路径）⇒ 只读说明；
              //  ② 后端配全了、也能写（Android / 桌面）⇒ 原样的表单；
 diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt
-index d5e56605..5b3c025f 100644
+index d5e56605..89580d08 100644
 --- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt
 +++ b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt
-@@ -81,7 +81,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
+@@ -2,6 +2,8 @@
+ 
+ package com.xjtu.toolbox.social
+ 
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
+ 
+ import com.xjtu.toolbox.ui.glass.tabContentPadding
+ import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+@@ -81,7 +83,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
  import top.yukonga.miuix.kmp.icon.MiuixIcons
  import top.yukonga.miuix.kmp.icon.extended.Back
  import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -15873,15 +17130,60 @@ index d5e56605..5b3c025f 100644
  import top.yukonga.miuix.kmp.basic.Switch
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.basic.TextButton
-@@ -201,7 +201,7 @@ fun MatchScreen(
+@@ -199,25 +201,17 @@ fun MatchScreen(
+ 
+     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
      // 扫码取景（ScannerOverlay）是相机预览，采不到像素，不做玻璃。
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
      Box(Modifier.fillMaxSize()) {
 -        AppPageScaffold(
-+        Scaffold(
-             topBar = {
-                 CouiPageTopAppBar(
-                     title = "匹配交友",
+-            topBar = {
+-                CouiPageTopAppBar(
+-                    title = "匹配交友",
+-                    largeTitle = "匹配交友",
+-                    color = glassBarColor(glass),
+-                    pageBackdrop = couiPageBackdropFor(glass),
+-                    scrollBehavior = scrollBehavior,
+-                    navigationIcon = { com.xjtu.toolbox.ui.components.BackButton(onBack) },
+-                )
+-            },
+-        ) { padding ->
+-            val glassTop = padding.glassTop(glass)
++        PageScaffold(
++            title = "匹配交友",
++            largeTitle = "匹配交友",
++            onBack = onBack,
++            scrollBehavior = scrollBehavior,
++        ) { page ->
+             Box(Modifier.fillMaxSize()) {
+                 if (loading) {
+                     Box(
+-                        Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
++                        Modifier.fillMaxSize(),
+                         Alignment.Center,
+                     ) {
+                         LinearProgressIndicator(Modifier.width(120.dp))
+@@ -225,7 +219,7 @@ fun MatchScreen(
+                 } else {
+                     val listPadding = PaddingValues(
+                         start = 16.dp, end = 16.dp,
+-                        top = glassTop + 8.dp,
++                        top = page.top + 8.dp,
+                         bottom = padding.calculateBottomPadding() + 24.dp,
+                     )
+                     val resultItem: @Composable () -> Unit = {
+@@ -256,9 +250,8 @@ fun MatchScreen(
+                     Row(
+                         Modifier
+                             .fillMaxSize()
+-                            .padding(padding.withoutTop(glass))
+-                            .glassSource(glass)
+-                            .nestedScroll(scrollBehavior.nestedScrollConnection)
++
++
+                     ) {
+                     LazyColumn(
+                         Modifier
 diff --git a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/GamesScreen.kt b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/GamesScreen.kt
 index 10803aad..2fb592c3 100644
 --- a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/GamesScreen.kt
@@ -16992,10 +18294,18 @@ index 8803ddc8..0596100f 100644
                  SwitchPreference(
                      title = "首页显示小贴士",
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/TextbookScreen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/TextbookScreen.kt
-index dc5ce30f..462f5bf1 100644
+index dc5ce30f..f4f28510 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/TextbookScreen.kt
 +++ b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/TextbookScreen.kt
-@@ -28,7 +28,7 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1ViewModel
+@@ -1,5 +1,7 @@
+ package com.xjtu.toolbox.jiaocai
+ 
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
+ import com.xjtu.toolbox.ui.adaptive.readableWidth
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+@@ -28,7 +30,7 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1ViewModel
  import com.xjtu.toolbox.ui.components.AppSegmentedTabs
  import com.xjtu.toolbox.ui.components.AppTabPager
  import com.xjtu.toolbox.ui.glass.*
@@ -17004,15 +18314,68 @@ index dc5ce30f..462f5bf1 100644
  import com.xjtu.toolbox.ui.components.AppSnackbarHost
  import top.yukonga.miuix.kmp.basic.SnackbarHostState
  import com.xjtu.toolbox.nav.AppRoute
-@@ -144,7 +144,7 @@ fun TextbookScreen(
+@@ -143,27 +145,19 @@ fun TextbookScreen(
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      val snackbarHostState = remember { SnackbarHostState() }
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
-         topBar = {
-             GlassTopAppBar(
+-        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "教材",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-                bottomContent = {
+-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
+-                        tabs = tabs,
+-                        selectedTabIndex = selectedTab,
+-                        onTabSelected = { selectedTab = it },
+-                        visible = tabs.size > 1,
+-                    )
+-                },
++    PageScaffold(
++        title = "教材",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++        bottomContent = {
++            com.xjtu.toolbox.ui.components.DockedPageTabs(
++                tabs = tabs,
++                selectedTabIndex = selectedTab,
++                onTabSelected = { selectedTab = it },
++                visible = tabs.size > 1,
+             )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++        },
++    ) { page ->
+         // 只有一栏（没有全文库）时不挂分栏
+         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
+             tabs = tabs,
+@@ -175,10 +169,9 @@ fun TextbookScreen(
+         // 宽屏不再整页限宽 720：三栏里的书目卡片分列铺开
+         Column(
+             Modifier
+-                .padding(padding.withoutTop(glass))
++
+                 .fillMaxSize()
+-                .glassSource(glass)
+-                .nestedScroll(scrollBehavior.nestedScrollConnection)
++
+         ) {
+             // 三栏顶上都是不滚动的检索框 / 分类条，整栏让出顶栏高度，不压到玻璃后面
+             AppTabPager(
+@@ -187,7 +180,7 @@ fun TextbookScreen(
+                 onTabSelected = { selectedTab = it },
+                 modifier = Modifier.fillMaxSize(),
+             ) { page ->
+-              Box(Modifier.fillMaxSize().padding(top = glassTop)) {
++              Box(Modifier.fillMaxSize().padding(top = page.top)) {
+                 when (page) {
+                     0 -> JiaocaiSearchContent(
+                         source = source,
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
 index a4ebc1e2..d4e05ec9 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
@@ -17058,10 +18421,18 @@ index e1568de9..1e44782b 100644
          override suspend fun pageBytes(handle: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? = byteArrayOf(9, page.index.toByte())
          override suspend fun coverBytes(url: String): ByteArray? = null
 diff --git a/feature/library/src/commonMain/kotlin/com/xjtu/toolbox/library/LibraryScreen.kt b/feature/library/src/commonMain/kotlin/com/xjtu/toolbox/library/LibraryScreen.kt
-index cf358f54..9fc88673 100644
+index cf358f54..f56cc786 100644
 --- a/feature/library/src/commonMain/kotlin/com/xjtu/toolbox/library/LibraryScreen.kt
 +++ b/feature/library/src/commonMain/kotlin/com/xjtu/toolbox/library/LibraryScreen.kt
-@@ -18,7 +18,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
+@@ -1,5 +1,7 @@
+ package com.xjtu.toolbox.library
+ 
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
+ 
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Row
+@@ -18,7 +20,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.basic.HorizontalDivider
  import top.yukonga.miuix.kmp.basic.Icon
@@ -17070,7 +18441,7 @@ index cf358f54..9fc88673 100644
  import top.yukonga.miuix.kmp.basic.TextButton
  import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
  import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-@@ -198,8 +198,10 @@ fun LibraryScreen(
+@@ -198,8 +200,10 @@ fun LibraryScreen(
          }
          val bookedArea = booking.area
          if (source.isForeignArea(bookedArea)) {
@@ -17083,15 +18454,109 @@ index cf358f54..9fc88673 100644
                  val cancelUrl = vm.myBooking?.actionUrls?.get("取消预约")
                  if (cancelUrl != null) vm.executeAction("取消预约", cancelUrl)
                  else vm.bookingResult = BookResult(false, "没找到取消入口，请到「我的预约」里手动取消")
-@@ -336,7 +338,7 @@ fun LibraryScreen(
+@@ -335,25 +339,19 @@ fun LibraryScreen(
+     // ══════ UI ══════
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             if (!planLandscape) GlassTopAppBar(
-                 title = "${campus.displayName}图书馆",
+-        topBar = {
+-            if (!planLandscape) GlassTopAppBar(
+-                title = "${campus.displayName}图书馆",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-                actions = {
+-                    Row(
+-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+-                        verticalAlignment = Alignment.CenterVertically,
+-                    ) {
+-                        toolbarActions()
+-                    }
+-                },
+-            )
+-        }
+-    ) { padding ->
++    PageScaffold(
++        title = "${campus.displayName}图书馆",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++        actions = {
++            Row(
++                horizontalArrangement = Arrangement.spacedBy(2.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                toolbarActions()
++            }
++        },
++    ) { page ->
+ 
+         // 首次使用改为卡片头部非阻塞提示条，不再弹窗拦截首屏
+         val hintTips = buildList {
+@@ -460,7 +458,6 @@ fun LibraryScreen(
+             if (!vm.isLoading && !vm.planLoading && !vm.isLoadingBooking) isPullRefreshing = false
+         }
+         // 内容铺到顶栏下面，顶部留白放进列表；下拉指示器也从顶栏下面出来
+-        val glassTop = padding.glassTop(glass)
+         Box(Modifier.fillMaxSize()) {
+         if (planLandscape) {
+             // 横屏工作台：座位图铺满主区域，筛选与已选座位放右侧边栏。
+@@ -532,8 +529,8 @@ fun LibraryScreen(
+                 vm.bookingResult = null
+             },
+             scrollBehavior = scrollBehavior,
+-            topPadding = glassTop,
+-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
++            topPadding = page.top,
++            modifier = Modifier.fillMaxSize(),
+         ) {
+         // 上面这一整叠卡片：预约状态 / 校区楼层区域 / 座位统计。
+         //
+@@ -745,7 +742,7 @@ fun LibraryScreen(
+             }
+             vm.pendingPick = null
+         }
+-        Row(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
++        Row(Modifier.fillMaxSize()) {
+         if (wideLibrary) {
+             Column(
+                 Modifier
+@@ -754,7 +751,7 @@ fun LibraryScreen(
+                     .overScrollVertical()
+                     .verticalScroll(rememberScrollState()).tabContentBottomPadding()
+             ) {
+-                Spacer(Modifier.height(glassTop))
++                Spacer(Modifier.height(page.top))
+                 headerContent()
+                 Spacer(Modifier.height(16.dp))
+             }
+@@ -766,7 +763,7 @@ fun LibraryScreen(
+                 columns = GridCells.Adaptive(minSize = 56.dp),
+                 contentPadding = tabContentPadding(PaddingValues(
+                     start = 12.dp, end = 12.dp,
+-                    top = if (wideLibrary) glassTop + 6.dp else 0.dp,
++                    top = if (wideLibrary) page.top + 6.dp else 0.dp,
+                     bottom = 16.dp,
+                 )),
+                 verticalArrangement = Arrangement.spacedBy(4.dp),
+@@ -790,7 +787,7 @@ fun LibraryScreen(
+                             }
+                         }
+                     ) {
+-                        Spacer(Modifier.height(glassTop))
++                        Spacer(Modifier.height(page.top))
+                         headerContent()
+                     }
+                 }
+@@ -861,7 +858,7 @@ fun LibraryScreen(
+                       }
+                       fullSpan("plan") {
+                         // 手机上卡片高约一屏：把头部卡片往上滚走，图正好铺满；平板在右栏占满。
+-                        val planHeight = (viewportHeight - (if (wideLibrary) glassTop + 22.dp else 16.dp))
++                        val planHeight = (viewportHeight - (if (wideLibrary) page.top + 22.dp else 16.dp))
+                             .coerceAtLeast(320.dp)
+                         // 网格左右 12dp，再缩 4dp，和头部卡片的 16dp 边距对齐
+                         Column(
 diff --git a/feature/lms/build.gradle.kts b/feature/lms/build.gradle.kts
 index ca42bd42..90bdd64c 100644
 --- a/feature/lms/build.gradle.kts
@@ -17107,65 +18572,302 @@ index ca42bd42..90bdd64c 100644
              api(project(":shared:model"))
              api(project(":shared:navigation"))
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsActivityDetail.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsActivityDetail.kt
-index de719e98..835d41be 100644
+index de719e98..55e30672 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsActivityDetail.kt
 +++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsActivityDetail.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.lms
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import androidx.compose.foundation.layout.Arrangement
  import androidx.compose.foundation.layout.Row
  import androidx.compose.material.icons.automirrored.filled.ScreenShare
-@@ -186,7 +185,7 @@ internal fun ActivityDetailPage(
+@@ -185,42 +186,35 @@ internal fun ActivityDetailPage(
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt；
      // 播放器另开全屏页（本函数外的 VideoPlayer 分支），不在这里，不受影响。
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = activity.title,
+-        topBar = {
+-            GlassTopAppBar(
+-                title = activity.title,
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-                actions = {
+-                    Row(
+-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+-                        verticalAlignment = Alignment.CenterVertically,
+-                    ) {
+-                        // 书本图标而不是四个字（#380）：顶栏右侧和小岱按钮并排，图标更整齐
+-                        if (onOpenCourse != null) {
+-                            com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = onOpenCourse) {
+-                                top.yukonga.miuix.kmp.basic.Icon(
+-                                    Icons.AutoMirrored.Filled.MenuBook,
+-                                    contentDescription = "打开课程",
+-                                    tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurface,
+-                                )
+-                            }
+-                        }
+-                        if (onAskAgent != null) {
+-                            com.xjtu.toolbox.ui.components.AskAgentAction(summary = "把这项${activity.type.displayName()}的标题和说明发给小岱") {
+-                                // 详情加载完就带上说明，没加载完也能发（小岱可以自己查）
+-                                onAskAgent(com.xjtu.toolbox.agent.AgentForward.lmsActivity(course, detail ?: activity, activity.type.displayName()))
+-                            }
+-                        }
++    PageScaffold(
++        title = activity.title,
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++        actions = {
++            Row(
++                horizontalArrangement = Arrangement.spacedBy(2.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                // 书本图标而不是四个字（#380）：顶栏右侧和小岱按钮并排，图标更整齐
++                if (onOpenCourse != null) {
++                    com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = onOpenCourse) {
++                        top.yukonga.miuix.kmp.basic.Icon(
++                            Icons.AutoMirrored.Filled.MenuBook,
++                            contentDescription = "打开课程",
++                            tint = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurface,
++                        )
+                     }
+-                },
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
+-        Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
++                }
++                if (onAskAgent != null) {
++                    com.xjtu.toolbox.ui.components.AskAgentAction(summary = "把这项${activity.type.displayName()}的标题和说明发给小岱") {
++                        // 详情加载完就带上说明，没加载完也能发（小岱可以自己查）
++                        onAskAgent(com.xjtu.toolbox.agent.AgentForward.lmsActivity(course, detail ?: activity, activity.type.displayName()))
++                    }
++                }
++            }
++        },
++    ) { page ->
++        Box(Modifier.fillMaxSize()) {
+             when {
+                 isLoading -> LoadingIndicator("加载活动详情…")
+                 errorMsg != null -> ErrorRetry(errorMsg!!) { loadDetail() }
+@@ -240,7 +234,7 @@ internal fun ActivityDetailPage(
+                         state = listState,
+                         // 活动详情是一篇从上往下读的内容，宽屏限宽居中，不拉满整个平板
+                         modifier = Modifier.fillMaxSize().readableWidth(),
+-                        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 12.dp))
++                        contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp))
+                     ) {
+                         // 基本信息卡
+                         item(key = "info") { ActivityInfoCard(d) }
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsActivityList.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsActivityList.kt
-index 6c72cb55..0b38a1fa 100644
+index 6c72cb55..5946fb8a 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsActivityList.kt
 +++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsActivityList.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.lms
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import androidx.lifecycle.compose.collectAsStateWithLifecycle
  import com.xjtu.toolbox.platform.Log
  import com.xjtu.toolbox.platform.BackHandler
-@@ -150,7 +149,7 @@ internal fun ActivityListPage(
+@@ -88,7 +89,6 @@ internal fun ActivityListPage(
+     val listState = rememberRetainedLazyStaggeredGridState("lms_activities_${course.id}")
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
+-    val glass = rememberPageGlass()
+ 
+     fun loadActivities() {
+         scope.launch {
+@@ -150,61 +150,55 @@ internal fun ActivityListPage(
          types.forEach { add(CourseContentFilter.Activity(it)) }
      }
  
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = course.name,
+-        topBar = {
+-            GlassTopAppBar(
+-                title = course.name,
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-                bottomContent = {
+-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
+-                        tabs = filters.map {
+-                            when (it) {
+-                                CourseContentFilter.All -> "全部"
+-                                CourseContentFilter.Bulletin -> "公告"
+-                                is CourseContentFilter.Activity -> it.type.displayName()
+-                            }
+-                        },
+-                        selectedTabIndex = filters.indexOf(filter).coerceAtLeast(0),
+-                        onTabSelected = { i ->
+-                            filter = filters[i]
+-                            if (filter is CourseContentFilter.Bulletin) {
+-                                selecting = false
+-                                picked.clear()
+-                            }
+-                        },
+-                        visible = filters.size > 2,
+-                    )
++    PageScaffold(
++        title = course.name,
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++        actions = {
++            Row(
++                horizontalArrangement = Arrangement.spacedBy(2.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                CouiToolbarActionButton(onClick = { pickColor = true }) {
++                    Icon(Icons.Default.Palette, contentDescription = "课程颜色", tint = lmsAccent(course))
++                }
++                // 批量下载要能把文件落下来（`source.saveDownload` = 取字节 + 写下载位置）：
++                // serve 形态两样都没有 ⇒ 这一档整个不出现 —— 与「课堂回放」那一行
++                // 按 `supportsVideoQueue` 收口同一条规矩（点了会失败的东西不摆出来）。
++                if (activities.any { it.type in BATCH_TYPES } && source.supportsDownload && filter !is CourseContentFilter.Bulletin) {
++                    CouiToolbarActionButton(onClick = {
++                        selecting = !selecting
++                        if (!selecting) picked.clear()
++                    }) {
++                        Icon(
++                            if (selecting) Icons.Default.Close else Icons.Default.Download,
++                            contentDescription = if (selecting) "退出批量下载" else "批量下载",
++                        )
++                    }
++                }
++            }
++        },
++        bottomContent = {
++            com.xjtu.toolbox.ui.components.DockedPageTabs(
++                tabs = filters.map {
++                    when (it) {
++                        CourseContentFilter.All -> "全部"
++                        CourseContentFilter.Bulletin -> "公告"
++                        is CourseContentFilter.Activity -> it.type.displayName()
++                    }
+                 },
+-                actions = {
+-                    Row(
+-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+-                        verticalAlignment = Alignment.CenterVertically,
+-                    ) {
+-                        CouiToolbarActionButton(onClick = { pickColor = true }) {
+-                            Icon(Icons.Default.Palette, contentDescription = "课程颜色", tint = lmsAccent(course))
+-                        }
+-                        // 批量下载要能把文件落下来（`source.saveDownload` = 取字节 + 写下载位置）：
+-                        // serve 形态两样都没有 ⇒ 这一档整个不出现 —— 与「课堂回放」那一行
+-                        // 按 `supportsVideoQueue` 收口同一条规矩（点了会失败的东西不摆出来）。
+-                        if (activities.any { it.type in BATCH_TYPES } && source.supportsDownload && filter !is CourseContentFilter.Bulletin) {
+-                            CouiToolbarActionButton(onClick = {
+-                                selecting = !selecting
+-                                if (!selecting) picked.clear()
+-                            }) {
+-                                Icon(
+-                                    if (selecting) Icons.Default.Close else Icons.Default.Download,
+-                                    contentDescription = if (selecting) "退出批量下载" else "批量下载",
+-                                )
+-                            }
+-                        }
++                selectedTabIndex = filters.indexOf(filter).coerceAtLeast(0),
++                onTabSelected = { i ->
++                    filter = filters[i]
++                    if (filter is CourseContentFilter.Bulletin) {
++                        selecting = false
++                        picked.clear()
+                     }
+                 },
++                visible = filters.size > 2,
+             )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++        },
++    ) { page ->
+         if (showBatchDialog) {
+             BatchDownloadDialog(
+                 count = picked.size,
+@@ -241,7 +235,7 @@ internal fun ActivityListPage(
+             visible = filters.size > 2 && !selecting,
+             modifier = Modifier.fillMaxSize(),
+         ) {
+-        Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
++        Box(Modifier.fillMaxSize()) {
+             val hasContent = activities.isNotEmpty() || bulletins.isNotEmpty()
+             when {
+                 // 两边都到了才出列表：先回来的一边单独露面，另一边再插进来，整页会跳
+@@ -254,7 +248,7 @@ internal fun ActivityListPage(
+                     AdaptiveCardGrid(
+                         state = listState,
+                         modifier = Modifier.fillMaxSize(),
+-                        contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 16.dp)),
++                        contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 16.dp)),
+                         spacing = 0.dp,
+                         horizontalSpacing = 0.dp,
+                     ) {
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsBulletinViews.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsBulletinViews.kt
-index a2170007..e77ff4df 100644
+index a2170007..40bb675c 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsBulletinViews.kt
 +++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsBulletinViews.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.lms
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import androidx.compose.foundation.layout.*
  import androidx.compose.foundation.lazy.LazyColumn
  import androidx.compose.foundation.lazy.items
-@@ -139,7 +138,7 @@ internal fun BulletinDetailPage(
-     val glass = rememberPageGlass()
+@@ -136,27 +137,19 @@ internal fun BulletinDetailPage(
+ ) {
+     val scope = rememberCoroutineScope()
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+-    val glass = rememberPageGlass()
  
  
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "公告详情",
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "公告详情",
+-                largeTitle = bulletin.title.ifBlank { "公告详情" },
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    PageScaffold(
++        title = "公告详情",
++        largeTitle = bulletin.title.ifBlank { "公告详情" },
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         Box(
+             Modifier
+                 .fillMaxSize()
+-                .padding(padding.withoutTop(glass))
+-                .glassSource(glass)
+-                .nestedScroll(scrollBehavior.nestedScrollConnection)
++
++
+         ) {
+             LazyColumn(
+                 state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior),
+@@ -166,7 +159,7 @@ internal fun BulletinDetailPage(
+                 contentPadding = tabContentPadding(PaddingValues(
+                     start = 16.dp,
+                     end = 16.dp,
+-                    top = glassTop + 12.dp,
++                    top = page.top + 12.dp,
+                     bottom = 24.dp
+                 ))
+             ) {
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsCourseList.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsCourseList.kt
 index bdcb2c52..e5eb2c54 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsCourseList.kt
@@ -18136,7 +19838,7 @@ index 4fa0800f..00000000
 -    }
 -}
 diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt
-index 6ff87cde..1cedc793 100644
+index 6ff87cde..4c6830a8 100644
 --- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt
 +++ b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt
 @@ -71,7 +71,6 @@ import com.xjtu.toolbox.auth.LoginType
@@ -18147,7 +19849,19 @@ index 6ff87cde..1cedc793 100644
  import com.xjtu.toolbox.ui.components.AppPullToRefresh
  import com.xjtu.toolbox.ui.components.SwitchPreference
  import com.xjtu.toolbox.ui.components.AppSegmentedTabs
-@@ -94,7 +93,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
+@@ -83,18 +82,17 @@ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.navigationBarsPadding
+ import com.xjtu.toolbox.platform.BackHandler
+ import com.xjtu.toolbox.ui.components.EmptyState
+-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
+ import com.xjtu.toolbox.ui.glass.glassSource
+ import com.xjtu.toolbox.ui.glass.glassTop
+-import com.xjtu.toolbox.ui.glass.rememberPageGlass
+ import com.xjtu.toolbox.ui.glass.withoutTop
+ import kotlinx.coroutines.launch
+ import top.yukonga.miuix.kmp.basic.ButtonDefaults
  import top.yukonga.miuix.kmp.basic.Card
  import top.yukonga.miuix.kmp.basic.Icon
  import top.yukonga.miuix.kmp.basic.IconButton
@@ -18156,15 +19870,115 @@ index 6ff87cde..1cedc793 100644
  import top.yukonga.miuix.kmp.basic.SnackbarDuration
  import com.xjtu.toolbox.ui.components.AppSnackbarHost
  import com.xjtu.toolbox.ui.components.showReplacing
-@@ -291,7 +290,7 @@ fun InboxScreen(
+@@ -132,7 +130,6 @@ fun InboxScreen(
+ ) {
+     val scope = rememberCoroutineScope()
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+-    val glass = rememberPageGlass()
+ 
+     val data = InboxStore.snapshot()
+     val now = com.xjtu.toolbox.util.campusEpochMsOf(com.xjtu.toolbox.ui.rememberCampusNow())
+@@ -291,48 +288,41 @@ fun InboxScreen(
          onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
      }
  
 -    AppPageScaffold(
-+    Scaffold(
-         snackbarHost = { AppSnackbarHost(snackbar, modifier = Modifier.tabContentBottomPadding()) },
-         topBar = {
-             GlassTopAppBar(
+-        snackbarHost = { AppSnackbarHost(snackbar, modifier = Modifier.tabContentBottomPadding()) },
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "消息",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-                bottomContent = {
+-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
+-                        tabs = listOf(
+-                            if (todos.isEmpty()) "待办" else "待办 ${todos.size}",
+-                            if (unread == 0) "消息" else "消息 $unread",
+-                        ),
+-                        selectedTabIndex = tab,
+-                        onTabSelected = { tab = it },
+-                    )
+-                },
+-                actions = {
+-                    Row(
+-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+-                        verticalAlignment = Alignment.CenterVertically,
+-                    ) {
+-                        if (tab == 0) {
+-                            CouiToolbarActionButton(onClick = { showAdd = true }) {
+-                                Icon(Icons.Default.Add, contentDescription = "新建待办")
+-                            }
+-                        }
+-                        if (tab == 1 && unread > 0) {
+-                            CouiToolbarActionButton(onClick = { InboxStore.markAllRead() }) {
+-                                Icon(Icons.Default.DoneAll, contentDescription = "全部已读")
+-                            }
+-                        }
+-                        CouiToolbarActionButton(onClick = { showSettings = true }) {
+-                            Icon(Icons.Default.Tune, contentDescription = "收纳设置")
+-                        }
++    PageScaffold(
++        title = "消息",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++        actions = {
++            Row(
++                horizontalArrangement = Arrangement.spacedBy(2.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                if (tab == 0) {
++                    CouiToolbarActionButton(onClick = { showAdd = true }) {
++                        Icon(Icons.Default.Add, contentDescription = "新建待办")
+                     }
+-                },
++                }
++                if (tab == 1 && unread > 0) {
++                    CouiToolbarActionButton(onClick = { InboxStore.markAllRead() }) {
++                        Icon(Icons.Default.DoneAll, contentDescription = "全部已读")
++                    }
++                }
++                CouiToolbarActionButton(onClick = { showSettings = true }) {
++                    Icon(Icons.Default.Tune, contentDescription = "收纳设置")
++                }
++            }
++        },
++        bottomContent = {
++            com.xjtu.toolbox.ui.components.DockedPageTabs(
++                tabs = listOf(
++                    if (todos.isEmpty()) "待办" else "待办 ${todos.size}",
++                    if (unread == 0) "消息" else "消息 $unread",
++                ),
++                selectedTabIndex = tab,
++                onTabSelected = { tab = it },
+             )
+         },
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    ) { page ->
+         // 待办 / 消息
+         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
+             tabs = listOf(
+@@ -347,8 +337,8 @@ fun InboxScreen(
+             isRefreshing = refreshing,
+             onRefresh = { refresh() },
+             scrollBehavior = scrollBehavior,
+-            topPadding = glassTop,
+-            modifier = Modifier.padding(padding.withoutTop(glass)).glassSource(glass).fillMaxSize(),
++            topPadding = page.top,
++            modifier = Modifier.fillMaxSize(),
+         ) {
+             // 左右滑留给条目上的操作，两栏只靠标签切换，免得一滑既切栏又触发操作
+             AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize(), swipeEnabled = false) { page ->
+@@ -360,7 +350,7 @@ fun InboxScreen(
+                 LazyColumn(
+                     Modifier.fillMaxSize().overScrollVertical(),
+                     state = listState,
+-                    contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp)),
++                    contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 24.dp)),
+                 ) {
+                     error?.let { msg ->
+                         item(key = "error") {
 diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxSwipe.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxSwipe.kt
 index c73b33c0..b268a54c 100644
 --- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxSwipe.kt
@@ -18371,26 +20185,266 @@ index 8c4d4c8f..576d7e6d 100644
          route = AppRoute.CampusCard.id,
      )
  
+diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NoticeBlockWordSheet.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NoticeBlockWordSheet.kt
+deleted file mode 100644
+index 4516bfb2..00000000
+--- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NoticeBlockWordSheet.kt
++++ /dev/null
+@@ -1,99 +0,0 @@
+-package com.xjtu.toolbox.notification
+-
+-import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.FlowRow
+-import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.heightIn
+-import androidx.compose.foundation.layout.navigationBarsPadding
+-import androidx.compose.foundation.layout.padding
+-import androidx.compose.foundation.rememberScrollState
+-import androidx.compose.foundation.selection.toggleable
+-import androidx.compose.foundation.shape.RoundedCornerShape
+-import androidx.compose.foundation.verticalScroll
+-import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.LaunchedEffect
+-import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.remember
+-import androidx.compose.runtime.setValue
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.semantics.Role
+-import androidx.compose.ui.unit.dp
+-import top.yukonga.miuix.kmp.basic.Button
+-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+-import top.yukonga.miuix.kmp.basic.Surface
+-import top.yukonga.miuix.kmp.basic.Text
+-import top.yukonga.miuix.kmp.basic.TextField
+-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+-import top.yukonga.miuix.kmp.theme.MiuixTheme
+-
+-@Composable
+-internal fun NoticeBlockWordSheet(
+-    show: Boolean,
+-    notice: Notification,
+-    suggestions: suspend (String) -> List<String>,
+-    onDismiss: () -> Unit,
+-    onConfirm: (List<String>) -> Unit,
+-) {
+-    var choices by remember(notice, show) { mutableStateOf(emptyList<String>()) }
+-    var selected by remember(notice, show) { mutableStateOf(emptySet<String>()) }
+-    var custom by remember(notice, show) { mutableStateOf("") }
+-    LaunchedEffect(notice, show) {
+-        if (show) choices = suggestions(notice.title)
+-    }
+-    val words = selected.toList() + noticeRuleWords(custom)
+-    val colors = MiuixTheme.colorScheme
+-    OverlayBottomSheet(
+-        show = show,
+-        title = "屏蔽词",
+-        backgroundColor = colors.surface,
+-        onDismissRequest = onDismiss,
+-    ) {
+-        Column(Modifier.fillMaxWidth().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-            Text("仅屏蔽${notice.source.displayName}中标题含这些词的通知。", color = colors.onSurfaceVariantSummary)
+-            Column(
+-                Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+-                verticalArrangement = Arrangement.spacedBy(12.dp),
+-            ) {
+-                Text(notice.title, style = MiuixTheme.textStyles.body2)
+-                if (choices.isNotEmpty()) {
+-                    FlowRow(
+-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+-                    ) {
+-                        choices.forEach { word ->
+-                            val picked = word in selected
+-                            Surface(
+-                                color = if (picked) colors.primaryContainer else colors.surfaceVariant,
+-                                shape = RoundedCornerShape(20.dp),
+-                                modifier = Modifier.toggleable(picked, role = Role.Checkbox) { checked ->
+-                                    selected = if (checked) selected + word else selected - word
+-                                },
+-                            ) {
+-                                Text(
+-                                    word,
+-                                    color = if (picked) colors.onPrimaryContainer else colors.onSurfaceVariantSummary,
+-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+-                                )
+-                            }
+-                        }
+-                    }
+-                }
+-                TextField(
+-                    value = custom,
+-                    onValueChange = { custom = it },
+-                    label = "手动输入，多个词用空格或逗号分隔",
+-                    singleLine = true,
+-                    modifier = Modifier.fillMaxWidth(),
+-                )
+-            }
+-            Button(
+-                onClick = { onConfirm(words) },
+-                enabled = words.isNotEmpty(),
+-                colors = ButtonDefaults.buttonColorsPrimary(),
+-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+-            ) { Text("添加屏蔽词") }
+-        }
+-    }
+-}
+diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NoticeKeywordSuggestions.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NoticeKeywordSuggestions.kt
+deleted file mode 100644
+index a618b1a6..00000000
+--- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NoticeKeywordSuggestions.kt
++++ /dev/null
+@@ -1,50 +0,0 @@
+-package com.xjtu.toolbox.notification
+-
+-private val boilerplate = Regex("关于|开展|举办|组织|做好|进一步|有关|相关|工作安排|的通知|的公告|的公示")
+-private val hanRun = Regex("[㐀-䶿一-鿿]+")
+-private val campusWords = listOf(
+-    "政治工作", "辅导员", "研究生", "本科生", "教师", "育人", "专题培训", "能力提升", "党支部", "团支部",
+-    "学生干部", "志愿服务", "学术讲座", "创新创业", "学科竞赛", "奖学金", "助学金", "评奖评优",
+-    "毕业设计", "招生", "就业", "招聘", "实习", "推免", "选课", "考试", "体测", "实验室", "图书馆",
+-    "校园卡", "校历", "体育比赛", "学术会议", "教学改革", "学位论文", "专业分流", "转专业", "交换生",
+-)
+-
+-private fun titleSegments(title: String): List<String> =
+-    hanRun.findAll(title.replace(boilerplate, " ")).map { it.value }.filter { it.length >= 2 }.toList()
+-
+-private fun fragments(segments: List<String>): Set<String> = buildSet {
+-    for (segment in segments) {
+-        for (size in 2..4) {
+-            for (start in 0..segment.length - size) add(segment.substring(start, start + size))
+-        }
+-    }
+-}
+-
+-/** 候选只取原题里的字串。频次按不同标题计，同一标题重复出现也只算一次。 */
+-internal fun suggestNoticeKeywords(title: String, cachedTitles: List<String>): List<String> {
+-    var remaining = titleSegments(title)
+-    val selected = mutableListOf<String>()
+-    fun pick(word: String) {
+-        if (selected.size >= 12 || remaining.none { word in it }) return
+-        selected += word
+-        remaining = remaining.flatMap { it.split(word) }.filter { it.length >= 2 }
+-    }
+-
+-    campusWords.sortedByDescending { it.length }.forEach(::pick)
+-
+-    val possible = fragments(remaining)
+-    if (possible.isNotEmpty() && selected.size < 12) {
+-        val frequency = mutableMapOf<String, Int>()
+-        val current = title.trim()
+-        cachedTitles.asSequence().map(String::trim).filter { it != current }.distinct().forEach { cached ->
+-            for (word in fragments(titleSegments(cached))) {
+-                if (word in possible) frequency[word] = (frequency[word] ?: 0) + 1
+-            }
+-        }
+-        frequency.keys.sortedWith(compareByDescending<String> { frequency.getValue(it) }
+-            .thenByDescending { it.length }.thenBy { title.indexOf(it) }.thenBy { it })
+-            .forEach(::pick)
+-    }
+-    if (selected.isEmpty()) remaining.filter { it.length <= 8 }.distinct().take(12).forEach(selected::add)
+-    return selected.sortedBy { title.indexOf(it) }
+-}
+diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NoticeRules.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NoticeRules.kt
+index 6ed0351a..99bd57df 100644
+--- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NoticeRules.kt
++++ b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NoticeRules.kt
+@@ -19,29 +19,6 @@ internal data class NoticeRule(val only: String = "", val block: String = "") {
+ internal fun noticeRuleWords(raw: String): List<String> =
+     raw.split(Regex("""[,，、;；\s]+""")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+ 
+-internal data class NoticeBlockAddition(
+-    val source: NotificationSource,
+-    val previous: String,
+-    val updated: String,
+-    val added: List<String>,
+-) {
+-    fun undo(rule: NoticeRule): NoticeRule = rule.copy(
+-        block = if (rule.block == updated) previous else rule.blockWords
+-            .filterNot { word -> added.any { it.equals(word, ignoreCase = true) } }
+-            .joinToString("，"),
+-    )
+-}
+-
+-internal fun NoticeRule.addBlockedWords(source: NotificationSource, words: List<String>): NoticeBlockAddition? {
+-    val existing = blockWords.toMutableList()
+-    val added = words.flatMap(::noticeRuleWords).filter { word ->
+-        existing.none { it.equals(word, ignoreCase = true) } && existing.add(word)
+-    }
+-    if (added.isEmpty()) return null
+-    val updated = listOf(block.trim(), added.joinToString("，")).filter(String::isNotBlank).joinToString("，")
+-    return NoticeBlockAddition(source, block, updated, added)
+-}
+-
+ /** 规则和来源选择存在同一个按账号分开的偏好里，每个来源两个键。 */
+ internal class NoticeRuleStore(private val preferences: KeyValueStore) {
+     fun load(): Map<NotificationSource, NoticeRule> = NotificationSource.entries.mapNotNull { source ->
 diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NotificationScreen.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NotificationScreen.kt
-index 415125ff..817f4037 100644
+index 4282cdb2..817f4037 100644
 --- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NotificationScreen.kt
 +++ b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NotificationScreen.kt
-@@ -9,7 +9,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
+@@ -9,14 +9,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.basic.Surface
  import top.yukonga.miuix.kmp.basic.Icon
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
+-import com.xjtu.toolbox.ui.components.AppSnackbarHost
+-import com.xjtu.toolbox.ui.components.showReplacing
 +import top.yukonga.miuix.kmp.basic.Scaffold
  import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
  import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+-import top.yukonga.miuix.kmp.basic.SnackbarDuration
+-import top.yukonga.miuix.kmp.basic.SnackbarHostState
+-import top.yukonga.miuix.kmp.basic.SnackbarResult
  import top.yukonga.miuix.kmp.utils.overScrollVertical
-@@ -104,37 +104,30 @@ fun NotificationScreen(
+ 
+ import androidx.compose.ui.input.nestedscroll.nestedScroll
+@@ -42,7 +37,6 @@ import com.xjtu.toolbox.ui.components.ErrorState
+ import com.xjtu.toolbox.util.todayOnCampus
+ import kotlinx.datetime.LocalDate
+ import kotlinx.datetime.daysUntil
+-import kotlinx.coroutines.launch
+ import com.xjtu.toolbox.nav.AppRoute
+ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+ 
+@@ -51,7 +45,7 @@ fun NotificationScreen(
+     source: NoticeSource,
+     onBack: () -> Unit,
+     onNavigate: (AppRoute) -> Unit = {},
+-    /** 接入小岱的端在长按菜单里提供「问小岱」。 */
++    /** 长按一条弹菜单，点「问小岱」转过去。没接小岱的端传 null，长按不响应。 */
+     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
+ ) {
+     // 与 :app 同一个 ViewModel（只是取数换成了端口）；两端都用 androidx.lifecycle 的
+@@ -61,17 +55,9 @@ fun NotificationScreen(
+     val searching = vm.searching
+     var showSourceSheet by remember { mutableStateOf(false) }
+     var showRuleSheet by remember { mutableStateOf(false) }
+-    var showBlockWordSheet by remember { mutableStateOf(false) }
+-    var blockWordNotice by remember { mutableStateOf<Notification?>(null) }
+-    val snackbar = remember { SnackbarHostState() }
+-    val scope = rememberCoroutineScope()
+     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+-    BackHandler(enabled = pageVisible.value && (showSourceSheet || showRuleSheet || showBlockWordSheet)) {
+-        when {
+-            showBlockWordSheet -> showBlockWordSheet = false
+-            showRuleSheet -> showRuleSheet = false
+-            else -> showSourceSheet = false
+-        }
++    BackHandler(enabled = pageVisible.value && (showSourceSheet || showRuleSheet)) {
++        if (showRuleSheet) showRuleSheet = false else showSourceSheet = false
+     }
+     val listState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
+ 
+@@ -118,38 +104,30 @@ fun NotificationScreen(
      }
  
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
 -    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
 -    val glass = rememberPageGlass()
 -    AppPageScaffold(
+-        snackbarHost = { AppSnackbarHost(snackbar, modifier = Modifier.tabContentBottomPadding()) },
 -        topBar = {
 -            // 当前来源写在大标题下面，右上角一颗按钮换来源：不再在正文里放一条来源横幅
 -            val sources = vm.selectedSources
@@ -18446,9 +20500,34 @@ index 415125ff..817f4037 100644
          NoticeSourceSheet(
              show = showSourceSheet,
              sources = vm.selectedSources,
-@@ -152,19 +145,17 @@ fun NotificationScreen(
+@@ -166,44 +144,18 @@ fun NotificationScreen(
+             onDismiss = { showRuleSheet = false },
              onSave = vm::saveRules,
          )
+-        blockWordNotice?.let { notice ->
+-            NoticeBlockWordSheet(
+-                show = showBlockWordSheet,
+-                notice = notice,
+-                suggestions = vm::keywordSuggestions,
+-                onDismiss = { showBlockWordSheet = false },
+-                onConfirm = { words ->
+-                    showBlockWordSheet = false
+-                    val addition = vm.blockWords(notice.source, words)
+-                    scope.launch {
+-                        if (addition == null) {
+-                            snackbar.showReplacing("这些词已在屏蔽列表中", duration = SnackbarDuration.Short)
+-                        } else {
+-                            val result = snackbar.showReplacing(
+-                                "已为${notice.source.displayName}添加 ${addition.added.size} 个屏蔽词",
+-                                actionLabel = "撤销",
+-                                duration = SnackbarDuration.Short,
+-                            )
+-                            if (result == SnackbarResult.ActionPerformed) vm.undoBlockedWords(addition)
+-                        }
+-                    }
+-                },
+-            )
+-        }
          // 内容铺到顶栏下面。宽屏不再限宽 720：下面的卡片分列铺开，来源入口跟着占满。
 -        val glassTop = padding.glassTop(glass)
          Column(
@@ -18470,7 +20549,7 @@ index 415125ff..817f4037 100644
  
              // 搜索框和「有源不可达」提示：有通知列表时是列表的头两项，跟着列表滚走；
              // 没有列表（加载中 / 出错 / 暂无通知）时它们照旧放在这里。
-@@ -172,10 +163,10 @@ fun NotificationScreen(
+@@ -211,10 +163,10 @@ fun NotificationScreen(
              // 输入框换了位置就会丢焦点，打字打到一半键盘收起来。
              val searchBar: @Composable (Modifier) -> Unit = { m ->
                  com.xjtu.toolbox.ui.components.AppSearchBar(
@@ -18485,7 +20564,7 @@ index 415125ff..817f4037 100644
                  )
              }
              // 通知源静默跳过提示：让用户知道"不是没通知，是某些源被静默"。
-@@ -183,28 +174,28 @@ fun NotificationScreen(
+@@ -222,28 +174,28 @@ fun NotificationScreen(
              val skippedNoticeBanner: @Composable (Modifier) -> Unit = { m ->
                bannerText?.let { msg ->
                  Surface(
@@ -18535,7 +20614,7 @@ index 415125ff..817f4037 100644
                  }
                }
              }
-@@ -216,192 +207,192 @@ fun NotificationScreen(
+@@ -255,196 +207,192 @@ fun NotificationScreen(
              // ═══ 内容区 ═══
              when {
                  vm.isLoading && notifications.isEmpty() -> {
@@ -18715,8 +20794,10 @@ index 415125ff..817f4037 100644
 -                                        label = { it.ifEmpty { "全部" } },
 -                                        bleed = 16.dp,
 -                                    )
--                                }
--                            }
++                                if (hiddenByRules > 0) {
++                                    com.xjtu.toolbox.ui.components.TextLink(text = "改规则", onClick = { showRuleSheet = true })
+                                 }
+                             }
 -                            if (bannerText != null) {
 -                                fullLineItem(key = "skipped") { skippedNoticeBanner(Modifier) }
 -                            }
@@ -18740,10 +20821,8 @@ index 415125ff..817f4037 100644
 -                                            com.xjtu.toolbox.ui.components.TextLink(text = "改规则", onClick = { showRuleSheet = true })
 -                                        }
 -                                    }
-+                                if (hiddenByRules > 0) {
-+                                    com.xjtu.toolbox.ui.components.TextLink(text = "改规则", onClick = { showRuleSheet = true })
-                                 }
-                             }
+-                                }
+-                            }
 -                            if (filteredNotifications.isEmpty()) {
 -                                fullLineItem(key = "no_match") {
 -                                    if (searching && vm.searchLoading) {
@@ -18798,6 +20877,10 @@ index 415125ff..817f4037 100644
 +                                        vm.selectedTag != null -> "已加载的通知里没有这个分类"
 +                                        else -> "请尝试更改搜索关键词"
                                      },
+-                                    onBlockWords = {
+-                                        blockWordNotice = notification
+-                                        showBlockWordSheet = true
+-                                    },
 -                                    onClick = {
 -                                        val route = AppRoute.Browser(notification.link)
 -                                        origin.open(route) { onNavigate(route) }
@@ -18893,20 +20976,41 @@ index 415125ff..817f4037 100644
              }
          }
      }
-@@ -449,8 +440,8 @@ private fun NotificationCard(
+@@ -482,7 +430,6 @@ private fun NotificationCard(
+     notification: Notification,
+     showSource: Boolean = false,
+     onAskAgent: (() -> Unit)? = null,
+-    onBlockWords: () -> Unit,
+     onClick: () -> Unit,
+ ) {
+     var menuOpen by remember { mutableStateOf(false) }
+@@ -491,33 +438,28 @@ private fun NotificationCard(
+         NotificationCardBody(
+             notification = notification,
              showSource = showSource,
-             onLongPress = onAskAgent?.let {
-                 {
--                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
--                    menuOpen = true
+-            onLongPress = {
+-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+-                menuOpen = true
++            onLongPress = onAskAgent?.let {
++                {
 +            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
 +            menuOpen = true
-                 }
++                }
              },
              onClick = onClick,
-@@ -462,11 +453,11 @@ private fun NotificationCard(
-                 morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
-             ) {
+         )
+-        com.xjtu.toolbox.ui.components.AppDropdownMenu(
+-            expanded = menuOpen,
+-            onDismissRequest = { menuOpen = false },
+-            morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
+-        ) {
+-            if (onAskAgent != null) {
++        if (onAskAgent != null) {
++            com.xjtu.toolbox.ui.components.AppDropdownMenu(
++                expanded = menuOpen,
++                onDismissRequest = { menuOpen = false },
++                morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
++            ) {
                  com.xjtu.toolbox.ui.components.AppDropdownMenuItem(
 -                    text = { Text("问小岱") },
 -                    onClick = {
@@ -18920,8 +21024,17 @@ index 415125ff..817f4037 100644
 +            },
                  )
              }
+-            com.xjtu.toolbox.ui.components.AppDropdownMenuItem(
+-                text = { Text("屏蔽词…") },
+-                onClick = {
+-                    menuOpen = false
+-                    onBlockWords()
+-                },
+-            )
          }
-@@ -508,48 +499,48 @@ private fun NotificationCardBody(
+     }
+ }
+@@ -557,48 +499,48 @@ private fun NotificationCardBody(
              ) {
                  // 左边这组让出右边的来源和日期：标签多了自己截断，不把右边挤出卡片
                  Row(
@@ -19002,6 +21115,161 @@ index 415125ff..817f4037 100644
 +            )
 +                }
 +            }
+         }
+     }
+ }
+diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NotificationViewModel.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NotificationViewModel.kt
+index fca48023..26218cee 100644
+--- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NotificationViewModel.kt
++++ b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NotificationViewModel.kt
+@@ -9,14 +9,12 @@ import androidx.compose.runtime.snapshotFlow
+ import androidx.lifecycle.ViewModel
+ import androidx.lifecycle.viewModelScope
+ import kotlinx.coroutines.CancellationException
+-import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.collectLatest
+ import kotlinx.coroutines.flow.distinctUntilChanged
+ import kotlinx.coroutines.flow.drop
+ import kotlinx.coroutines.launch
+-import kotlinx.coroutines.withContext
+ import com.xjtu.toolbox.account.AccountContext
+ import com.xjtu.toolbox.platform.KeyValueStore
+ import com.xjtu.toolbox.platform.keyValueStore
+@@ -49,25 +47,6 @@ internal class NotificationViewModel(
+         tagPagesLoaded = 0
+     }
+ 
+-    fun blockWords(source: NotificationSource, words: List<String>): NoticeBlockAddition? {
+-        val saved = ruleStore.load()
+-        val current = saved[source] ?: NoticeRule()
+-        val addition = current.addBlockedWords(source, words) ?: return null
+-        saveRules(saved + (source to current.copy(block = addition.updated)))
+-        return addition
+-    }
+-
+-    fun undoBlockedWords(addition: NoticeBlockAddition) {
+-        val saved = ruleStore.load()
+-        val current = saved[addition.source] ?: return
+-        saveRules(saved + (addition.source to addition.undo(current)))
+-    }
+-
+-    suspend fun keywordSuggestions(title: String): List<String> {
+-        val cachedTitles = cache.values.flatten().map { it.title } + searchResults.orEmpty().map { it.title }
+-        return withContext(Dispatchers.Default) { suggestNoticeKeywords(title, cachedTitles) }
+-    }
+-
+     /**
+      * 顶部来源条里点中的那一个：只在已加载的合并结果里筛，不重新拉（#544）。null = 全部来源。
+      * 不落盘：下次进来回到「全部」。
+diff --git a/feature/notice/src/jvmTest/kotlin/com/xjtu/toolbox/notification/NoticeRulesTest.kt b/feature/notice/src/jvmTest/kotlin/com/xjtu/toolbox/notification/NoticeRulesTest.kt
+index 7616651f..a0e96e69 100644
+--- a/feature/notice/src/jvmTest/kotlin/com/xjtu/toolbox/notification/NoticeRulesTest.kt
++++ b/feature/notice/src/jvmTest/kotlin/com/xjtu/toolbox/notification/NoticeRulesTest.kt
+@@ -9,7 +9,6 @@ import kotlin.test.BeforeTest
+ import kotlin.test.Test
+ import kotlin.test.assertEquals
+ import kotlin.test.assertFalse
+-import kotlin.test.assertNotNull
+ import kotlin.test.assertTrue
+ 
+ class NoticeRulesTest {
+@@ -38,37 +37,6 @@ class NoticeRulesTest {
+         assertTrue(NoticeRule().isEmpty)
+     }
+ 
+-    @Test fun suggestionsUseCampusPhrasesAndDistinctCachedTitles() {
+-        val title = "关于开展（2026年）教师育人能力提升专题培训与计算思维活动的通知"
+-        val candidates = suggestNoticeKeywords(title, listOf("计算思维讲堂招募", "计算思维项目报名"))
+-        assertTrue(listOf("教师", "育人", "专题培训", "计算思维").all { it in candidates })
+-        assertTrue(candidates.all(title::contains))
+-        assertEquals(
+-            listOf("政治工作", "辅导员"),
+-            suggestNoticeKeywords("关于开展政治工作、辅导员交流的通知", emptyList()),
+-        )
+-        assertEquals(emptyList(), suggestNoticeKeywords("关于开展的通知", listOf("通知")))
+-    }
+-
+-    @Test fun undoRestoresOriginalTextAndKeepsLaterChanges() {
+-        val original = NoticeRule(only = "考试", block = "招聘、ABC")
+-        val addition = assertNotNull(original.addBlockedWords(NotificationSource.JWC, listOf("abc", "教师", "教师 育人")))
+-        assertEquals(listOf("教师", "育人"), addition.added)
+-        assertEquals(original, addition.undo(original.copy(block = addition.updated)))
+-        val edited = NoticeRule("选课", "${addition.updated}，讲座")
+-        assertEquals(NoticeRule("选课", "招聘，ABC，讲座"), addition.undo(edited))
+-    }
+-
+-    @Test fun undoIgnoresCaseAndKeepsOtherWords() {
+-        val original = NoticeRule(block = "招聘，σ")
+-        val addition = assertNotNull(original.addBlockedWords(NotificationSource.JWC, listOf("ABC", "ς")))
+-        assertEquals(listOf("ABC"), addition.added)
+-
+-        val restored = addition.undo(NoticeRule(only = "选课", block = "招聘，σ，abc，讲座"))
+-        assertEquals(NoticeRule(only = "选课", block = "招聘，σ，讲座"), restored)
+-        assertTrue(restored.accepts("ABC选课安排"))
+-    }
+-
+     @Test fun storeRoundTripsAndDropsClearedRules() {
+         val store = NoticeRuleStore(keyValueStore("rules"))
+         store.save(mapOf(NotificationSource.JWC to NoticeRule(only = "考试"), NotificationSource.GS to NoticeRule(block = "招生")))
+diff --git a/feature/notice/src/jvmTest/kotlin/com/xjtu/toolbox/notification/NotificationViewModelTest.kt b/feature/notice/src/jvmTest/kotlin/com/xjtu/toolbox/notification/NotificationViewModelTest.kt
+index 0372c27c..6ab929d3 100644
+--- a/feature/notice/src/jvmTest/kotlin/com/xjtu/toolbox/notification/NotificationViewModelTest.kt
++++ b/feature/notice/src/jvmTest/kotlin/com/xjtu/toolbox/notification/NotificationViewModelTest.kt
+@@ -73,34 +73,6 @@ class NotificationViewModelTest {
+         assertEquals(1, source.feedCalls.size)
+     }
+ 
+-    @Test fun quickBlockAndUndoApplyToTheFeedAndRemoteSearchForJustOneSource() = runTest(dispatcher) {
+-        val matches = listOf(NotificationSource.JWC, NotificationSource.GS).map {
+-            Notification("培养通知", "https://example.invalid/search/${it.name}", it)
+-        }
+-        val api = FakeNotices(searchItems = matches)
+-        val vm = NotificationViewModel(api, preferences).also { store.put("notices", it) }
+-        runCurrent()
+-        vm.selectSources(matches.map { it.source }.toSet())
+-        Snapshot.sendApplyNotifications()
+-        runCurrent()
+-        vm.searchQuery = "培养"
+-        Snapshot.sendApplyNotifications()
+-        runCurrent()
+-        advanceTimeBy(501)
+-        runCurrent()
+-
+-        val addition = assertNotNull(vm.blockWords(NotificationSource.JWC, listOf("培养", "教师")))
+-        assertEquals(listOf(NotificationSource.GS), vm.notifications.filter(vm::visibleInList).map { it.source })
+-        assertEquals(listOf(NotificationSource.GS), vm.searchResults.orEmpty().filter(vm::passesRules).map { it.source })
+-        assertEquals(listOf("培养", "教师"), NoticeRuleStore(preferences).load()[NotificationSource.JWC]?.blockWords)
+-        assertEquals(1, api.searchCalls.size)
+-
+-        vm.undoBlockedWords(addition)
+-        assertEquals(matches.map { it.source }.toSet(), vm.notifications.filter(vm::visibleInList).map { it.source }.toSet())
+-        assertEquals(matches, vm.searchResults.orEmpty().filter(vm::passesRules))
+-        assertEquals(emptyMap(), NoticeRuleStore(preferences).load())
+-    }
+-
+     @Test fun failedSourceIsReportedInsteadOfAnEmptyFeed() = runTest(dispatcher) {
+         val vm = NotificationViewModel(FakeNotices(fail = true), preferences).also { store.put("notices", it) }
+         runCurrent()
+@@ -128,10 +100,7 @@ class NotificationViewModelTest {
+         assertEquals(setOf(NotificationSource.EE), vm.selectedSources)
+     }
+ 
+-    private class FakeNotices(
+-        val fail: Boolean = false,
+-        val searchItems: List<Notification> = emptyList(),
+-    ) : NoticeSource {
++    private class FakeNotices(val fail: Boolean = false) : NoticeSource {
+         val feedCalls = mutableListOf<Set<NotificationSource>>()
+         val searchCalls = mutableListOf<Pair<Set<NotificationSource>, String>>()
+         override suspend fun page(source: NotificationSource, page: Int): NotificationPage = error("Use selected sources")
+@@ -142,7 +111,7 @@ class NotificationViewModelTest {
+         }
+         override suspend fun search(sources: List<NotificationSource>, keyword: String): MergedNotificationPage {
+             searchCalls += sources.toSet() to keyword
+-            return MergedNotificationPage(searchItems, emptySet(), false)
++            return MergedNotificationPage(emptyList(), emptySet(), false)
          }
      }
  }
@@ -20300,10 +22568,18 @@ index 59b7f3d8..3fdc4ca4 100644
      fun 当天的定时日程换成分钟段() {
          val slice = calendarSlicesOn(today, listOf(event("组会", at(10, 14), at(10, 15, 30)))).single()
 diff --git a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/degree/DegreeScreen.kt b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/degree/DegreeScreen.kt
-index 4173d20e..cc216332 100644
+index 4173d20e..7ec01a51 100644
 --- a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/degree/DegreeScreen.kt
 +++ b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/degree/DegreeScreen.kt
-@@ -72,7 +72,7 @@ import kotlinx.coroutines.delay
+@@ -1,5 +1,7 @@
+ package com.xjtu.toolbox.degree
+ 
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
+ import androidx.compose.animation.animateContentSize
+ import androidx.compose.foundation.Canvas
+ import androidx.compose.foundation.background
+@@ -72,7 +74,7 @@ import kotlinx.coroutines.delay
  import kotlinx.coroutines.launch
  import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
  import top.yukonga.miuix.kmp.basic.Icon
@@ -20312,15 +22588,76 @@ index 4173d20e..cc216332 100644
  import top.yukonga.miuix.kmp.basic.Surface
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-@@ -142,7 +142,7 @@ fun DegreeScreen(
+@@ -108,7 +110,6 @@ fun DegreeScreen(
+ ) {
+     val vm: DegreeViewModel = viewModel { DegreeViewModel(source) }
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+-    val glass = rememberPageGlass()
+     val gridState = rememberLazyStaggeredGridState()
+     val scope = rememberCoroutineScope()
+     var opened by remember { mutableStateOf(setOf<String>()) }
+@@ -142,37 +143,31 @@ fun DegreeScreen(
          }
      }
  
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "学业进度",
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "学业进度",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-                actions = {
+-                    if (onAskAgent != null && progress != null) com.xjtu.toolbox.ui.components.AskAgentAction(
+-                        summary = if (vm.browsing) "让小岱分析这个培养方案" else "让小岱分析你的学业进度",
+-                    ) {
+-                        onAskAgent(if (vm.browsing) askAboutPlan(progress.planName) else ASK_PROGRESS)
+-                    }
+-                },
+-            )
++    PageScaffold(
++        title = "学业进度",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++        actions = {
++            if (onAskAgent != null && progress != null) com.xjtu.toolbox.ui.components.AskAgentAction(
++                summary = if (vm.browsing) "让小岱分析这个培养方案" else "让小岱分析你的学业进度",
++            ) {
++                onAskAgent(if (vm.browsing) askAboutPlan(progress.planName) else ASK_PROGRESS)
++            }
+         },
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
+-        Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
++    ) { page ->
++        Box(Modifier.fillMaxSize()) {
+             when {
+-                progress == null && vm.isLoading -> SkeletonList(Modifier.fillMaxSize().padding(top = glassTop), rows = 7, rowHeight = 84.dp)
++                progress == null && vm.isLoading -> SkeletonList(Modifier.fillMaxSize().padding(top = page.top), rows = 7, rowHeight = 84.dp)
+                 progress == null -> ErrorState(
+                     message = FriendlyError.of(vm.error ?: RuntimeException("没有数据"), "加载培养方案"),
+                     onRetry = vm::load,
+-                    modifier = Modifier.fillMaxSize().padding(top = glassTop),
++                    modifier = Modifier.fillMaxSize().padding(top = page.top),
+                 )
+                 else -> AppPullToRefresh(
+                     isRefreshing = vm.isLoading,
+                     onRefresh = vm::load,
+                     scrollBehavior = scrollBehavior,
+-                    topPadding = glassTop,
++                    topPadding = page.top,
+                     modifier = Modifier.fillMaxSize(),
+                 ) {
+                     val unmet = progress.nodes.filter { !it.satisfied }
+@@ -205,7 +200,7 @@ fun DegreeScreen(
+                         modifier = Modifier.fillMaxSize().overScrollVertical(),
+                         state = gridState,
+                         contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(
+-                            PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + glassTop, bottom = 24.dp)
++                            PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + page.top, bottom = 24.dp)
+                         ),
+                         spacing = 12.dp,
+                     ) {
 diff --git a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/dzpz/TranscriptScreen.kt b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/dzpz/TranscriptScreen.kt
 index 3f69b569..c21fbd52 100644
 --- a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/dzpz/TranscriptScreen.kt
@@ -20481,10 +22818,18 @@ index 53f78591..7e3fbddb 100644
                                  // 一键好评是「未评」列表的第一项，跟着列表滚
                                  // 一键好评是「未评」列表的第一项，跟着列表滚。
 diff --git a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreScreen.kt b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreScreen.kt
-index dd043502..442a91ab 100644
+index dd043502..309dbbbb 100644
 --- a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreScreen.kt
 +++ b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreScreen.kt
-@@ -19,7 +19,7 @@ import top.yukonga.miuix.kmp.basic.Button
+@@ -1,5 +1,7 @@
+ package com.xjtu.toolbox.jwapp
+ 
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
+ import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+ import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+ import com.xjtu.toolbox.ui.components.AppPullToRefresh
+@@ -19,7 +21,7 @@ import top.yukonga.miuix.kmp.basic.Button
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.basic.Surface
  import top.yukonga.miuix.kmp.basic.Icon
@@ -20493,15 +22838,155 @@ index dd043502..442a91ab 100644
  import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
  import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
  import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-@@ -227,7 +227,7 @@ fun JwappScoreScreen(
+@@ -226,61 +228,53 @@ fun JwappScoreScreen(
+ 
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
-         topBar = {
-             CouiPageTopAppBar(
+-        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
+-        topBar = {
+-            CouiPageTopAppBar(
+-                title = if (gpaSelectMode) "选课算 GPA" else "成绩查询",
+-                largeTitle = if (gpaSelectMode) "选课算 GPA" else "成绩查询",
+-                color = glassBarColor(glass),
+-                pageBackdrop = couiPageBackdropFor(glass),
+-                scrollBehavior = scrollBehavior,
+-                navigationIcon = {
+-                    // 放在底栏上时没有上一级，只在选课模式下留「关闭」
+-                    if (gpaSelectMode || !com.xjtu.toolbox.ui.glass.LocalTabRoot.current) CouiToolbarActionButton(onClick = {
+-                        if (gpaSelectMode) { gpaSelectMode = false; selectedCourseIds = emptySet() }
+-                        else onBack()
++    PageScaffold(
++        title = if (gpaSelectMode) "选课算 GPA" else "成绩查询",
++        largeTitle = if (gpaSelectMode) "选课算 GPA" else "成绩查询",
++        navigationIcon = {
++            // 放在底栏上时没有上一级，只在选课模式下留「关闭」
++            if (gpaSelectMode || !com.xjtu.toolbox.ui.glass.LocalTabRoot.current) CouiToolbarActionButton(onClick = {
++                if (gpaSelectMode) { gpaSelectMode = false; selectedCourseIds = emptySet() }
++                else onBack()
++            }) {
++                Icon(
++                    if (gpaSelectMode) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
++                    contentDescription = "返回"
++                )
++            }
++            },
++        scrollBehavior = scrollBehavior,
++        actions = {
++            Row(
++                horizontalArrangement = Arrangement.spacedBy(2.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                // GPA 映射表
++                CouiToolbarActionButton(onClick = { showGpaTips.value = true }) {
++                    Icon(Icons.Default.Info, contentDescription = "GPA 映射")
++                }
++                // 选课算 GPA 切换
++                if (!gpaSelectMode) {
++                    CouiToolbarActionButton(onClick = {
++                        gpaSelectMode = true
++                        // 默认全选当前学期
++                        selectedCourseIds = currentTermScores.map { it.id }.toSet()
+                     }) {
+-                        Icon(
+-                            if (gpaSelectMode) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
+-                            contentDescription = "返回"
+-                        )
++                        Icon(Icons.Default.Calculate, contentDescription = "选课算GPA")
+                     }
+-                },
+-                actions = {
+-                    Row(
+-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+-                        verticalAlignment = Alignment.CenterVertically,
+-                    ) {
+-                        // GPA 映射表
+-                        CouiToolbarActionButton(onClick = { showGpaTips.value = true }) {
+-                            Icon(Icons.Default.Info, contentDescription = "GPA 映射")
+-                        }
+-                        // 选课算 GPA 切换
+-                        if (!gpaSelectMode) {
+-                            CouiToolbarActionButton(onClick = {
+-                                gpaSelectMode = true
+-                                // 默认全选当前学期
+-                                selectedCourseIds = currentTermScores.map { it.id }.toSet()
+-                            }) {
+-                                Icon(Icons.Default.Calculate, contentDescription = "选课算GPA")
+-                            }
+-                        } else {
+-                            // 全选/取消当前筛选范围内的课程
+-                            CouiToolbarActionButton(onClick = {
+-                                val filteredIds = filteredScores.map { it.id }.toSet()
+-                                val allFilteredSelected = filteredIds.isNotEmpty() && filteredIds.all { it in selectedCourseIds }
+-                                selectedCourseIds = if (allFilteredSelected) selectedCourseIds - filteredIds else selectedCourseIds + filteredIds
+-                            }) {
+-                                Icon(Icons.Default.SelectAll, contentDescription = "全选当前")
+-                            }
+-                        }
++                } else {
++                    // 全选/取消当前筛选范围内的课程
++                    CouiToolbarActionButton(onClick = {
++                        val filteredIds = filteredScores.map { it.id }.toSet()
++                        val allFilteredSelected = filteredIds.isNotEmpty() && filteredIds.all { it in selectedCourseIds }
++                        selectedCourseIds = if (allFilteredSelected) selectedCourseIds - filteredIds else selectedCourseIds + filteredIds
++                    }) {
++                        Icon(Icons.Default.SelectAll, contentDescription = "全选当前")
+                     }
+                 }
+-            )
+-        }
+-    ) { padding ->
++            }
++        },
++    ) { page ->
+         // GPA 映射表弹窗
+         GpaMappingDialog(show = showGpaTips)
+         // miuix 的抽屉要挂在 Scaffold 底下才画得出来
+@@ -296,19 +290,18 @@ fun JwappScoreScreen(
+         )
+ 
+         // 内容铺到顶栏下面，顶部留白放进各个列表里；下拉指示器也从顶栏下面出来
+-        val glassTop = padding.glassTop(glass)
+         when {
+             vm.isLoading -> {
+                 FullPageState(
+-                    Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+-                    contentPadding = PaddingValues(top = glassTop),
++                    Modifier.fillMaxSize(),
++                    contentPadding = PaddingValues(top = page.top),
+                 ) { LoadingState(message = "正在加载成绩数据…", modifier = Modifier.fillMaxSize()) }
+             }
+ 
+             vm.errorMessage != null -> {
+                 FullPageState(
+-                    Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+-                    contentPadding = PaddingValues(top = glassTop),
++                    Modifier.fillMaxSize(),
++                    contentPadding = PaddingValues(top = page.top),
+                 ) {
+                     ErrorState(
+                         message = vm.errorMessage.orEmpty(),
+@@ -323,8 +316,8 @@ fun JwappScoreScreen(
+                     isRefreshing = vm.isRefreshing,
+                     onRefresh = { if (vm.canRefresh) vm.load(silent = true) },
+                     scrollBehavior = scrollBehavior,
+-                    topPadding = glassTop,
+-                    modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
++                    topPadding = page.top,
++                    modifier = Modifier.fillMaxSize(),
+                 ) {
+                     // 宽屏：GPA、筛选、学期标题横跨全宽，一门门课分两三列排（见 AdaptiveRowGrid：卡片会竖着展开，按行对齐，展开一张别的卡不挪位置）。
+                     // 以前整页限宽 720 居中，平板横屏两边各空一大块。
+@@ -332,7 +325,7 @@ fun JwappScoreScreen(
+                         modifier = Modifier.fillMaxSize().overScrollVertical(),
+                         spacing = 10.dp,
+                         contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(
+-                            PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 8.dp, bottom = 8.dp)
++                            PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 8.dp, bottom = 8.dp)
+                         ),
+                     ) {
+                     // 整页依次登场：GPA 卡 → 筛选 → 成绩列表第一屏
 diff --git a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreViewModel.kt b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreViewModel.kt
 index 9687a83d..b7b7011e 100644
 --- a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreViewModel.kt
@@ -24202,6 +26687,44 @@ index 71ea7586..91f3a4cf 100644
      navigationIcon: @Composable () -> Unit,
      actions: @Composable RowScope.() -> Unit,
      bottomContent: @Composable () -> Unit,
+diff --git a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/agent/StudentInfoMasking.kt b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/agent/StudentInfoMasking.kt
+deleted file mode 100644
+index cccf691c..00000000
+--- a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/agent/StudentInfoMasking.kt
++++ /dev/null
+@@ -1,32 +0,0 @@
+-package com.xjtu.toolbox.agent
+-
+-/**
+- * 个人级字段值的遮挡登记（#721）。小岱工具每次返回手机号、宿舍这类个人级明文时，
+- * 工具层把「明文 → 遮挡」这对记录进来；会话写盘（[AgentSessionPersistence] 的调用方）
+- * 先过 [mask]，存档里就只剩遮挡后的样子。
+- *
+- * 只在内存里，明文本身从不落盘；上限 256 对，登记满了丢弃最早的。
+- * 工具执行与会话写盘都发生在主线程的同一套协程里，不加锁。
+- */
+-object StudentInfoMasking {
+-
+-    private const val MAX_PAIRS = 256
+-    private val pairs = mutableListOf<Pair<String, String>>()
+-
+-    /** 工具层在返回个人级明文前后各记一次：record(raw, masked)。空值与替换前后相同的（无变化）不记；长度不设上限，长值也必须登记，否则存档里就是明文。 */
+-    fun record(raw: String, masked: String) {
+-        val r = raw.trim()
+-        if (r.isEmpty() || r == masked) return
+-        pairs.removeAll { it.first == r }
+-        pairs.add(r to masked)
+-        if (pairs.size > MAX_PAIRS) pairs.removeAt(0)
+-    }
+-
+-    /** 把文本里出现过的个人级明文换成遮挡值；没有登记过就原样返回。长的先换——否则短值会把长值截断出残段（「西安」先换掉，「西安市雁塔区」就遮不干净了）。 */
+-    fun mask(text: String): String {
+-        if (pairs.isEmpty() || text.isEmpty()) return text
+-        var out = text
+-        for ((raw, masked) in pairs.sortedByDescending { it.first.length }) out = out.replace(raw, masked)
+-        return out
+-    }
+-}
 diff --git a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/auth/LoginType.kt b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/auth/LoginType.kt
 index add56cc6..427df851 100644
 --- a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/auth/LoginType.kt
