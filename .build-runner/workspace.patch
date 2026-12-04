@@ -1101,37 +1101,52 @@ index 20774586..91da44ec 100644
                  }
              }
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthAwardScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthAwardScreen.kt
-index cbf01483..77ed6c68 100644
+index cbf01483..fe7c8cd6 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthAwardScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthAwardScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.growth
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import android.graphics.Bitmap
  import android.provider.OpenableColumns
  import android.text.Html
-@@ -196,7 +195,7 @@ internal fun GrowthAwardScreen(api: GrowthApplicationFormApi, item: GrowthBusine
+@@ -195,11 +196,14 @@ internal fun GrowthAwardScreen(api: GrowthApplicationFormApi, item: GrowthBusine
+     fun back() { if (vm.dirty && !vm.complete) leave = true else onBack() }
      BackHandler { if (!vm.busy) back() }
      val data = vm.application; val enabled = !vm.busy && !vm.uncertain && !vm.complete && !api.readOnly
-     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
+-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
 -    AppPageScaffold(topBar = { GlassTopAppBar(awardText(item.title), glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-+    Scaffold(topBar = { GlassTopAppBar(awardText(item.title), glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-         val top = padding.glassTop(glass)
-         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-        val top = padding.glassTop(glass)
+-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
+-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++    val scroll = rememberCouiTopAppBarScrollBehavior()
++    PageScaffold(
++        title = awardText(item.title),
++        onBack = { if (!vm.busy) back() },
++        scrollBehavior = scroll,
++    ) { page ->
++        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
++            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+             vm.error?.let { item { GrowthErrorCard(it, vm::load) } }
+             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
+             if (vm.busy && data == null) item { SkeletonList(rows = 4, rowHeight = 100.dp) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthBusinessScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthBusinessScreen.kt
-index 649d81cb..ec977ed4 100644
+index 649d81cb..8603b9c4 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthBusinessScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthBusinessScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.growth
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import android.text.Html
  import androidx.activity.compose.BackHandler
  import androidx.compose.animation.*
-@@ -15,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
+@@ -15,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
  import androidx.compose.material.icons.Icons
  import androidx.compose.material.icons.outlined.Assignment
  import androidx.compose.runtime.*
@@ -1139,7 +1154,7 @@ index 649d81cb..ec977ed4 100644
  import androidx.compose.runtime.saveable.rememberSaveable
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.platform.LocalContext
-@@ -30,13 +28,6 @@ import kotlinx.coroutines.CancellationException
+@@ -30,13 +30,6 @@ import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.launch
  import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.withContext
@@ -1153,7 +1168,7 @@ index 649d81cb..ec977ed4 100644
  import top.yukonga.miuix.kmp.basic.*
  import top.yukonga.miuix.kmp.theme.MiuixTheme
  import top.yukonga.miuix.kmp.utils.overScrollVertical
-@@ -121,31 +112,6 @@ internal class GrowthBusinessViewModel(private val manager: SessionManager, val
+@@ -121,31 +114,6 @@ internal class GrowthBusinessViewModel(private val manager: SessionManager, val
  
  private data class GrowthDestination(val screen: String, val item: GrowthBusinessItem? = null, val instance: Int = 0)
  
@@ -1185,7 +1200,7 @@ index 649d81cb..ec977ed4 100644
  private fun businessText(value: String): String = Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY).toString().trim()
  
  @Composable
-@@ -175,27 +141,25 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
+@@ -175,27 +143,25 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
      var query by rememberSaveable { mutableStateOf("") }
      var selected by remember { mutableStateOf<GrowthBusinessItem?>(null) }
      var action by remember { mutableStateOf<GrowthBusinessAction?>(null) }
@@ -1231,7 +1246,7 @@ index 649d81cb..ec977ed4 100644
      val footprintApi = remember(vm, vm.ready) { vm.footprintApi() }
      val povertyApi = remember(vm, vm.ready) { vm.povertyApi() }
      val povertySurveyApi = remember(povertyApi) { povertyApi?.questionnaire() }
-@@ -234,9 +198,6 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
+@@ -234,9 +200,6 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
          else -> GrowthDestination("home")
      }
      fun returnToList() {
@@ -1241,15 +1256,46 @@ index 649d81cb..ec977ed4 100644
          counseling = false; footprint = null; award = null; learning = null; credit = null
          evaluation = null; psychometric = null; questionnaire = null; examination = null; vm.load()
      }
-@@ -265,7 +226,7 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
+@@ -263,14 +226,16 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
+             "survey" -> GrowthQuestionnaireScreen(checkNotNull(povertySurveyApi ?: surveyApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
+             "exam" -> GrowthExamScreen(checkNotNull(examApi), checkNotNull(target.item), childKey, ::returnToList, onOpenWeb)
              else -> {
-                 val glass = rememberPageGlass()
+-                val glass = rememberPageGlass()
                  val scroll = rememberCouiTopAppBarScrollBehavior()
 -                AppPageScaffold(topBar = { GlassTopAppBar(type.title, glass, scroll, onBack) }) { padding ->
-+                Scaffold(topBar = { GlassTopAppBar(type.title, glass, scroll, onBack) }) { padding ->
-                     val top = padding.glassTop(glass)
-                     AppPullToRefresh(vm.loading && vm.page != null, { vm.load() }, scrollBehavior = scroll, topPadding = top,
-                         modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
+-                    val top = padding.glassTop(glass)
+-                    AppPullToRefresh(vm.loading && vm.page != null, { vm.load() }, scrollBehavior = scroll, topPadding = top,
+-                        modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
++                PageScaffold(
++                    title = type.title,
++                    onBack = onBack,
++                    scrollBehavior = scroll,
++                ) { page ->
++                    AppPullToRefresh(vm.loading && vm.page != null, { vm.load() }, scrollBehavior = scroll, topPadding = page.top,
++                        modifier = Modifier.fillMaxSize()) {
+                         LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = businessListState,
+-                            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++                            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                             if (vm.tabs.size > 1) item { AppChipTabRow(vm.tabs, vm.tab.ifBlank { vm.tabs.first() }, { if (it != vm.tab) { selected = null; vm.load(it) } }, { it }) }
+                             item { AppSearchBar(query, { query = it }, label = "搜索已加载记录", modifier = Modifier.fillMaxWidth()) }
+                             if (counselingApi != null) item { Button(onClick = { counseling = true; counselingInstance++ }, enabled = !vm.loading && !vm.busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text("新增心理咨询预约") } }
+@@ -296,7 +261,7 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
+                                 if (type == GrowthBusinessType.ARCHIVE && section.title == "素养能力") return@forEachIndexed
+                                 val rows = section.items.filter { item -> query.isBlank() || businessText(item.title).contains(query, true) || item.values.any { businessText(it.second).contains(query, true) } }
+                                 item(key = "section_$sectionIndex") { Text(section.title, style = MiuixTheme.textStyles.footnote1,
+-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 12.dp, top = 8.dp)) }
++                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 12.dp, page.top = 8.dp)) }
+                                 if (rows.isEmpty() && !vm.loading) item { GrowthEmptyState(if (query.isBlank()) section.empty else "没有匹配记录", "可下拉刷新学校数据") }
+                                 itemsIndexed(rows, key = { index, _ -> "${vm.tab}_${sectionIndex}_$index" }) { _, item ->
+                                     val fund = if (type == GrowthBusinessType.FUNDS && section.title == "发放记录") growthFund(item.raw) else null
+@@ -335,7 +300,6 @@ fun GrowthBusinessScreen(app: String, manager: SessionManager, accountKey: Strin
+                             }
+                         }
+                     }
+-
+                 }
+             }
+         }
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthComponents.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthComponents.kt
 index 50fcda0c..6cbf9e67 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthComponents.kt
@@ -1277,73 +1323,115 @@ index 50fcda0c..6cbf9e67 100644
  internal fun GrowthField.section(): String = when {
      name in setOf("BRCN", "BRQM") || kind == "cache-upload" -> "申请材料与承诺"
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthCounselingScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthCounselingScreen.kt
-index 91390102..77b57f2f 100644
+index 91390102..53a9d0a2 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthCounselingScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthCounselingScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.growth
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import android.text.Html
  import androidx.compose.animation.*
  import androidx.compose.animation.core.tween
-@@ -82,7 +81,7 @@ internal fun GrowthCounselingScreen(api: GrowthCounselingApi, instanceKey: Strin
+@@ -81,11 +82,14 @@ internal fun GrowthCounselingScreen(api: GrowthCounselingApi, instanceKey: Strin
+ 
          fun back() { if (vm.selected != null) vm.clearTeacher() else onBack() }
          BackHandler { if (!vm.busy) back() }
-         val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
+-        val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
 -        AppPageScaffold(topBar = { GlassTopAppBar("心理咨询预约", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-+        Scaffold(topBar = { GlassTopAppBar("心理咨询预约", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-             val top = padding.glassTop(glass)
-             LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-                 contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-            val top = padding.glassTop(glass)
+-            LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
+-                contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++        val scroll = rememberCouiTopAppBarScrollBehavior()
++        PageScaffold(
++            title = "心理咨询预约",
++            onBack = { if (!vm.busy) back() },
++            scrollBehavior = scroll,
++        ) { page ->
++            LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
++                contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                 item { GrowthActionGroup {
+                     AppChipTabRow(listOf("2", "1"), kind, { if (!vm.busy) kind = it }, { if (it == "2") "轻咨询" else "正式咨询" }, containerColor = AppCardColor, bleed = 16.dp)
+                     AppChipTabRow(listOf("1", "2"), week, { if (!vm.busy) week = it }, { if (it == "1") "本周" else "下周及以后" }, containerColor = AppCardColor, bleed = 16.dp)
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthCreditScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthCreditScreen.kt
-index c3e7b360..330ff1b6 100644
+index c3e7b360..cab11aaf 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthCreditScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthCreditScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.growth
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import android.text.Html
  import androidx.activity.compose.BackHandler
  import androidx.compose.foundation.layout.*
-@@ -47,7 +46,7 @@ internal fun GrowthCreditScreen(api: GrowthCreditApi, item: GrowthBusinessItem,
+@@ -45,12 +46,15 @@ internal fun GrowthCreditScreen(api: GrowthCreditApi, item: GrowthBusinessItem,
+     val vm: GrowthCreditViewModel = viewModel(key = "credit_${instanceKey}_$id") { GrowthCreditViewModel(api, id) }
+     fun back() { if (trail.size > 1) trail = trail.dropLast(1) else onBack() }
      BackHandler { back() }
-     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
+-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
++    val scroll = rememberCouiTopAppBarScrollBehavior()
      val title = creditText(current["KCMC"].growthText()).ifBlank { item.title }
 -    AppPageScaffold(topBar = { GlassTopAppBar(title, glass, scroll, ::back) }) { padding ->
-+    Scaffold(topBar = { GlassTopAppBar(title, glass, scroll, ::back) }) { padding ->
-         val top = padding.glassTop(glass)
-         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-        val top = padding.glassTop(glass)
+-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
+-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++    PageScaffold(
++        title = title,
++        onBack = ::back,
++        scrollBehavior = scroll,
++    ) { page ->
++        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
++            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+             vm.error?.let { item { GrowthErrorCard(it, vm::load) } }
+             if (vm.busy && vm.detail == null && vm.children.isEmpty()) item { SkeletonList(rows = 3, rowHeight = 90.dp) }
+             item { GrowthSection("课程完成情况") {
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthEvaluationScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthEvaluationScreen.kt
-index 2ec5a662..ac2c0f97 100644
+index 2ec5a662..7ea862d3 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthEvaluationScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthEvaluationScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.growth
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import android.provider.OpenableColumns
  import android.text.Html
  import androidx.activity.compose.BackHandler
-@@ -98,7 +97,7 @@ internal fun GrowthEvaluationScreen(api: GrowthEvaluationApi, item: GrowthBusine
+@@ -97,11 +98,14 @@ internal fun GrowthEvaluationScreen(api: GrowthEvaluationApi, item: GrowthBusine
+     fun back() { if (vm.dirty && !vm.completed) leave = true else onBack() }
      BackHandler { if (!vm.busy) back() }
      val data = vm.evaluation; val enabled = data?.readOnly == false && !vm.busy && !vm.uncertain && !vm.completed
-     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
+-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
 -    AppPageScaffold(topBar = { GlassTopAppBar("辅导员评价", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-+    Scaffold(topBar = { GlassTopAppBar("辅导员评价", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-         val top = padding.glassTop(glass)
-         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-        val top = padding.glassTop(glass)
+-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
+-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++    val scroll = rememberCouiTopAppBarScrollBehavior()
++    PageScaffold(
++        title = "辅导员评价",
++        onBack = { if (!vm.busy) back() },
++        scrollBehavior = scroll,
++    ) { page ->
++        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
++            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+             item { GrowthCard { GrowthReadRow("被评价人", evaluationText(item.title)) } }
+             vm.error?.let { item { GrowthErrorCard(it, vm::load) } }
+             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthExamScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthExamScreen.kt
-index c0f1245f..60a32245 100644
+index c0f1245f..f4cee17b 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthExamScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthExamScreen.kt
-@@ -1,9 +1,9 @@
+@@ -1,9 +1,11 @@
  package com.xjtu.toolbox.growth
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import android.os.SystemClock
  import android.text.Html
  import androidx.activity.compose.BackHandler
@@ -1351,7 +1439,7 @@ index c0f1245f..60a32245 100644
  import androidx.compose.foundation.layout.*
  import androidx.compose.foundation.lazy.LazyColumn
  import androidx.compose.foundation.lazy.itemsIndexed
-@@ -35,16 +35,10 @@ internal class GrowthExamViewModel(private val api: GrowthExamApi, private val i
+@@ -35,16 +37,10 @@ internal class GrowthExamViewModel(private val api: GrowthExamApi, private val i
      private var deadline = 0L
      private var timer: Job? = null
      private var abandoned = false
@@ -1369,7 +1457,7 @@ index c0f1245f..60a32245 100644
          timer = viewModelScope.launch {
              while (result == null && !uncertain && !abandoned) {
                  val now = SystemClock.elapsedRealtime()
-@@ -66,8 +60,6 @@ internal class GrowthExamViewModel(private val api: GrowthExamApi, private val i
+@@ -66,8 +62,6 @@ internal class GrowthExamViewModel(private val api: GrowthExamApi, private val i
                  if (loaded.minutes > 0) {
                      deadline = begin + loaded.minutes * 60_000L
                      seconds = loaded.minutes * 60
@@ -1378,7 +1466,7 @@ index c0f1245f..60a32245 100644
                      resumeTimer()
                  }
              } catch (e: Exception) { uncertain = true; error = "本次考试可能已开始，不能再次取卷。请到学校考试记录核实。${failure(e)}" }
-@@ -98,19 +90,14 @@ private fun examText(value: String) = Html.fromHtml(value, Html.FROM_HTML_MODE_L
+@@ -98,22 +92,20 @@ private fun examText(value: String) = Html.fromHtml(value, Html.FROM_HTML_MODE_L
  internal fun GrowthExamScreen(api: GrowthExamApi, item: GrowthBusinessItem, instanceKey: String, onBack: () -> Unit, onOpenWeb: (String) -> Unit) {
      val id = item.raw["WJDM"].growthText()
      val vm: GrowthExamViewModel = viewModel(key = "exam_$instanceKey") { GrowthExamViewModel(api, id) }
@@ -1395,121 +1483,204 @@ index c0f1245f..60a32245 100644
 -    LaunchedEffect(vm.result) { if (vm.result != null) { confirm = false; leave = false } }
      fun back() { if (vm.started && vm.result == null) leave = true else onBack() }
      BackHandler { back() }
-     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
+-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
 -    AppPageScaffold(topBar = { GlassTopAppBar(examText(item.title), glass, scroll, ::back) }) { padding ->
-+    Scaffold(topBar = { GlassTopAppBar(examText(item.title), glass, scroll, ::back) }) { padding ->
-         val top = padding.glassTop(glass)
-         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-        val top = padding.glassTop(glass)
+-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
+-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++    val scroll = rememberCouiTopAppBarScrollBehavior()
++    PageScaffold(
++        title = examText(item.title),
++        onBack = ::back,
++        scrollBehavior = scroll,
++    ) { page ->
++        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
++            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+             vm.error?.let { item { GrowthStatus("请核实学校考试状态", it, true) } }
+             if (vm.started && vm.paper == null && !vm.busy) item {
+                 TextButton(text = "到学校核实考试记录", onClick = { onOpenWeb(GrowthBusinessType.EXAM.index) }, modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthFootprintScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthFootprintScreen.kt
-index 62d2e6ee..13c1f5cd 100644
+index 62d2e6ee..f17a788f 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthFootprintScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthFootprintScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.growth
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import android.text.Html
  import androidx.activity.compose.BackHandler
  import androidx.compose.foundation.layout.*
-@@ -88,7 +87,7 @@ internal fun GrowthFootprintScreen(api: GrowthFootprintApi, item: GrowthBusiness
+@@ -86,12 +87,15 @@ internal fun GrowthFootprintScreen(api: GrowthFootprintApi, item: GrowthBusiness
+     fun edit(row: JsonObject?, action: GrowthFootprintAction, viewing: Boolean = false) { form = api.form(item, row, action, viewing); formInstance++; vm.dismiss() }
+     if (form != null) { GrowthAwardScreen(checkNotNull(form), item, "footprint_${instanceKey}_$formInstance", { form = null; vm.load() }, onOpenWeb); return }
      BackHandler { if (!vm.busy) onBack() }
-     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
+-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
++    val scroll = rememberCouiTopAppBarScrollBehavior()
      val category = vm.records?.category
 -    AppPageScaffold(topBar = { GlassTopAppBar(footprintText(item.title), glass, scroll, { if (!vm.busy) onBack() }) }) { padding ->
-+    Scaffold(topBar = { GlassTopAppBar(footprintText(item.title), glass, scroll, { if (!vm.busy) onBack() }) }) { padding ->
-         val top = padding.glassTop(glass)
-         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-        val top = padding.glassTop(glass)
+-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
+-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++    PageScaffold(
++        title = footprintText(item.title),
++        onBack = { if (!vm.busy) onBack() },
++        scrollBehavior = scroll,
++    ) { page ->
++        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
++            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
+             vm.error?.let { item { GrowthErrorCard(it, { vm.load() }) } }
+             if (vm.busy && vm.records == null) item { SkeletonList(rows = 3, rowHeight = 90.dp) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthLearningScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthLearningScreen.kt
-index 08c2228a..3fd1560d 100644
+index 08c2228a..000e58eb 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthLearningScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthLearningScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.growth
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import android.net.Uri
  import android.os.SystemClock
  import android.text.Html
-@@ -116,7 +115,7 @@ internal fun GrowthLearningScreen(api: GrowthLearningApi, item: GrowthBusinessIt
+@@ -115,11 +116,14 @@ internal fun GrowthLearningScreen(api: GrowthLearningApi, item: GrowthBusinessIt
+         GrowthClassroomPlayer(api, current, vm.uncertain || vm.busy, vm.notice, vm::progress, vm::closeVideo)
          return
      }
-     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
+-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
 -    AppPageScaffold(topBar = { GlassTopAppBar(learningText(item.title), glass, scroll, onBack) }) { padding ->
-+    Scaffold(topBar = { GlassTopAppBar(learningText(item.title), glass, scroll, onBack) }) { padding ->
-         val top = padding.glassTop(glass)
-         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-@@ -214,7 +213,7 @@ private fun GrowthClassroomPlayer(api: GrowthLearningApi, video: GrowthClassroom
+-        val top = padding.glassTop(glass)
+-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
+-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++    val scroll = rememberCouiTopAppBarScrollBehavior()
++    PageScaffold(
++        title = learningText(item.title),
++        onBack = onBack,
++        scrollBehavior = scroll,
++    ) { page ->
++        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
++            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+             vm.error?.let { item { GrowthErrorCard(it, vm::load) } }
+             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
+             if (vm.busy && vm.course == null) item { SkeletonList(rows = 3, rowHeight = 100.dp) }
+@@ -213,8 +217,8 @@ private fun GrowthClassroomPlayer(api: GrowthLearningApi, video: GrowthClassroom
+             }
          }
      }
-     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
+-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
 -    AppPageScaffold(topBar = { GlassTopAppBar("在线学习", glass, scroll, ::back) }) { padding ->
++    val scroll = rememberCouiTopAppBarScrollBehavior()
 +    Scaffold(topBar = { GlassTopAppBar("在线学习", glass, scroll, ::back) }) { padding ->
          Column(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
              AndroidView(factory = { PlayerView(it).apply { this.player = player; setShowFastForwardButton(!video.record); setShowNextButton(false); setShowPreviousButton(false) } },
                  modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), update = { it.player = player; it.useController = !blocked })
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthProfileScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthProfileScreen.kt
-index 05a51ddf..120a6368 100644
+index 05a51ddf..941ea70a 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthProfileScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthProfileScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.growth
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import android.app.DatePickerDialog
  import android.provider.OpenableColumns
  import android.text.Html
-@@ -213,7 +212,7 @@ internal fun GrowthProfileScreen(api: GrowthProfileApi, instanceKey: String, onB
+@@ -212,13 +213,14 @@ internal fun GrowthProfileScreen(api: GrowthProfileApi, instanceKey: String, onB
+     fun back() { if (vm.dirty) leave = true else onBack() }
      fun refresh() { if (vm.dirty) confirm = "refresh" else vm.reload() }
      BackHandler { if (!vm.busy) back() }
-     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior(); val doc = vm.document
+-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior(); val doc = vm.document
 -    AppPageScaffold(topBar = { GlassTopAppBar("个人资料", glass, scroll, { if (!vm.busy) back() }, actions = {
-+    Scaffold(topBar = { GlassTopAppBar("个人资料", glass, scroll, { if (!vm.busy) back() }, actions = {
-         IconButton(onClick = ::refresh, enabled = !vm.busy && !vm.loading) { Icon(Icons.Outlined.Refresh, "刷新学校资料") }
-     }) }) { padding ->
-         val top = padding.glassTop(glass)
+-        IconButton(onClick = ::refresh, enabled = !vm.busy && !vm.loading) { Icon(Icons.Outlined.Refresh, "刷新学校资料") }
+-    }) }) { padding ->
+-        val top = padding.glassTop(glass)
+-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
+-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++    val scroll = rememberCouiTopAppBarScrollBehavior(); val doc = vm.document
++    PageScaffold(
++        title = "个人资料",
++        onBack = { if (!vm.busy) back() },
++        scrollBehavior = scroll,
++    ) { page ->
++        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
++            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+             if (vm.parts.isNotEmpty()) item { AppChipTabRow(vm.parts, vm.parts.firstOrNull { it.first == vm.part } ?: vm.parts.first(), { next ->
+                 if (next.first != vm.part && !vm.busy) { if (vm.dirty) { pendingPart = next.first; leave = true } else vm.reload(next.first, refresh = false) }
+             }, { it.second }) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthPsychometricScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthPsychometricScreen.kt
-index c0397c2e..d102f44c 100644
+index c0397c2e..5d28c538 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthPsychometricScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthPsychometricScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.growth
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import android.text.Html
  import androidx.activity.compose.BackHandler
  import androidx.compose.foundation.layout.*
-@@ -90,7 +89,7 @@ internal fun GrowthPsychometricScreen(api: GrowthPsychometricApi, item: GrowthBu
+@@ -89,11 +90,14 @@ internal fun GrowthPsychometricScreen(api: GrowthPsychometricApi, item: GrowthBu
+     var confirm by remember { mutableStateOf(false) }; var leave by remember { mutableStateOf(false) }
      fun back() { if (vm.paper != null && !vm.finished) leave = true else onBack() }
      BackHandler { if (!vm.busy) back() }
-     val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior(); val paper = vm.paper
+-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior(); val paper = vm.paper
 -    AppPageScaffold(topBar = { GlassTopAppBar(paper?.title ?: "心理普查", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-+    Scaffold(topBar = { GlassTopAppBar(paper?.title ?: "心理普查", glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-         val top = padding.glassTop(glass)
-         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-        val top = padding.glassTop(glass)
+-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
+-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++    val scroll = rememberCouiTopAppBarScrollBehavior(); val paper = vm.paper
++    PageScaffold(
++        title = paper?.title ?: "心理普查",
++        onBack = { if (!vm.busy) back() },
++        scrollBehavior = scroll,
++    ) { page ->
++        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
++            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+             vm.error?.let { item { GrowthErrorCard(it, { vm.restore() }) } }
+             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
+             if (vm.busy && paper == null) item { SkeletonList(rows = 3, rowHeight = 90.dp) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthQuestionnaireScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthQuestionnaireScreen.kt
-index 07cfd416..b58330f0 100644
+index 07cfd416..48f34470 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthQuestionnaireScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthQuestionnaireScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.growth
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import android.provider.OpenableColumns
  import android.text.Html
  import androidx.activity.compose.BackHandler
-@@ -138,7 +137,7 @@ internal fun GrowthQuestionnaireScreen(api: GrowthSurveySource, item: GrowthBusi
+@@ -134,14 +135,17 @@ internal fun GrowthQuestionnaireScreen(api: GrowthSurveySource, item: GrowthBusi
+     }
+     fun back() { if (vm.dirty && !vm.completed) leave = true else onBack() }
+     BackHandler { if (!vm.busy) back() }
+-    val glass = rememberPageGlass(); val scroll = rememberCouiTopAppBarScrollBehavior()
++    val scroll = rememberCouiTopAppBarScrollBehavior()
      val data = vm.survey
      val questionPath = remember(data, vm.values) { runCatching { data?.path(vm.values).orEmpty() } }
      val questions = questionPath.getOrDefault(emptyList())
 -    AppPageScaffold(topBar = { GlassTopAppBar(surveyText(data?.title ?: item.title), glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-+    Scaffold(topBar = { GlassTopAppBar(surveyText(data?.title ?: item.title), glass, scroll, { if (!vm.busy) back() }) }) { padding ->
-         val top = padding.glassTop(glass)
-         LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
-             contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-        val top = padding.glassTop(glass)
+-        LazyColumn(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).overScrollVertical(), state = rememberReportedLazyListState(),
+-            contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++    PageScaffold(
++        title = surveyText(data?.title ?: item.title),
++        onBack = { if (!vm.busy) back() },
++        scrollBehavior = scroll,
++    ) { page ->
++        LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
++            contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+             vm.error?.let { item { GrowthStatus("问卷暂不可填写", it, true) } }
+             questionPath.exceptionOrNull()?.let { failure -> item { GrowthStatus("学校问卷跳题配置异常", failure.message.orEmpty(), true) } }
+             vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthScreen.kt
 index e2ffadf9..7b0e1ab1 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthScreen.kt
