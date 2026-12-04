@@ -3215,9 +3215,18 @@ index 750403b2..bd39e900 100644
          record.manifest.tools.asSequence()
              .filter { it.name !in record.disabledTools && it.definitionError() == null }
 diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolsScreen.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolsScreen.kt
-index 0872a223..327feb34 100644
+index 0872a223..9be6e1b1 100644
 --- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolsScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolsScreen.kt
+@@ -32,7 +32,7 @@ import com.xjtu.toolbox.ui.components.CouiPreferenceItem
+ import com.xjtu.toolbox.ui.components.CouiSettingsCard
+ import com.xjtu.toolbox.ui.components.EmptyState
+ import com.xjtu.toolbox.ui.components.SwitchPreference
+-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.glass.glassSource
+ import com.xjtu.toolbox.ui.glass.glassTop
+ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 @@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
  import kotlinx.serialization.json.Json
  import kotlinx.serialization.json.jsonObject
@@ -3227,16 +3236,28 @@ index 0872a223..327feb34 100644
  import top.yukonga.miuix.kmp.basic.Switch
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.basic.TextField
-@@ -73,7 +73,7 @@ internal fun PluginToolsScreen(
+@@ -73,23 +73,18 @@ internal fun PluginToolsScreen(
      val record = (if (demo) demoRecords() else manager.records).firstOrNull { it.id == pluginId }
      if (!demo) LaunchedEffect(Unit) { manager.refresh() }
  
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = record?.manifest?.name ?: "工具",
-@@ -89,7 +89,7 @@ internal fun PluginToolsScreen(
+-        topBar = {
+-            GlassTopAppBar(
+-                title = record?.manifest?.name ?: "工具",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-            )
+-        },
+-    ) { padding ->
++    PageScaffold(
++        title = record?.manifest?.name ?: "工具",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         if (record == null) {
+             EmptyState(
+                 title = "插件不在了",
                  subtitle = "可能已经卸载了",
                  modifier = Modifier.padding(padding),
              )
@@ -3245,6 +3266,19 @@ index 0872a223..327feb34 100644
          }
          val scrollState = rememberScrollState()
          Column(
+@@ -98,9 +93,9 @@ internal fun PluginToolsScreen(
+                 .reportScrollToTopBar(scrollState, scrollBehavior)
+                 .verticalScroll(scrollState)
+                 .overScrollVertical()
+-                .padding(padding.withoutTop(glass))
+-                .glassSource(glass)
+-                .padding(top = padding.glassTop(glass) + 6.dp, bottom = 24.dp),
++                
++                
++                .padding(top = padding.page.top(glass) + 6.dp, bottom = 24.dp),
+         ) {
+             CouiSettingsCard {
+                 SwitchPreference(
 diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginUserProfile.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginUserProfile.kt
 deleted file mode 100644
 index 2bcb7db8..00000000
@@ -7407,6 +7441,57 @@ index 0fb8ef7f..00000000
 -        }
 -    }
 -}
+diff --git a/app/src/main/java/com/xjtu/toolbox/superapp/SuperAppScreen.kt b/app/src/main/java/com/xjtu/toolbox/superapp/SuperAppScreen.kt
+index 2db70246..53a5bd56 100644
+--- a/app/src/main/java/com/xjtu/toolbox/superapp/SuperAppScreen.kt
++++ b/app/src/main/java/com/xjtu/toolbox/superapp/SuperAppScreen.kt
+@@ -64,7 +64,7 @@ import com.xjtu.toolbox.ui.components.FullPageState
+ import com.xjtu.toolbox.ui.components.SkeletonList
+ import com.xjtu.toolbox.ui.components.appTonalButtonColors
+ import com.xjtu.toolbox.ui.components.enterOnce
+-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.glass.glassSource
+ import com.xjtu.toolbox.ui.glass.glassTop
+ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+@@ -119,27 +119,28 @@ fun SuperAppScreen(site: SiteSession, onBack: () -> Unit, onOpen: (String) -> Un
+ 
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+     val glass = rememberPageGlass()
+-    Scaffold(
+-        topBar = { GlassTopAppBar(title = "移动交大", glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    PageScaffold(
++        title = "移动交大",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         AppPullToRefresh(
+             isRefreshing = vm.refreshing,
+             onRefresh = vm::refresh,
+             scrollBehavior = scrollBehavior,
+-            topPadding = glassTop,
+-            modifier = Modifier.padding(padding.withoutTop(glass)).glassSource(glass).fillMaxSize(),
++            topPadding = page.top,
++            modifier = Modifier.fillMaxSize(),
+         ) {
+             when {
+-                categories == null && vm.error != null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
++                categories == null && vm.error != null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
+                     ErrorState(vm.error.orEmpty(), onRetry = vm::refresh, modifier = Modifier.fillMaxSize())
+                 }
+-                categories == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
++                categories == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
+                     SkeletonList(Modifier.fillMaxSize(), rows = 5, rowHeight = 120.dp)
+                 }
+                 else -> LazyColumn(
+                     Modifier.fillMaxSize().overScrollVertical(),
+-                    contentPadding = PaddingValues(top = glassTop + 8.dp, bottom = 24.dp),
++                    contentPadding = PaddingValues(top = page.top + 8.dp, bottom = 24.dp),
+                     verticalArrangement = Arrangement.spacedBy(12.dp),
+                 ) {
+                     item(key = "search") {
 diff --git a/app/src/main/java/com/xjtu/toolbox/termreport/TermReportScreen.kt b/app/src/main/java/com/xjtu/toolbox/termreport/TermReportScreen.kt
 index f55f6cdd..11dbedad 100644
 --- a/app/src/main/java/com/xjtu/toolbox/termreport/TermReportScreen.kt
@@ -15106,10 +15191,18 @@ index 3696146a..06ae4b1b 100644
          }
      }
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/iclassface/IclassfaceScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/iclassface/IclassfaceScreen.kt
-index 861e959f..8aac1b4d 100644
+index 861e959f..93460c46 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/iclassface/IclassfaceScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/iclassface/IclassfaceScreen.kt
-@@ -57,7 +57,7 @@ import top.yukonga.miuix.kmp.basic.Card
+@@ -1,5 +1,7 @@
+ package com.xjtu.toolbox.iclassface
+ 
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
+ import com.xjtu.toolbox.ui.glass.tabContentPadding
+ import com.xjtu.toolbox.error.SessionExpiredFailure
+ 
+@@ -57,7 +59,7 @@ import top.yukonga.miuix.kmp.basic.Card
  import top.yukonga.miuix.kmp.basic.CardDefaults
  import top.yukonga.miuix.kmp.basic.Icon
  import top.yukonga.miuix.kmp.basic.IconButton
@@ -15118,15 +15211,59 @@ index 861e959f..8aac1b4d 100644
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.theme.MiuixTheme
  import top.yukonga.miuix.kmp.utils.overScrollVertical
-@@ -124,7 +124,7 @@ fun IclassfaceScreen(
+@@ -124,17 +126,11 @@ fun IclassfaceScreen(
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
      val glass = rememberPageGlass()
  
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "快速考勤流水",
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "快速考勤流水",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    PageScaffold(
++        title = "快速考勤流水",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         val today = todayOnCampus()
+         AppDatePickerDialog(
+             show = showDatePicker,
+@@ -153,16 +149,16 @@ fun IclassfaceScreen(
+             isRefreshing = isRefreshing,
+             onRefresh = { load(selectedDate, silent = true) },
+             scrollBehavior = scrollBehavior,
+-            topPadding = glassTop,
+-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
++            topPadding = page.top,
++            modifier = Modifier.fillMaxSize(),
+         ) {
+         val shownRecords = records
+         val recordKeys = remember(shownRecords) {
+             shownRecords.stableLazyListKeys { "checkin:${it.time}:${it.type}:${it.location}" }
+         }
+         when {
+-            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) { SkeletonList(Modifier.fillMaxSize()) }
+-            error != null && shownRecords.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
++            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) { SkeletonList(Modifier.fillMaxSize()) }
++            error != null && shownRecords.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
+                 ErrorState(
+                     message = error!!,
+                     onRetry = { load(selectedDate) },
+@@ -174,7 +170,7 @@ fun IclassfaceScreen(
+                 modifier = Modifier
+                     .fillMaxSize()
+                     .overScrollVertical(),
+-                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 12.dp)),
++                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp)),
+                 verticalArrangement = Arrangement.spacedBy(12.dp)
+             ) {
+                 item(key = "date_switch") {
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt
 index e8ed43e7..00c3b3c1 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt
@@ -15293,10 +15430,18 @@ index e8ed43e7..00c3b3c1 100644
                          }
                      }
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/yellowpage/YellowPageScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/yellowpage/YellowPageScreen.kt
-index 20bc203e..645e634e 100644
+index 20bc203e..84ae0b8d 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/yellowpage/YellowPageScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/yellowpage/YellowPageScreen.kt
-@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
+@@ -1,5 +1,7 @@
+ package com.xjtu.toolbox.yellowpage
+ 
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
+ import com.xjtu.toolbox.ui.components.AppPullToRefresh
+ import com.xjtu.toolbox.util.withXianAreaCode
+ import com.xjtu.toolbox.ui.components.FullPageState
+@@ -56,7 +58,7 @@ import kotlinx.coroutines.launch
  import top.yukonga.miuix.kmp.basic.Card
  import top.yukonga.miuix.kmp.basic.CardDefaults
  import top.yukonga.miuix.kmp.basic.Icon
@@ -15305,15 +15450,52 @@ index 20bc203e..645e634e 100644
  import top.yukonga.miuix.kmp.basic.Surface
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.theme.MiuixTheme
-@@ -113,7 +113,7 @@ fun YellowPageScreen(
+@@ -113,27 +115,21 @@ fun YellowPageScreen(
  
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
      val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "校园黄页",
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "校园黄页",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    PageScaffold(
++        title = "校园黄页",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         AppPullToRefresh(
+             isRefreshing = refreshing,
+             onRefresh = { scope.launch { load(force = true) } },
+             scrollBehavior = scrollBehavior,
+-            topPadding = glassTop,
+-            modifier = Modifier.padding(padding.withoutTop(glass)).glassSource(glass).fillMaxSize(),
++            topPadding = page.top,
++            modifier = Modifier.fillMaxSize(),
+         ) {
+         when {
+-            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 8, rowHeight = 64.dp) }
+-            error != null && data == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
++            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 8, rowHeight = 64.dp) }
++            error != null && data == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
+                 ErrorState(
+                     "加载失败：$error",
+                     onRetry = { scope.launch { load(force = true) } },
+@@ -145,7 +141,7 @@ fun YellowPageScreen(
+                 modifier = Modifier
+                     .fillMaxSize()
+                     .overScrollVertical(),
+-                contentPadding = PaddingValues(top = glassTop, bottom = 24.dp),
++                contentPadding = PaddingValues(top = page.top, bottom = 24.dp),
+                 spacing = 10.dp,
+                 horizontalSpacing = 0.dp,
+             ) {
 diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt
 index e2cefb91..4826f3bb 100644
 --- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt
@@ -15403,10 +15585,18 @@ index 4a02da9e..66489fcc 100644
              Spacer(Modifier.height(4.dp))
              Text(
 diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/feedback/FeedbackScreen.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/feedback/FeedbackScreen.kt
-index ec667505..a9c3a678 100644
+index ec667505..fd7964ba 100644
 --- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/feedback/FeedbackScreen.kt
 +++ b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/feedback/FeedbackScreen.kt
-@@ -45,7 +45,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
+@@ -1,5 +1,7 @@
+ package com.xjtu.toolbox.feedback
+ 
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
+ import com.xjtu.toolbox.ui.components.AppPullToRefresh
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+@@ -45,7 +47,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
  import top.yukonga.miuix.kmp.basic.Card
  import top.yukonga.miuix.kmp.basic.CardDefaults
  import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -15415,15 +15605,49 @@ index ec667505..a9c3a678 100644
  import top.yukonga.miuix.kmp.basic.Switch
  import top.yukonga.miuix.kmp.basic.Text
  import com.xjtu.toolbox.community.LocalCommunityDiagnostics
-@@ -206,7 +206,7 @@ fun FeedbackScreen(
+@@ -206,17 +208,11 @@ fun FeedbackScreen(
  
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
      val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "反馈与投票",
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "反馈与投票",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    PageScaffold(
++        title = "反馈与投票",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         AppPullToRefresh(
+             isRefreshing = refreshing,
+             onRefresh = {
+@@ -228,8 +224,8 @@ fun FeedbackScreen(
+                 }
+             },
+             scrollBehavior = scrollBehavior,
+-            topPadding = glassTop,
+-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
++            topPadding = page.top,
++            modifier = Modifier.fillMaxSize(),
+         ) {
+         Column(
+             Modifier
+@@ -241,7 +237,7 @@ fun FeedbackScreen(
+                 .padding(horizontal = 16.dp, vertical = 8.dp),
+             verticalArrangement = Arrangement.spacedBy(4.dp)
+         ) {
+-            Spacer(Modifier.height(glassTop))
++            Spacer(Modifier.height(page.top))
+             // 三档，各不相同（不能混成一句）：
+             //  ① 后端配全了、但**本端不能写**（serve 契约 §5.7 不端 `submit` 那个写路径）⇒ 只读说明；
+             //  ② 后端配全了、也能写（Android / 桌面）⇒ 原样的表单；
 diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt
 index d5e56605..5b3c025f 100644
 --- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt
@@ -15518,9 +15742,18 @@ index 10803aad..2fb592c3 100644
                  arcade.filter { canOpen(it.route) }.chunked(2).forEachIndexed { i, pair ->
                      if (i > 0) Spacer(Modifier.height(12.dp))
 diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt
-index 1f7072b4..a5a3fb58 100644
+index 1f7072b4..5eaf8dc3 100644
 --- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt
 +++ b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt
+@@ -29,7 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.unit.dp
+ import com.xjtu.toolbox.nav.AppRoute
+ import com.xjtu.toolbox.ui.components.AppCardColor
+-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.glass.glassSource
+ import com.xjtu.toolbox.ui.glass.glassTop
+ import com.xjtu.toolbox.ui.glass.rememberPageGlass
 @@ -37,7 +37,7 @@ import com.xjtu.toolbox.ui.glass.withoutTop
  import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
  import top.yukonga.miuix.kmp.basic.Card
@@ -15530,15 +15763,40 @@ index 1f7072b4..a5a3fb58 100644
  import top.yukonga.miuix.kmp.basic.Button
  import top.yukonga.miuix.kmp.basic.ButtonDefaults
  import top.yukonga.miuix.kmp.basic.Text
-@@ -91,7 +91,7 @@ fun NoticeDetailScreen(
+@@ -91,25 +91,19 @@ fun NoticeDetailScreen(
      val level = remember(current?.level) { BulletinLevel.parse(current?.level ?: notice.level) }
      val accent = bulletinAccent(level)
  
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "公告详情",
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "公告详情",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-            )
+-        },
+-    ) { padding ->
++    PageScaffold(
++        title = "公告详情",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         Column(
+             Modifier
+                 .fillMaxSize()
+-                .padding(padding.withoutTop(glass))
+-                .glassSource(glass)
+-                .nestedScroll(scrollBehavior.nestedScrollConnection)
++                
++                
+                 .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)),
+         ) {
+-            Spacer(Modifier.height(padding.glassTop(glass)))
++            Spacer(Modifier.height(padding.page.top(glass)))
+             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+                 if (current == null) {
+                     Card(
 diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardGroupScreen.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardGroupScreen.kt
 index c29ef0d1..7c496531 100644
 --- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardGroupScreen.kt
@@ -16699,46 +16957,104 @@ index a2170007..e77ff4df 100644
              GlassTopAppBar(
                  title = "公告详情",
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsCourseList.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsCourseList.kt
-index bdcb2c52..5acefebd 100644
+index bdcb2c52..e5eb2c54 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsCourseList.kt
 +++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsCourseList.kt
-@@ -1,7 +1,6 @@
+@@ -1,7 +1,8 @@
  package com.xjtu.toolbox.lms
  
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
  import com.xjtu.toolbox.platform.Log
  import androidx.compose.foundation.background
  import androidx.compose.foundation.clickable
-@@ -122,7 +121,7 @@ internal fun CourseListPage(
+@@ -122,18 +123,12 @@ internal fun CourseListPage(
              .sortedBy { pendingByCourse[it.id]?.firstOrNull()?.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE }
      }
  
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "思源学堂",
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "思源学堂",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
+-        Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
++    PageScaffold(
++        title = "思源学堂",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
++        Box(Modifier.fillMaxSize()) {
+             when {
+                 isLoading && courses.isEmpty() -> LoadingIndicator("加载课程列表…")
+                 errorMsg != null && courses.isEmpty() -> ErrorRetry(errorMsg!!) { loadCourses() }
+@@ -143,7 +138,7 @@ internal fun CourseListPage(
+                     AdaptiveCardGrid(
+                         state = listState,
+                         modifier = Modifier.fillMaxSize(),
+-                        contentPadding = PaddingValues(top = glassTop, bottom = 16.dp),
++                        contentPadding = PaddingValues(top = page.top, bottom = 16.dp),
+                         spacing = 0.dp,
+                         horizontalSpacing = 0.dp,
+                     ) {
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsForumViews.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsForumViews.kt
-index 3af37a65..8364f148 100644
+index 3af37a65..e7862cc3 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsForumViews.kt
 +++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsForumViews.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.lms
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import com.xjtu.toolbox.ui.glass.tabContentPadding
  import com.xjtu.toolbox.platform.Log
  import androidx.compose.foundation.background
-@@ -362,7 +361,7 @@ internal fun LmsForumTopicDetailPage(
+@@ -362,29 +363,22 @@ internal fun LmsForumTopicDetailPage(
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      val glass = rememberPageGlass()
  
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "帖子详情",
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "帖子详情",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    PageScaffold(
++        title = "帖子详情",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         Box(
+             Modifier
+                 .fillMaxSize()
+-                .padding(padding.withoutTop(glass))
+-                .glassSource(glass)
+-                .nestedScroll(scrollBehavior.nestedScrollConnection)
++                
++                
+         ) {
+             com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+             LazyColumn(
+                 state = listState,
+                 modifier = Modifier.fillMaxSize().readableWidth(),
+-                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 24.dp))
++                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 24.dp))
+             ) {
+                 // 主帖卡片
+                 item(key = "topic_main") {
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsScreen.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsScreen.kt
 index 17240ef3..b844b787 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsScreen.kt
@@ -18667,40 +18983,68 @@ index e061fee5..5e501468 100644
          } catch (e: CancellationException) {
              throw e
 diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/SchoolCourseScreen.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/SchoolCourseScreen.kt
-index 5e46cb18..ce279965 100644
+index 5e46cb18..1681738c 100644
 --- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/SchoolCourseScreen.kt
 +++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/SchoolCourseScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.schedule
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
  import com.xjtu.toolbox.platform.BackHandler
  import androidx.compose.animation.*
-@@ -134,7 +133,7 @@ fun SchoolCourseScreen(
+@@ -134,26 +135,19 @@ fun SchoolCourseScreen(
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
      val glass = rememberPageGlass()
  
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "全校课程查询",
-@@ -148,12 +147,12 @@ fun SchoolCourseScreen(
-         val glassTop = padding.glassTop(glass)
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "全校课程查询",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-            )
+-        },
+-        snackbarHost = { AppSnackbarHost(snackbarState, modifier = Modifier.tabContentBottomPadding()) }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    PageScaffold(
++        title = "全校课程查询",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
          if (vm.isInitializing) {
-             LoadingState("正在加载课程查询…", Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop))
+-            LoadingState("正在加载课程查询…", Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop))
 -            return@AppPageScaffold
++            LoadingState("正在加载课程查询…", Modifier.fillMaxSize().padding(top = page.top))
 +            return@Scaffold
          }
  
          if (vm.initError != null) {
-             ErrorState(vm.initError.orEmpty(), onRetry = vm::loadOptions, modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop))
+-            ErrorState(vm.initError.orEmpty(), onRetry = vm::loadOptions, modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop))
 -            return@AppPageScaffold
++            ErrorState(vm.initError.orEmpty(), onRetry = vm::loadOptions, modifier = Modifier.fillMaxSize().padding(top = page.top))
 +            return@Scaffold
          }
  
          val listState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
+@@ -164,10 +158,9 @@ fun SchoolCourseScreen(
+             state = listState,
+             modifier = Modifier
+                 .fillMaxSize()
+-                .padding(padding.withoutTop(glass))
+-                .glassSource(glass)
+-                .nestedScroll(scrollBehavior.nestedScrollConnection),
+-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 12.dp),
++                
++                ,
++            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp),
+             spacing = 12.dp,
+         ) {
+             // ── 学期选择 ──
 diff --git a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleTermSwitchTest.kt b/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleTermSwitchTest.kt
 index 7e3b23d4..46a7b071 100644
 --- a/feature/schedule/src/jvmTest/kotlin/com/xjtu/toolbox/schedule/ScheduleTermSwitchTest.kt
@@ -19156,27 +19500,49 @@ index 4173d20e..cc216332 100644
              GlassTopAppBar(
                  title = "学业进度",
 diff --git a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/dzpz/TranscriptScreen.kt b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/dzpz/TranscriptScreen.kt
-index 3f69b569..82d66985 100644
+index 3f69b569..bcf636d9 100644
 --- a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/dzpz/TranscriptScreen.kt
 +++ b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/dzpz/TranscriptScreen.kt
-@@ -1,6 +1,5 @@
+@@ -1,6 +1,7 @@
  package com.xjtu.toolbox.dzpz
  
 -import com.xjtu.toolbox.ui.components.AppPageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
  import androidx.compose.material.icons.automirrored.filled.Send
  import androidx.lifecycle.viewmodel.compose.viewModel
  import androidx.compose.ui.graphics.graphicsLayer
-@@ -79,7 +78,7 @@ fun TranscriptScreen(
+@@ -79,29 +80,23 @@ fun TranscriptScreen(
      val glass = rememberPageGlass()
  
      // ── UI ──
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "电子成绩单",
-@@ -101,7 +100,7 @@ fun TranscriptScreen(
-                 modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop)
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "电子成绩单",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    PageScaffold(
++        title = "电子成绩单",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         when {
+             vm.isLoading -> LoadingState(
+                 message = "正在连接成绩单服务…",
+-                modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop)
++                modifier = Modifier.fillMaxSize().padding(top = page.top)
+             )
+             vm.errorMessage != null -> ErrorState(
+                 message = vm.errorMessage.orEmpty(),
+                 onRetry = vm::loadForm,
+-                modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop)
++                modifier = Modifier.fillMaxSize().padding(top = page.top)
              )
              else -> {
 -                val ctx = vm.formContext ?: return@AppPageScaffold
@@ -19184,6 +19550,20 @@ index 3f69b569..82d66985 100644
                  val listState = rememberLazyListState()
                  com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
  
+@@ -116,10 +111,9 @@ fun TranscriptScreen(
+                     state = listState,
+                     modifier = Modifier
+                         .fillMaxSize()
+-                        .padding(padding.withoutTop(glass))
+-                        .glassSource(glass)
+-                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+-                    contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 12.dp)),
++                        
++                        ,
++                    contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp)),
+                     verticalArrangement = Arrangement.spacedBy(16.dp)
+                 ) {
+                     item {
 diff --git a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/judge/JudgeListScreen.kt b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/judge/JudgeListScreen.kt
 index 53f78591..7e3fbddb 100644
 --- a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/judge/JudgeListScreen.kt
@@ -19710,10 +20090,18 @@ index 8fe156e3..44c91c6c 100644
              Spacer(Modifier.height(16.dp))
              Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
 diff --git a/feature/webvpn/src/commonMain/kotlin/com/xjtu/toolbox/webvpn/WebVpnConverterScreen.kt b/feature/webvpn/src/commonMain/kotlin/com/xjtu/toolbox/webvpn/WebVpnConverterScreen.kt
-index a19af7fd..b68026bc 100644
+index a19af7fd..87402fcd 100644
 --- a/feature/webvpn/src/commonMain/kotlin/com/xjtu/toolbox/webvpn/WebVpnConverterScreen.kt
 +++ b/feature/webvpn/src/commonMain/kotlin/com/xjtu/toolbox/webvpn/WebVpnConverterScreen.kt
-@@ -26,7 +26,7 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+@@ -1,5 +1,7 @@
+ package com.xjtu.toolbox.webvpn
+ 
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
+ import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+ import com.xjtu.toolbox.util.redactUrl
+ import androidx.compose.foundation.layout.*
+@@ -26,7 +28,7 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
  import top.yukonga.miuix.kmp.basic.Button
  import top.yukonga.miuix.kmp.basic.Card
  import top.yukonga.miuix.kmp.basic.Icon
@@ -19722,15 +20110,47 @@ index a19af7fd..b68026bc 100644
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.basic.TextField
  import top.yukonga.miuix.kmp.theme.MiuixTheme
-@@ -107,7 +107,7 @@ fun WebVpnConverterScreen(
+@@ -107,17 +109,11 @@ fun WebVpnConverterScreen(
  
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
      val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "WebVPN",
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "WebVPN",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    PageScaffold(
++        title = "WebVPN",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         val introCard: @Composable () -> Unit = {
+             Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
+                 Column(Modifier.padding(16.dp)) {
+@@ -153,14 +149,13 @@ fun WebVpnConverterScreen(
+         Column(
+             Modifier
+                 .fillMaxSize()
+-                .padding(padding.withoutTop(glass))
+-                .glassSource(glass)
+-                .nestedScroll(scrollBehavior.nestedScrollConnection)
++                
++                
+                 .overScrollVertical()
+                 .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
+                 .padding(horizontal = 16.dp, vertical = 12.dp),
+         ) {
+-            Spacer(Modifier.height(glassTop))
++            Spacer(Modifier.height(page.top))
+             // 宽屏两栏：左边是真正要用的转换卡，右边放说明与申请入口。以前整页限宽 720 居中，
+             // 三张卡竖着排，平板横屏两边各空一大块。窄屏转换卡也放到最前面：进来就是为了转网址。
+             com.xjtu.toolbox.ui.adaptive.AdaptiveTwoColumns(
 diff --git a/gradle/libs.versions.toml b/gradle/libs.versions.toml
 index a8bb513d..87f49ebb 100644
 --- a/gradle/libs.versions.toml
