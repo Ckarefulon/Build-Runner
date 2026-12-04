@@ -18546,21 +18546,25 @@ index 1e8a81ec..0b41ced5 100644
              follow.stable - follow.current()
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
 new file mode 100644
-index 00000000..7f155474
+index 00000000..a5efc728
 --- /dev/null
 +++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,92 @@
 +package com.xjtu.toolbox.ui.glass
 +
 +import androidx.compose.foundation.layout.Box
 +import androidx.compose.foundation.layout.PaddingValues
 +import androidx.compose.foundation.layout.WindowInsets
++import androidx.compose.foundation.layout.calculateEndPadding
++import androidx.compose.foundation.layout.calculateStartPadding
 +import androidx.compose.foundation.layout.fillMaxSize
 +import androidx.compose.foundation.layout.padding
 +import androidx.compose.runtime.Composable
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.input.nestedscroll.nestedScroll
++import androidx.compose.ui.platform.LocalLayoutDirection
 +import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.dp
 +import com.kyant.backdrop.backdrops.LayerBackdrop
 +import top.yukonga.miuix.kmp.basic.Scaffold
 +
@@ -18630,7 +18634,7 @@ index 00000000..7f155474
 +/** 顶部换成容器配好的那一截，其余照 Scaffold 给的来（含横向与底部安全区）。 */
 +@Composable
 +fun PageContentPadding.toPaddingValues(): PaddingValues {
-+    val dir = androidx.compose.ui.platform.LocalLayoutDirection.current
++    val dir = LocalLayoutDirection.current
 +    return PaddingValues(
 +        start = scaffold.calculateStartPadding(dir),
 +        top = top,
@@ -18640,16 +18644,17 @@ index 00000000..7f155474
 +}
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageTopBar.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageTopBar.kt
 new file mode 100644
-index 00000000..24a2915a
+index 00000000..526acb8b
 --- /dev/null
 +++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageTopBar.kt
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,114 @@
 +package com.xjtu.toolbox.ui.glass
 +
 +import androidx.compose.foundation.layout.RowScope
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.staticCompositionLocalOf
 +import androidx.compose.ui.unit.TextUnit
++import com.xjtu.toolbox.ui.components.BackButton
 +
 +/**
 + * 一页顶栏要画什么——页面**只交这个**，不自己上屏。
