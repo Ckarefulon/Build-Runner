@@ -12939,7 +12939,7 @@ index 861e959f..8aac1b4d 100644
              GlassTopAppBar(
                  title = "快速考勤流水",
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt
-index e8ed43e7..ce34cfc6 100644
+index e8ed43e7..c79afd32 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt
 @@ -1,6 +1,5 @@
@@ -13016,7 +13016,7 @@ index e8ed43e7..ce34cfc6 100644
 +        // 选日期挂在顶栏里，和顶栏一起做一整块玻璃，列表从它下面滚过去；
 +        // 「场馆预订 / 我的订单」
 +        bottomContent = {
-+            CompositionLocalProvider(LocalOnGlassBar provides (page.glass != null)) {
++            CompositionLocalProvider(LocalOnGlassBar provides LocalPageGlassPresent.current) {
 +                Column {
 +                    com.xjtu.toolbox.ui.components.DockedPageTabs(
 +                        tabs = listOf("场馆预订", "我的订单"),
@@ -13057,7 +13057,7 @@ index e8ed43e7..ce34cfc6 100644
 +                }
 +            }
 +        },
-+    ) { page ->
++    ) { body ->
  
          // 首次使用改为列表内非阻塞提示横幅，不再弹窗拦截首屏
          val hintSummary = remember(canBook, source.canCancel, payHint) {
@@ -13071,7 +13071,7 @@ index e8ed43e7..ce34cfc6 100644
 +                
          ) {
 -            // 列表各自把 glassTop 放进 contentPadding，底部让出悬浮切换条（tabContentPadding）
-+            // 列表各自把 page.top 放进 contentPadding，底部让出悬浮切换条（tabContentPadding）
++            // 列表各自把 body.top 放进 contentPadding，底部让出悬浮切换条（tabContentPadding）
              AppTabPager(
                  pageCount = 2,
                  selectedTabIndex = selectedTab,
@@ -13080,7 +13080,7 @@ index e8ed43e7..ce34cfc6 100644
                          modifier = Modifier.fillMaxSize(),
                          scrollBehavior = scrollBehavior,
 -                        topPadding = glassTop,
-+                        topPadding = page.top,
++                        topPadding = body.top,
                      )
                  } else {
                      AnimatedContent(
@@ -13089,7 +13089,7 @@ index e8ed43e7..ce34cfc6 100644
                                  modifier = Modifier.fillMaxSize(),
                                  scrollBehavior = scrollBehavior,
 -                                topPadding = glassTop,
-+                                topPadding = page.top,
++                                topPadding = body.top,
                              )
  
                              VenuePage.SlotSelection -> SlotSelectionContent(
@@ -13098,7 +13098,7 @@ index e8ed43e7..ce34cfc6 100644
                                  modifier = Modifier.fillMaxSize(),
                                  scrollBehavior = scrollBehavior,
 -                                topPadding = glassTop,
-+                                topPadding = page.top,
++                                topPadding = body.top,
                              )
                          }
                      }
@@ -18809,10 +18809,10 @@ index 1e8a81ec..0b41ced5 100644
              follow.stable - follow.current()
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
 new file mode 100644
-index 00000000..e901f2da
+index 00000000..2966016f
 --- /dev/null
 +++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,178 @@
 +package com.xjtu.toolbox.ui.glass
 +
 +import androidx.compose.foundation.layout.Box
@@ -18824,6 +18824,8 @@ index 00000000..e901f2da
 +import androidx.compose.foundation.layout.fillMaxSize
 +import androidx.compose.foundation.layout.padding
 +import androidx.compose.runtime.Composable
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.staticCompositionLocalOf
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.input.nestedscroll.nestedScroll
 +import androidx.compose.ui.platform.LocalLayoutDirection
@@ -18833,6 +18835,9 @@ index 00000000..e901f2da
 +import com.kyant.backdrop.backdrops.LayerBackdrop
 +import com.xjtu.toolbox.ui.components.BackButton
 +import top.yukonga.miuix.kmp.basic.Scaffold
++
++/** 顶栏那几个槽里判断「这一页是玻璃吗」用的（正文拿 `page.glass`，槽里读这个）。 */
++val LocalPageGlassPresent = staticCompositionLocalOf { false }
 +
 +/**
 + * 一页顶栏要画什么。**只有 [ShellTopBar] 读它**，页面通过 [PageScaffold] 的参数间接交上来。
@@ -18917,6 +18922,8 @@ index 00000000..e901f2da
 +    content: @Composable (PageContentPadding) -> Unit,
 +) {
 +    val glass = rememberPageGlass()
++    // 顶栏那几个槽（尤其是 bottomContent）要在正文的 `page ->` 作用域外面求值，
++    // 拿不到 page.glass，所以玻璃有没有也走 Local：槽里要按玻璃与否调整观感时读它。
 +    val spec = PageTopBarSpec(
 +        title = title,
 +        largeTitle = largeTitle,
@@ -18931,7 +18938,11 @@ index 00000000..e901f2da
 +    Scaffold(
 +        modifier = modifier,
 +        contentWindowInsets = contentWindowInsets,
-+        topBar = { ShellTopBar(spec) },
++        topBar = {
++            CompositionLocalProvider(LocalPageGlassPresent provides (glass != null)) {
++                ShellTopBar(spec)
++            }
++        },
 +    ) { padding ->
 +        val top = padding.glassTop(glass)
 +        Box(
