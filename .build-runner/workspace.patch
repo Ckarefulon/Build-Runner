@@ -18809,10 +18809,10 @@ index 1e8a81ec..0b41ced5 100644
              follow.stable - follow.current()
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
 new file mode 100644
-index 00000000..e6acd207
+index 00000000..e901f2da
 --- /dev/null
 +++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,167 @@
 +package com.xjtu.toolbox.ui.glass
 +
 +import androidx.compose.foundation.layout.Box
@@ -18831,7 +18831,57 @@ index 00000000..e6acd207
 +import androidx.compose.ui.unit.TextUnit
 +import androidx.compose.ui.unit.dp
 +import com.kyant.backdrop.backdrops.LayerBackdrop
++import com.xjtu.toolbox.ui.components.BackButton
 +import top.yukonga.miuix.kmp.basic.Scaffold
++
++/**
++ * 一页顶栏要画什么。**只有 [ShellTopBar] 读它**，页面通过 [PageScaffold] 的参数间接交上来。
++ *
++ * 这里面没有「版式」这一项——正因为没有，才不可能出现第二种顶栏。
++ */
++private class PageTopBarSpec(
++    val title: String,
++    val largeTitle: String,
++    val subtitle: String?,
++    val onBack: (() -> Unit)?,
++    val navigationIcon: (@Composable () -> Unit)?,
++    val actions: (@Composable RowScope.() -> Unit)?,
++    val bottomContent: (@Composable () -> Unit)?,
++    val scrollBehavior: CouiTopBarScrollBehavior?,
++    val titleSize: TextUnit?,
++)
++
++/**
++ * **全仓唯一的顶栏绘制入口**（`private`：只有下面的 [PageScaffold] 能调）。
++ *
++ * 不判断「这是第几种样式」：传了返回键就有返回键、标题让到它右边；没传就没有这一格。
++ * 传了折叠行为就上滑收成大标题，没传就钉住——都是同一套测量本来就能表达的位置差异。
++ */
++@Composable
++private fun ShellTopBar(spec: PageTopBarSpec) {
++    CouiPageTopAppBar(
++        title = spec.title,
++        largeTitle = spec.largeTitle,
++        subtitle = spec.subtitle,
++        scrollBehavior = spec.scrollBehavior,
++        pageBackdrop = LocalCouiPageBackdrop.current,
++        // 有返回键 = 压栈页：标题让到它右边居左。没有 = 底栏上的一格，标题靠左铺开。
++        // 折不折叠只看正文接没接 behavior，不另设版式开关。
++        pinned = spec.onBack != null && spec.scrollBehavior == null,
++        titleSize = spec.titleSize,
++        navigationIcon = {
++            val custom = spec.navigationIcon
++            if (custom != null) {
++                custom()
++            } else {
++                val back = spec.onBack
++                if (back != null) BackButton(back)
++            }
++        },
++        actions = { spec.actions?.invoke(this) },
++        bottomContent = { spec.bottomContent?.invoke() },
++    )
++}
 +
 +/**
 + * **全仓唯一的页面骨架，也是唯一把顶栏画上屏的地方**（它内部调 [ShellTopBar]，别处不许调）。
