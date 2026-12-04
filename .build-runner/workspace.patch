@@ -18546,10 +18546,10 @@ index 1e8a81ec..0b41ced5 100644
              follow.stable - follow.current()
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
 new file mode 100644
-index 00000000..cccd5ae1
+index 00000000..7f155474
 --- /dev/null
 +++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,88 @@
 +package com.xjtu.toolbox.ui.glass
 +
 +import androidx.compose.foundation.layout.Box
@@ -18565,99 +18565,79 @@ index 00000000..cccd5ae1
 +import top.yukonga.miuix.kmp.basic.Scaffold
 +
 +/**
-+ * 一页的骨架：**顶栏和它的玻璃采样源同属这里，页面只交内容**。
++ * 一页的骨架：**只 hosting 正文和它的玻璃采样源，顶栏由外面的容器画**。
 + *
-+ * 这是全仓唯一把顶栏画上屏的地方（[ShellTopBar] 在它内部被调用，别处不许再调）。
-+ * 三种打开方式走同一条路——底栏上的原生格、用户挑进底栏的子页、压栈打开的二级页，
-+ * 差别只在页面交上来的 [title] / [onBack] / [scrollBehavior]，不在这里分版式：
++ * 为什么顶栏不在这里：同一个 `PageScaffold` 服务两种页面——底栏上的格（顶栏由壳画，
++ * 页面外面已经有一层）和压栈页（没有外层）。顶栏要是在这里画，底栏格就会出现两个顶栏。
++ * 所以分工是：
 + *
-+ * - 传 [onBack]：有返回键，标题让到它右边居左；不传：没有上一级，标题靠自己那侧铺开。
-+ * - 传 [scrollBehavior]：正文接了这一份折叠行为，上滑收成大标题；不传：标题钉住不动。
++ * - **容器**（Android 的壳 / 压栈条目包装层，desktop 与 web 各自的宿主包装层）
++ *   负责「这一页有没有顶栏、顶栏长什么样」——它调唯一的 [ShellTopBar]；
++ * - **页面**（就这个 `PageScaffold`）负责正文、正文的玻璃采样源、以及正文该让出的顶部留白。
 + *
-+ * 玻璃这一层也在这里配平，页面不再自己算：
-+ * 顶栏采的是正文（[content] 里那层 `glassSource`），正文的顶部留白按「见过的最高顶栏」
-+ * 给（[glassTop]），折叠时用 [followTopBar] 在布局阶段补位移——三件事本来就是一对，
-+ * 分开写必然对不上。页面拿到的 [content] 参数是已经配好的 `PaddingValues`。
++ * 顶栏与采样源要配对，配在对的那一层：容器同时握着顶栏和页面的采样源
++ * （玻璃时顶栏采的就是正文这一层），页面这里只把采样源录出来、把留白算准。
 + *
-+ * 经典风格（没有采样源）退回实色顶栏，正文排在它下面，行为与从前一致。
++ * [topPadding] 由容器算好传进来（玻璃时是「见过的最高顶栏」，经典时是状态栏高度）；
++ * 不传就走「没有顶栏」的留白。正文拿到的 [PageContentPadding.top] 直接填进列表的
++ * `contentPadding` 即可。
 + */
 +@Composable
 +fun PageScaffold(
-+    title: String,
-+    largeTitle: String = title,
-+    subtitle: String? = null,
-+    onBack: (() -> Unit)? = null,
-+    navigationIcon: (@Composable () -> Unit)? = null,
-+    actions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
-+    bottomContent: (@Composable () -> Unit)? = null,
-+    /** 正文的折叠行为；不传 = 这一页不折叠（棋牌、阅读器这类钉死小标题的页）。 */
-+    scrollBehavior: CouiTopBarScrollBehavior? = null,
-+    titleSize: androidx.compose.ui.unit.TextUnit? = null,
-+    /** 让页面还能往顶栏外面塞东西（少数页要在骨架之上盖一层）；一般用不到。 */
++    modifier: Modifier = Modifier,
 +    contentWindowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
++    /** 正文的折叠行为；传了才跟着顶栏的可见高度走。不传 = 这一页不折叠。 */
++    scrollBehavior: CouiTopBarScrollBehavior? = null,
++    /** 正文顶部要留出的那一截（容器按顶栏量出来的）。 */
++    topPadding: Dp = 0.dp,
 +    content: @Composable (PageContentPadding) -> Unit,
 +) {
 +    val glass = rememberPageGlass()
-+    val spec = PageTopBarSpec(
-+        title = title,
-+        largeTitle = largeTitle,
-+        subtitle = subtitle,
-+        onBack = onBack,
-+        navigationIcon = navigationIcon,
-+        actions = actions,
-+        bottomContent = bottomContent,
-+        scrollBehavior = scrollBehavior,
-+        titleSize = titleSize,
-+    )
 +    Scaffold(
++        modifier = modifier,
 +        contentWindowInsets = contentWindowInsets,
-+        topBar = { ShellTopBar(spec) },
 +    ) { padding ->
-+        val top = padding.glassTop(glass)
-+        Box(
-+            Modifier
-+                .fillMaxSize()
-+                .padding(padding.withoutTop(glass))
-+                .glassSource(glass)
-+                .then(
-+                    // 折叠时正文跟着顶栏的可见高度走：只在布局阶段读，不逐帧重组
-+                    if (glass != null && scrollBehavior != null) {
-+                        Modifier
-+                            .nestedScroll(scrollBehavior.nestedScrollConnection)
-+                            .followTopBar({ top }, padding)
-+                    } else if (scrollBehavior != null) {
-+                        Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
-+                    } else {
-+                        Modifier
-+                    },
-+                ),
-+        ) {
-+            content(PageContentPadding(top = top, glass = glass))
++        val bodyModifier = Modifier
++            .fillMaxSize()
++            .padding(padding)
++            .glassSource(glass)
++            .then(
++                if (scrollBehavior != null) {
++                    Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
++                } else {
++                    Modifier
++                },
++            )
++        Box(bodyModifier) {
++            content(PageContentPadding(top = topPadding, glass = glass, scaffold = padding))
 +        }
 +    }
 +}
 +
 +/**
-+ * 页面正文要用的留白：顶部那一截由骨架配好了（玻璃时是「见过的最高顶栏」，
-+ * 经典时就是 Scaffold 给的 padding），页面拿它去填列表的 `contentPadding`。
++ * 页面正文要用的留白：顶部那一截由容器按顶栏配好（[top]），其余沿用 Scaffold 给的。
++ *
++ * [scaffold] 是 Scaffold 原始那份（横向与底部安全区都在里面），极少数页要把整份
++ * 传给嵌套容器时用得上；常规页面只取 [top] 填 `contentPadding`。
 + */
 +class PageContentPadding(
 +    val top: Dp,
-+    /** 采样源；经典风格为 null。极少数页要自己挂 `glassSource` 时才用得上。 */
++    /** 采样源；经典风格为 null。极少数页要自己再挂 `glassSource` 时才用得上。 */
 +    val glass: LayerBackdrop?,
++    val scaffold: PaddingValues,
 +)
 +
-+/**
-+ * 少数页要在自己的 Box 里垫一份 PaddingValues（沿用旧写法时用这个）：
-+ * 顶部换成骨架配好的那一截，其余照 Scaffold 给的来。
-+ */
-+fun PageContentPadding.toPaddingValues(base: PaddingValues): PaddingValues =
-+    androidx.compose.foundation.layout.PaddingValues(
-+        start = base.calculateStartPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
++/** 顶部换成容器配好的那一截，其余照 Scaffold 给的来（含横向与底部安全区）。 */
++@Composable
++fun PageContentPadding.toPaddingValues(): PaddingValues {
++    val dir = androidx.compose.ui.platform.LocalLayoutDirection.current
++    return PaddingValues(
++        start = scaffold.calculateStartPadding(dir),
 +        top = top,
-+        end = base.calculateEndPadding(androidx.compose.ui.platform.LocalLayoutDirection.current),
-+        bottom = base.calculateBottomPadding(),
++        end = scaffold.calculateEndPadding(dir),
++        bottom = scaffold.calculateBottomPadding(),
 +    )
++}
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageTopBar.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageTopBar.kt
 new file mode 100644
 index 00000000..24a2915a
