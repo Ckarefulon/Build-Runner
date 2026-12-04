@@ -19844,7 +19844,7 @@ index 4fa0800f..00000000
 -    }
 -}
 diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt
-index 6ff87cde..14fca4a3 100644
+index 6ff87cde..6872b221 100644
 --- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt
 +++ b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt
 @@ -71,7 +71,6 @@ import com.xjtu.toolbox.auth.LoginType
@@ -19991,6 +19991,15 @@ index 6ff87cde..14fca4a3 100644
                  ) {
                      error?.let { msg ->
                          item(key = "error") {
+@@ -372,7 +362,7 @@ fun InboxScreen(
+                             )
+                         }
+                     }
+-                    if (page == 0) {
++                    if (tabIndex == 0) {
+                         if (todos.isEmpty()) {
+                             item(key = "empty") {
+                                 Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
 diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxSwipe.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxSwipe.kt
 index c73b33c0..b268a54c 100644
 --- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxSwipe.kt
