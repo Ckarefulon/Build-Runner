@@ -19844,7 +19844,7 @@ index 4fa0800f..00000000
 -    }
 -}
 diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt
-index 6ff87cde..4c6830a8 100644
+index 6ff87cde..14fca4a3 100644
 --- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt
 +++ b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxScreen.kt
 @@ -71,7 +71,6 @@ import com.xjtu.toolbox.auth.LoginType
@@ -19965,7 +19965,7 @@ index 6ff87cde..4c6830a8 100644
          // 待办 / 消息
          com.xjtu.toolbox.ui.components.PageBottomTabsHost(
              tabs = listOf(
-@@ -347,8 +337,8 @@ fun InboxScreen(
+@@ -347,20 +337,20 @@ fun InboxScreen(
              isRefreshing = refreshing,
              onRefresh = { refresh() },
              scrollBehavior = scrollBehavior,
@@ -19975,8 +19975,14 @@ index 6ff87cde..4c6830a8 100644
 +            modifier = Modifier.fillMaxSize(),
          ) {
              // 左右滑留给条目上的操作，两栏只靠标签切换，免得一滑既切栏又触发操作
-             AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize(), swipeEnabled = false) { page ->
-@@ -360,7 +350,7 @@ fun InboxScreen(
+-            AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize(), swipeEnabled = false) { page ->
++            AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize(), swipeEnabled = false) { tabIndex ->
+                 // 顶栏按钮轮廓按列表实际位置来（滚动事件里混着回弹的距离，不能当位置用）
+                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                 com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
+                 // 报错条、「置顶」组都插在最前面
+-                com.xjtu.toolbox.ui.components.KeepTopOnInsert(listState, (error != null) to (page == 1 && pinnedGroups.isNotEmpty()))
++                com.xjtu.toolbox.ui.components.KeepTopOnInsert(listState, (error != null) to (tabIndex == 1 && pinnedGroups.isNotEmpty()))
                  LazyColumn(
                      Modifier.fillMaxSize().overScrollVertical(),
                      state = listState,
