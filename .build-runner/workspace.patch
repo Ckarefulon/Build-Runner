@@ -12939,7 +12939,7 @@ index 861e959f..8aac1b4d 100644
              GlassTopAppBar(
                  title = "快速考勤流水",
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt
-index e8ed43e7..c79afd32 100644
+index e8ed43e7..00c3b3c1 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/venue/VenueScreen.kt
 @@ -1,6 +1,5 @@
@@ -12949,7 +12949,7 @@ index e8ed43e7..c79afd32 100644
  import androidx.compose.animation.*
  import androidx.compose.animation.core.animateFloatAsState
  import androidx.compose.foundation.ExperimentalFoundationApi
-@@ -42,14 +41,8 @@ import com.xjtu.toolbox.ui.components.ErrorState
+@@ -42,14 +41,9 @@ import com.xjtu.toolbox.ui.components.ErrorState
  import com.xjtu.toolbox.ui.components.FullPageState
  import com.xjtu.toolbox.ui.components.LoadingState
  import com.xjtu.toolbox.ui.components.SkeletonList
@@ -12961,11 +12961,12 @@ index e8ed43e7..c79afd32 100644
 -import com.xjtu.toolbox.ui.glass.glassTop
 -import com.xjtu.toolbox.ui.glass.rememberPageGlass
 -import com.xjtu.toolbox.ui.glass.withoutTop
++import com.xjtu.toolbox.ui.glass.LocalPageGlassPresent
 +import com.xjtu.toolbox.ui.glass.PageScaffold
  import com.xjtu.toolbox.util.todayOnCampus
  import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
  import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-@@ -147,8 +140,6 @@ fun VenueScreen(
+@@ -147,8 +141,6 @@ fun VenueScreen(
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      // 和顶栏同级：选时段时场馆列表离开组合，返回后列表位置要和仍折叠着的顶栏对得上
      val venueGridState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
@@ -12974,7 +12975,7 @@ index e8ed43e7..c79afd32 100644
      // 「场馆预订」「我的订单」两个顶层标签共用的选中回调：标签行点击、
      // 翻页器滑动停稳都会走这里，切到「我的订单」时顺带首次拉一页。
      val onSelectTab: (Int) -> Unit = { index ->
-@@ -164,51 +155,44 @@ fun VenueScreen(
+@@ -164,51 +156,44 @@ fun VenueScreen(
      }
      val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
      BackHandler(enabled = pageVisible.value && (selectedTab == 1 || vm.page == VenuePage.SlotSelection), onBack = navigateBack)
@@ -13061,7 +13062,7 @@ index e8ed43e7..c79afd32 100644
  
          // 首次使用改为列表内非阻塞提示横幅，不再弹窗拦截首屏
          val hintSummary = remember(canBook, source.canCancel, payHint) {
-@@ -234,10 +218,10 @@ fun VenueScreen(
+@@ -234,10 +219,10 @@ fun VenueScreen(
          Column(
              Modifier
                  .fillMaxSize()
@@ -13075,7 +13076,7 @@ index e8ed43e7..c79afd32 100644
              AppTabPager(
                  pageCount = 2,
                  selectedTabIndex = selectedTab,
-@@ -266,7 +250,7 @@ fun VenueScreen(
+@@ -266,7 +251,7 @@ fun VenueScreen(
                          canCancel = source.canCancel,
                          modifier = Modifier.fillMaxSize(),
                          scrollBehavior = scrollBehavior,
@@ -13084,7 +13085,7 @@ index e8ed43e7..c79afd32 100644
                      )
                  } else {
                      AnimatedContent(
-@@ -303,7 +287,7 @@ fun VenueScreen(
+@@ -303,7 +288,7 @@ fun VenueScreen(
                                  },
                                  modifier = Modifier.fillMaxSize(),
                                  scrollBehavior = scrollBehavior,
@@ -13093,7 +13094,7 @@ index e8ed43e7..c79afd32 100644
                              )
  
                              VenuePage.SlotSelection -> SlotSelectionContent(
-@@ -320,7 +304,7 @@ fun VenueScreen(
+@@ -320,7 +305,7 @@ fun VenueScreen(
                                  selectable = canBook,
                                  modifier = Modifier.fillMaxSize(),
                                  scrollBehavior = scrollBehavior,
