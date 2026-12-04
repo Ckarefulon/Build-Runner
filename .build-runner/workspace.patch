@@ -151,7 +151,7 @@ index 86436e0d..00000000
 -
 -internal fun AccountActivation.matches(current: AccountActivation?): Boolean = this == current
 diff --git a/app/src/main/java/com/xjtu/toolbox/account/AccountManager.kt b/app/src/main/java/com/xjtu/toolbox/account/AccountManager.kt
-index 1a131a7c..c297a5a4 100644
+index a9771dec..c297a5a4 100644
 --- a/app/src/main/java/com/xjtu/toolbox/account/AccountManager.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/account/AccountManager.kt
 @@ -4,7 +4,6 @@ import android.content.Context
@@ -162,7 +162,19 @@ index 1a131a7c..c297a5a4 100644
  import com.xjtu.toolbox.auth.SessionBackend
  import com.xjtu.toolbox.auth.SessionManager
  import com.xjtu.toolbox.auth.ensureSite
-@@ -46,47 +45,23 @@ class AccountManager(
+@@ -36,11 +35,6 @@ import java.io.File
+ class AccountManager(
+     private val context: Context,
+     private val accountStore: AccountStore,
+-    private val webStorageCleanup: (Context) -> Unit = {
+-        com.xjtu.toolbox.util.WebViewAccountStorage.clear(it)
+-    },
+-    private val refreshNotifications: (Context) -> Unit =
+-        com.xjtu.toolbox.notification.DynamicScheduleScheduler::requestRefresh,
+ ) : AccountsController {
+ 
+     lateinit var sessionManager: SessionManager
+@@ -51,47 +45,23 @@ class AccountManager(
      /** 序列化所有账号切换/新增/删除/登出操作，避免并发导致命名空间与 AccountContext 错位。 */
      private val switchLock = Mutex()
  
@@ -202,12 +214,12 @@ index 1a131a7c..c297a5a4 100644
      /**
       * 清空 WebView 的 cookie 和 localStorage / IndexedDB，并作废一网通办令牌。内置浏览器会把 CAS 的 TGC
 -     * 同步进 WebView，不清的话换了账号打开内置浏览器还是上一个人。
--     * 先持久化清理意图；删除在主线程异步完成，新页面须等待屏障，失败时不加载网页。
+-     * 清理标记失败由 WebView 屏障保留，不能中断原生身份切换或回滚。
 +     * 同步进 WebView，不清的话换了账号打开内置浏览器还是上一个人。WebView 只能在主线程动；失败不影响切换。
       */
      private fun clearWebViewStorage() {
          com.xjtu.toolbox.auth.CampusProbe.ywtbToken = null
--        com.xjtu.toolbox.util.WebViewAccountStorage.clear(context)
+-        webStorageCleanup(context)
 +        android.os.Handler(android.os.Looper.getMainLooper()).post {
 +            runCatching {
 +                android.webkit.CookieManager.getInstance().removeAllCookies(null)
@@ -218,7 +230,16 @@ index 1a131a7c..c297a5a4 100644
      }
  
      /**
-@@ -171,8 +146,6 @@ class AccountManager(
+@@ -128,7 +98,7 @@ class AccountManager(
+         // 4) 持久化激活指针 + lastUsedAt
+         accountStore.setActive(accountId)
+         accountStore.update(accountId) { it.copy(lastUsedAt = System.currentTimeMillis()) }
+-        refreshNotifications(context)
++        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+         // 5) 通知 UI：避免在「我的」页面改信息时误以为是当前账号。
+         // 显式切到 Main 线程：mutableStateOf 的写入对其他线程不可见，必须在主线程上 set。
+         withContext(Dispatchers.Main) {
+@@ -176,8 +146,6 @@ class AccountManager(
  
          // 切到新账号命名空间
          holder.clearInMemorySessionState()
@@ -227,7 +248,16 @@ index 1a131a7c..c297a5a4 100644
          sessionManager.reconfigureForAccount(AccountContext.suffixFor(username))
          holder.loadIdentityFromAccount(tempAccount)
          runCatching { holder.ensureCampusDetected() }
-@@ -230,52 +203,35 @@ class AccountManager(
+@@ -208,7 +176,7 @@ class AccountManager(
+         )
+         accountStore.upsert(persisted, setActive = true)
+         accountStore.update(username) { it.copy(lastUsedAt = System.currentTimeMillis()) }
+-        refreshNotifications(context)
++        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+         Log.i(TAG, "addAccount ok: $username")
+         withContext(Dispatchers.Main) {
+             holder.switchNotice = "已添加并切换到「${nickname ?: username}」"
+@@ -235,55 +203,38 @@ class AccountManager(
          accountStore.update(accountId) { it.copy(nickname = nickname) }
      }
  
@@ -295,8 +325,39 @@ index 1a131a7c..c297a5a4 100644
 -    }
  
      /**
-      * 删除账号：清除其全部命名空间存储（cookies / DataCache / Agent 会话 / 校园卡缓存 / Room 行）。
-@@ -339,8 +295,6 @@ class AccountManager(
+-     * 删除账号：清除凭据及缓存；未核对的体育办理保护单独保留，重新添加同一账号仍生效。
++     * 删除账号：清除其全部命名空间存储（cookies / DataCache / Agent 会话 / 校园卡缓存 / Room 行）。
+      * @param deleteCache true=同时删除本地缓存（课表/成绩/对话）；false=仅删凭据与 cookies。
+      */
+     override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean = withContext(Dispatchers.IO) {
+@@ -292,8 +243,6 @@ class AccountManager(
+ 
+     private suspend fun removeAccountLocked(accountId: String, deleteCache: Boolean): Boolean {
+         val account = accountStore.get(accountId) ?: return false
+-        val retainedSportsWrite = deleteCache &&
+-            com.xjtu.toolbox.sports.SportsWriteStore.forAccount(context, accountId).read() != null
+ 
+         // 当前账号要清正在用的 jar，否则 debounce 写盘会把 TGC 写回
+         if (AccountContext.activeAccountId == accountId) {
+@@ -320,9 +269,6 @@ class AccountManager(
+         withContext(Dispatchers.Main) {
+             holder.switchNotice = if (deleteCache) "已彻底删除账号「${account.nickname ?: account.accountId}」及本地缓存"
+                 else "已删除账号「${account.nickname ?: account.accountId}」（保留缓存）"
+-            if (retainedSportsWrite) {
+-                holder.switchNotice = "已删除账号及缓存；未核对的体育办理保护仍保留，重新添加该账号后可核对或恢复。"
+-            }
+         }
+         return true
+     }
+@@ -342,15 +288,13 @@ class AccountManager(
+         holder.clearInMemorySessionState()
+         sessionManager.reconfigureForAnonymous()
+         accountStore.clearActive()
+-        refreshNotifications(context)
++        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+         Log.i(TAG, "logoutCurrent(${id.redactUrl()}) done")
+     }
+ 
      /** 新增账号失败后退回原账号（没有原账号就回到未登录）。 */
      private suspend fun rollbackTo(previousActiveId: String?) {
          holder.clearInMemorySessionState()
@@ -305,23 +366,14 @@ index 1a131a7c..c297a5a4 100644
          val prev = previousActiveId?.let { accountStore.get(it) }
          if (prev != null) {
              sessionManager.reconfigureForAccount(AccountContext.suffixFor(prev.accountId))
-@@ -368,7 +322,6 @@ class AccountManager(
+@@ -378,7 +322,6 @@ class AccountManager(
          runCatching { com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix")) }
          runCatching { File(app.cacheDir, "avatar$suffix.jpg").delete() }
          runCatching { File(app.cacheDir, "avatar$suffix.url").delete() }
--        runCatching { File(app.filesDir, "sports_pending_write$suffix.json").delete() }
+-        // Removing login/cache data does not establish the outcome of a school request.
          for (name in listOf("agent_sessions$suffix", "agent_images$suffix", "avatar$suffix.jpg",
              "avatar$suffix.url", "avatar_custom$suffix.jpg")) {
              runCatching { File(app.filesDir, name).deleteRecursively() }
-@@ -392,7 +345,7 @@ class AccountManager(
-             "campus_card", "score_cursor", "attendance_watch", "course_colors", "schedule_diff",
-             "empty_room_cache", "attendance_records_ug", "attendance_records_pg", "agent_config",
-             "agent_memory", "schedule_source", "schedule_changes", "inbox", "dorm_power",
--            "payment_code", "self_todos", "sports_pending_write",
-+            "payment_code", "self_todos",
-         )
-     }
- }
 diff --git a/app/src/main/java/com/xjtu/toolbox/account/AccountTypeDetection.kt b/app/src/main/java/com/xjtu/toolbox/account/AccountTypeDetection.kt
 index edfa56be..8c2b477f 100644
 --- a/app/src/main/java/com/xjtu/toolbox/account/AccountTypeDetection.kt
@@ -410,7 +462,7 @@ index f24129d3..941f04b7 100644
  
      /** 清除指定子系统的会话（用于 reAuth 失败后强制 full login）。 */
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index bd385faa..98c47a9b 100644
+index 3dcdc69a..98c47a9b 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 @@ -7,7 +7,6 @@ import com.xjtu.toolbox.network.APP_UA
@@ -421,16 +473,18 @@ index bd385faa..98c47a9b 100644
  import com.xjtu.toolbox.webvpn.WebVpnUtil
  import top.yukonga.miuix.kmp.theme.MiuixTheme
  import top.yukonga.miuix.kmp.basic.TextField
-@@ -187,31 +186,6 @@ fun BrowserScreen(
+@@ -187,33 +186,6 @@ fun BrowserScreen(
      val isDark = LocalIsDarkTheme.current
      val darkState = rememberUpdatedState(isDark)
      val context = LocalContext.current
--    val requireConfirmedStorage = browserRequiresConfirmedStorage(initialUrl, thenUrl)
--    var storageReady by remember(requireConfirmedStorage) { mutableStateOf(false) }
+-    val requireConfirmedStorage = browserRequiresConfirmedStorage(
+-        initialUrl, thenUrl, hasAccountSession = site != null || cookieClient != null,
+-    )
+-    var storageReady by remember(requireConfirmedStorage, site, cookieClient) { mutableStateOf(false) }
 -    var storageError by remember { mutableStateOf<String?>(null) }
 -    var storageWarning by remember { mutableStateOf<String?>(null) }
 -    var storageAttempt by remember { mutableIntStateOf(0) }
--    LaunchedEffect(storageAttempt, requireConfirmedStorage) {
+-    LaunchedEffect(storageAttempt, requireConfirmedStorage, site, cookieClient) {
 -        storageReady = false
 -        storageError = null
 -        storageWarning = null
@@ -438,9 +492,9 @@ index bd385faa..98c47a9b 100644
 -        progress = 10f
 -        val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
 -        try {
--            // All school sports launches require confirmed cleanup; unrelated browsing may use legacy deletion.
+-            // Native sessions and campus entries must not mix credentials with an unconfirmed profile.
 -            if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
--                storageWarning = "当前系统 WebView 无法确认网页存储已清理，已继续打开；请更新系统 WebView。"
+-                storageWarning = "网页存储清理未确认，当前网页可能保留旧登录状态。校园业务请从应用对应入口重新打开。"
 -            }
 -            check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
 -            storageReady = true
@@ -453,7 +507,7 @@ index bd385faa..98c47a9b 100644
      val scope = rememberCoroutineScope()
      val currentUrlState = rememberUpdatedState(currentUrl)
  
-@@ -277,16 +251,14 @@ fun BrowserScreen(
+@@ -279,16 +251,14 @@ fun BrowserScreen(
          (extraCookieDomains + listOfNotNull(initialHost)).distinct()
      }
  
@@ -472,7 +526,7 @@ index bd385faa..98c47a9b 100644
          val web = webViewRef ?: return@LaunchedEffect
          if (initialLoaded || initialUrl.isBlank()) return@LaunchedEffect
          initialLoaded = true
-@@ -392,12 +364,10 @@ fun BrowserScreen(
+@@ -394,12 +364,10 @@ fun BrowserScreen(
                                  }
                                  if (isWeb) {
                                      // 分享：纯文字「网页标题 + 链接」，走系统分享面板
@@ -487,7 +541,7 @@ index bd385faa..98c47a9b 100644
                                          val needsLogin = WebVpnUtil.isWebVpnUrl(currentUrl)
                                          val send = { text: String -> onAskAgent(com.xjtu.toolbox.agent.AgentForward.webPage(title, link, text, needsLogin)) }
                                          // 带上页面上显示的文字：链接要登录或走 WebVPN 时小岱自己打不开。
-@@ -408,12 +378,11 @@ fun BrowserScreen(
+@@ -410,12 +378,11 @@ fun BrowserScreen(
                                      }
                                      // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
                                      if (!WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
@@ -502,7 +556,7 @@ index bd385faa..98c47a9b 100644
                                          }.onFailure { Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show() }
                                      }
                                  }
-@@ -435,12 +404,7 @@ fun BrowserScreen(
+@@ -437,12 +404,7 @@ fun BrowserScreen(
              }
          },
      ) { padding ->
@@ -516,7 +570,7 @@ index bd385faa..98c47a9b 100644
              factory = { context ->
                  WebView(context).apply {
                      layoutParams = ViewGroup.LayoutParams(
-@@ -665,22 +629,7 @@ fun BrowserScreen(
+@@ -667,22 +629,7 @@ fun BrowserScreen(
                  .padding(padding)
                  .consumeWindowInsets(padding)
                  .imePadding()
@@ -540,7 +594,7 @@ index bd385faa..98c47a9b 100644
      }
  }
  
-@@ -794,7 +743,7 @@ private fun displayHost(url: String): String {
+@@ -796,7 +743,7 @@ private fun displayHost(url: String): String {
   * 扩展名原样塞进 `EXTRA_MIME_TYPES` 会让选择器一个文件都不显示，所以统一折成 MIME；
   * 折不出来就退回不限类型——让用户至少能选到，比点了没反应好。
   */
@@ -549,13 +603,20 @@ index bd385faa..98c47a9b 100644
      val mimes = acceptTypesToMimeTypes(params?.acceptTypes)
      return android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).apply {
          addCategory(android.content.Intent.CATEGORY_OPENABLE)
-@@ -867,25 +816,6 @@ internal fun shareWebPage(context: android.content.Context, title: String, url:
+@@ -869,32 +816,6 @@ internal fun shareWebPage(context: android.content.Context, title: String, url:
          .onFailure { Toast.makeText(context, "没有可以分享到的应用", Toast.LENGTH_SHORT).show() }
  }
  
--internal fun browserRequiresConfirmedStorage(initialUrl: String, thenUrl: String = ""): Boolean =
--    listOf(initialUrl, thenUrl).any { url ->
--        shareableUrl(url, WebVpnUtil).toHttpUrlOrNull()?.host == "tyxylp.xjtu.edu.cn"
+-internal fun browserRequiresConfirmedStorage(
+-    initialUrl: String,
+-    thenUrl: String = "",
+-    hasAccountSession: Boolean = false,
+-): Boolean =
+-    hasAccountSession || listOf(initialUrl, thenUrl).any { url ->
+-        listOf(url, shareableUrl(url, WebVpnUtil)).any { target ->
+-            val host = hostOf(target)
+-            host == "xjtu.edu.cn" || host?.endsWith(".xjtu.edu.cn") == true
+-        }
 -    }
 -
 -/** Sports module launches put session identifiers in the query; downstream actions must not forward them. */
@@ -575,6 +636,49 @@ index bd385faa..98c47a9b 100644
  /** 读当前页显示的文字。多取一些留给 [com.xjtu.toolbox.agent.AgentForward.webPage] 判断是否截断。 */
  private const val PAGE_TEXT_JS = "document.body ? document.body.innerText.slice(0, 20000) : ''"
  
+diff --git a/app/src/main/java/com/xjtu/toolbox/data/AppearanceSettings.kt b/app/src/main/java/com/xjtu/toolbox/data/AppearanceSettings.kt
+index bc69cecd..947dbdf8 100644
+--- a/app/src/main/java/com/xjtu/toolbox/data/AppearanceSettings.kt
++++ b/app/src/main/java/com/xjtu/toolbox/data/AppearanceSettings.kt
+@@ -25,7 +25,6 @@ class AppearanceSettings private constructor(context: Context) {
+     private val _navBarStyle = MutableStateFlow(store.navBarStyle)
+     private val _reducedEffects = MutableStateFlow(store.reducedEffects)
+     private val _showQuickActions = MutableStateFlow(store.showQuickActions)
+-    private val _showChannelBanner = MutableStateFlow(store.showChannelBanner)
+     private val _bottomTabs = MutableStateFlow(store.bottomTabs)
+ 
+     /** "system" / "light" / "dark"，见 [CredentialStore.DARK_MODE_SYSTEM] 等。 */
+@@ -38,7 +37,6 @@ class AppearanceSettings private constructor(context: Context) {
+     /** 简化光效，见 [CredentialStore.reducedEffects]。 */
+     val reducedEffects: StateFlow<Boolean> = _reducedEffects.asStateFlow()
+     val showQuickActions: StateFlow<Boolean> = _showQuickActions.asStateFlow()
+-    val showChannelBanner: StateFlow<Boolean> = _showChannelBanner.asStateFlow()
+ 
+     /** 底栏从左到右的格子 id，见 [CredentialStore.bottomTabs]。 */
+     val bottomTabs: StateFlow<List<String>> = _bottomTabs.asStateFlow()
+@@ -53,7 +51,6 @@ class AppearanceSettings private constructor(context: Context) {
+         _navBarStyle.value = store.navBarStyle
+         _reducedEffects.value = store.reducedEffects
+         _showQuickActions.value = store.showQuickActions
+-        _showChannelBanner.value = store.showChannelBanner
+         _bottomTabs.value = store.bottomTabs
+     }
+ 
+diff --git a/app/src/main/java/com/xjtu/toolbox/data/CredentialStore.kt b/app/src/main/java/com/xjtu/toolbox/data/CredentialStore.kt
+index e99b7460..36909b2d 100644
+--- a/app/src/main/java/com/xjtu/toolbox/data/CredentialStore.kt
++++ b/app/src/main/java/com/xjtu/toolbox/data/CredentialStore.kt
+@@ -245,10 +245,6 @@ class CredentialStore(context: Context) {
+         get() = settings.showQuickActions
+         set(value) { settings.showQuickActions = value }
+ 
+-    var showChannelBanner: Boolean
+-        get() = settings.showChannelBanner
+-        set(value) { settings.showChannelBanner = value }
+-
+     companion object {
+         internal const val FILE_NAME = "xjtu_credentials"
+         /** 非敏感的应用设置（外观、协议、更新……），普通 SharedPreferences。 */
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthAwardScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthAwardScreen.kt
 index cbf01483..77ed6c68 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthAwardScreen.kt
@@ -1091,6 +1195,50 @@ index d958ea53..829fda55 100644
          } catch (e: Exception) {
              Log.w(TAG, "avatar download failed: ${e.message}")
          }
+diff --git a/app/src/main/java/com/xjtu/toolbox/home/AppHomeHost.kt b/app/src/main/java/com/xjtu/toolbox/home/AppHomeHost.kt
+index 0fa3ec15..ab2f9951 100644
+--- a/app/src/main/java/com/xjtu/toolbox/home/AppHomeHost.kt
++++ b/app/src/main/java/com/xjtu/toolbox/home/AppHomeHost.kt
+@@ -2,7 +2,6 @@ package com.xjtu.toolbox.home
+ 
+ import android.app.Activity
+ import android.content.Context
+-import android.widget.Toast
+ import com.xjtu.toolbox.notification.AutoDndScheduler
+ import com.xjtu.toolbox.plugin.rememberPluginServices
+ import androidx.compose.foundation.layout.size
+@@ -74,8 +73,6 @@ internal fun rememberAppHome(
+     loginState: AppLoginState,
+     isRestoring: Boolean = false,
+     showQuickActions: Boolean = true,
+-    /** 预览包（beta/dev）的版本 Badge 开关（外观 | 频道 Badge）；stable 包没有 Badge。 */
+-    showChannelBadge: Boolean = false,
+     bulletinItems: List<Bulletin> = emptyList(),
+     onNavigate: (AppRoute) -> Unit,
+     onNavigateToProfile: () -> Unit = {},
+@@ -278,7 +275,6 @@ internal fun rememberAppHome(
+     val dateNow = rememberUpdatedState("${today.monthOfMonth()} $weekDay")
+     val statusNow = rememberUpdatedState(heroStatus)
+     val bulletinsNow = rememberUpdatedState(bulletinItems)
+-    val channelBadgeNow = rememberUpdatedState(showChannelBadge)
+     val statsNow = rememberUpdatedState(homeStats)
+     val quickNow = rememberUpdatedState(quickRoutes)
+     val editableNow = rememberUpdatedState(showQuickActions)
+@@ -312,14 +308,6 @@ internal fun rememberAppHome(
+         override val dateLabel: String get() = dateNow.value
+         override val weekNumber: Int get() = currentWeekNumber
+         override val statusLine: HomeStatusLine? get() = statusNow.value
+-        override val channelBadge: HomeChannelBadge?
+-            get() = if (channelBadgeNow.value) {
+-                com.xjtu.toolbox.main.appChannel?.let { HomeChannelBadge(it, com.xjtu.toolbox.BuildConfig.VERSION_NAME) }
+-            } else {
+-                null
+-            }
+-        override val onChannelBadgeTap: () -> Unit
+-            get() = { Toast.makeText(context, "版本 Badge 可以在 外观 | 频道 Badge 中关闭", Toast.LENGTH_SHORT).show() }
+         override val bulletins: List<Bulletin> get() = bulletinsNow.value
+         override val stats: Map<String, HomeStat> get() = statsNow.value
+         override val quickRoutes: List<AppRoute> get() = quickNow.value
 diff --git a/app/src/main/java/com/xjtu/toolbox/home/HomeStatsRefresher.kt b/app/src/main/java/com/xjtu/toolbox/home/HomeStatsRefresher.kt
 index 45827667..a7a883d3 100644
 --- a/app/src/main/java/com/xjtu/toolbox/home/HomeStatsRefresher.kt
@@ -1108,6 +1256,27 @@ index 45827667..a7a883d3 100644
              }
          } finally {
              runLock.unlock()
+diff --git a/app/src/main/java/com/xjtu/toolbox/home/HomeTab.kt b/app/src/main/java/com/xjtu/toolbox/home/HomeTab.kt
+index 16914354..468c5ea5 100644
+--- a/app/src/main/java/com/xjtu/toolbox/home/HomeTab.kt
++++ b/app/src/main/java/com/xjtu/toolbox/home/HomeTab.kt
+@@ -20,8 +20,6 @@ internal fun HomeTab(
+     /** 悬浮底栏的总占位高度（= MainScreen 的 floatingBarReserve）：底栏浮在内容之上，页面末尾得自己留出来。 */
+     extraBottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
+     showQuickActions: Boolean = true,
+-    /** 预览包（beta/dev）的版本 Badge 开关（外观 | 频道 Badge）；stable 包没有 Badge，开关也不显示。 */
+-    showChannelBadge: Boolean = false,
+     bulletins: List<Bulletin> = emptyList(),
+     onBulletinTap: (Bulletin) -> Unit = {},
+     onBulletinDismiss: (Bulletin) -> Unit = {},
+@@ -40,7 +38,6 @@ internal fun HomeTab(
+         loginState = loginState,
+         isRestoring = isRestoring,
+         showQuickActions = showQuickActions,
+-        showChannelBadge = showChannelBadge,
+         bulletinItems = bulletins,
+         onNavigate = onNavigate,
+         onNavigateToProfile = onNavigateToProfile,
 diff --git a/app/src/main/java/com/xjtu/toolbox/lms/LmsDownloadStore.kt b/app/src/main/java/com/xjtu/toolbox/lms/LmsDownloadStore.kt
 index 42766f2f..1afafffe 100644
 --- a/app/src/main/java/com/xjtu/toolbox/lms/LmsDownloadStore.kt
@@ -1316,6 +1485,25 @@ index 42766f2f..1afafffe 100644
  
      fun publicDisplayPath(): String = "${Environment.DIRECTORY_DOWNLOADS}/$PUBLIC_DIR_NAME/"
  
+diff --git a/app/src/main/java/com/xjtu/toolbox/main/AppChannel.kt b/app/src/main/java/com/xjtu/toolbox/main/AppChannel.kt
+deleted file mode 100644
+index 869d6057..00000000
+--- a/app/src/main/java/com/xjtu/toolbox/main/AppChannel.kt
++++ /dev/null
+@@ -1,13 +0,0 @@
+-package com.xjtu.toolbox.main
+-
+-import com.xjtu.toolbox.BuildConfig
+-
+-/**
+- * 当前包的发布频道（#723）：Beta（CI 的 `-beta.N` 后缀）/ Dev（debug 包，或 `-dev.N` / `-dev.local` 后缀）；
+- * 正式 stable 包为 null。
+- */
+-val appChannel: String? = when {
+-    BuildConfig.VERSION_NAME.contains("-beta") -> "Beta"
+-    BuildConfig.VERSION_NAME.contains("-dev") || BuildConfig.DEBUG -> "Dev"
+-    else -> null
+-}
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt b/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
 index f66d3303..53d9d79b 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
@@ -1412,6 +1600,118 @@ index f66d3303..53d9d79b 100644
  /** 「自动登录中」，独立窗口，子页面也看得见。 */
  @Composable
  internal fun AutoLoginDialog(router: AppRouter) {
+diff --git a/app/src/main/java/com/xjtu/toolbox/main/AppRouter.kt b/app/src/main/java/com/xjtu/toolbox/main/AppRouter.kt
+index a88dd8d9..a6b70bca 100644
+--- a/app/src/main/java/com/xjtu/toolbox/main/AppRouter.kt
++++ b/app/src/main/java/com/xjtu/toolbox/main/AppRouter.kt
+@@ -128,12 +128,7 @@ class AppRouter(
+      */
+     var pidaiOverlay: (() -> Boolean)? = null
+ 
+-    fun open(route: AppRoute) = open(route, asPage = false)
+-
+-    /** 从某个子页借用功能时，保留来路，哪怕该功能也在底栏。 */
+-    fun openAsPage(route: AppRoute) = open(route, asPage = true)
+-
+-    private fun open(route: AppRoute, asPage: Boolean) {
++    fun open(route: AppRoute) {
+         if (route is AppRoute.Agent && pidaiOverlay?.invoke() == true) return
+         maintenanceRoutes[route]?.let { label ->
+             notify("$label 学校系统维护中，暂不可用")
+@@ -143,9 +138,9 @@ class AppRouter(
+         if (route.id.none { it == '?' || it == '/' }) com.xjtu.toolbox.termreport.AppUsage.add("open:${route.id}")
+         val type = route.loginType
+         when {
+-            type != null -> openWithLogin(route, type, asPage)
++            type != null -> openWithLogin(route, type)
+             route.needsNetwork && !isOnline() -> notify("该功能需要联网使用，请检查网络连接")
+-            else -> go(route, asPage)
++            else -> go(route)
+         }
+     }
+ 
+@@ -177,22 +172,22 @@ class AppRouter(
+     }
+ 
+     /** 真正落地：底栏上有它就切 tab，付款码开覆盖层，其余压栈。 */
+-    private fun go(route: AppRoute, asPage: Boolean) {
++    private fun go(route: AppRoute) {
+         com.xjtu.toolbox.game.GameStore.recordOpened(route.id)
+         val tab = tabs.bar.firstOrNull { it.route == route }
+         when {
+             route == AppRoute.Main -> selectBarTab(tabs.selectedId)
+-            tab != null && !asPage -> selectBarTab(tab.id)
++            tab != null -> selectBarTab(tab.id)
+             route == AppRoute.PaymentCode -> showPaymentCode = true
+             else -> navigator.navigate(route)
+         }
+     }
+ 
+-    private fun openWithLogin(route: AppRoute, type: LoginType, asPage: Boolean) {
++    private fun openWithLogin(route: AppRoute, type: LoginType) {
+         runCatching { credentialStore.recordSiteUse(type.siteKey()) } // 会话预热据此挑站点
+         if (!isOnline()) {
+             if (route.offlineCapable) {
+-                go(route, asPage)
++                go(route)
+                 notify("无网络连接，展示已缓存数据")
+             } else {
+                 notify("该功能需要联网使用，请检查网络连接")
+@@ -200,23 +195,23 @@ class AppRouter(
+             return
+         }
+         if (loginState.sessionManager?.getSiteOrNull(type.siteKey())?.hasLogin == true) {
+-            go(route, asPage)
++            go(route)
+             return
+         }
+         if (!loginState.hasCredentials) {
+-            if (route.usableWithoutAccount) go(route, asPage) else notify("请先登录后使用${type.label}")
++            if (route.usableWithoutAccount) go(route) else notify("请先登录后使用${type.label}")
+             return
+         }
+         // 思源学堂有落盘缓存：先开页面显示上次的内容，登录交给页面第一次取数时在后台做
+         if (route is AppRoute.Lms) {
+-            go(route, asPage)
++            go(route)
+             return
+         }
+         cancelAutoLogin()
+-        autoLoginJob = scope.launch { autoLogin(route, type, asPage, retried = false) }
++        autoLoginJob = scope.launch { autoLogin(route, type, retried = false) }
+     }
+ 
+-    private suspend fun autoLogin(route: AppRoute, type: LoginType, asPage: Boolean, retried: Boolean) {
++    private suspend fun autoLogin(route: AppRoute, type: LoginType, retried: Boolean) {
+         autoLoginMessage = if (retried) "正在重新登录${type.label}…" else "正在连接${type.label}…"
+         try {
+             val site = withTimeoutOrNull(autoLoginTimeoutMs(type)) {
+@@ -225,10 +220,10 @@ class AppRouter(
+             }
+             autoLoginMessage = null
+             when {
+-                site != null -> go(route, asPage)
++                site != null -> go(route)
+                 retried -> notify("${type.label}暂未就绪")
+                 route.offlineCapable -> {
+-                    go(route, asPage)
++                    go(route)
+                     notify("${type.label}暂未连通，展示已缓存数据")
+                 }
+                 else -> notify("${type.label}连接超时，请稍后重试")
+@@ -245,10 +240,10 @@ class AppRouter(
+                 e is AuthExpiredException -> {
+                     Log.w(TAG, "AuthExpired for $type, retrying full SiteSession login")
+                     loginState.sessionManager?.getSiteOrNull(type.siteKey())?.invalidateLogin()
+-                    autoLogin(route, type, asPage, retried = true)
++                    autoLogin(route, type, retried = true)
+                 }
+                 route.offlineCapable -> {
+-                    go(route, asPage)
++                    go(route)
+                     notify("网络不佳，展示已缓存数据")
+                 }
+                 else -> {
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt b/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt
 index f5e94c6e..b29ef83c 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt
@@ -1452,7 +1752,7 @@ index f5e94c6e..b29ef83c 100644
          Box(
              Modifier
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt b/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
-index 553d37e0..2ccbf442 100644
+index 87eeb994..2ccbf442 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
 @@ -124,8 +124,6 @@ import com.xjtu.toolbox.shell.ShellNavState
@@ -1493,7 +1793,15 @@ index 553d37e0..2ccbf442 100644
      /** 放到底栏上的子页用它画（见 AppPageAsTab）。 */
      pageDeps: AppPageDeps,
      loginState: AppLoginState,
-@@ -319,8 +312,8 @@ internal fun MainScreen(
+@@ -195,7 +188,6 @@ internal fun MainScreen(
+     val appearance = AppearanceSettings.get(context)
+     val navBarStyle by appearance.navBarStyle.collectAsStateWithLifecycle()
+     val showQuickActions by appearance.showQuickActions.collectAsStateWithLifecycle()
+-    val showChannelBanner by appearance.showChannelBanner.collectAsStateWithLifecycle()
+     val barIds by appearance.bottomTabs.collectAsStateWithLifecycle()
+     val bar = remember(barIds) { BarTab.barOf(barIds) }
+     val shellTabs = remember(bar) { androidShellTabs(bar) }
+@@ -320,8 +312,8 @@ internal fun MainScreen(
      // 主 tab 的大字顶栏是 COUI 原版 LargeTopAppBar，折叠状态就是 COUI 的
      // CouiCollapsingAppBarState（弹簧、吸附、反向展开全在原厂代码里）。
      val coursesScrollBehavior = rememberCouiTopAppBarScrollBehavior()
@@ -1504,7 +1812,7 @@ index 553d37e0..2ccbf442 100644
      val toolsAppBarState = rememberCouiCollapsingAppBarState(canScroll = { zyxfVm.entries.isNotEmpty() })
      val toolsScrollBehavior = rememberCouiTopAppBarScrollBehavior(toolsAppBarState)
      val profileScrollBehavior = rememberCouiTopAppBarScrollBehavior()
-@@ -606,7 +599,6 @@ internal fun MainScreen(
+@@ -607,7 +599,6 @@ internal fun MainScreen(
                  agentActions = agentHeaderActions,
                  courseActions = courseHeaderActions,
                  courseBottomContent = courseHeaderBottomContent,
@@ -1512,7 +1820,16 @@ index 553d37e0..2ccbf442 100644
                  toolsSearchBar = toolsSearchBar,
                  onScan = { source ->
                      ProactiveBubbleHost.clear()
-@@ -654,11 +646,6 @@ internal fun MainScreen(
+@@ -633,7 +624,7 @@ internal fun MainScreen(
+             if (msg != null && selectedTab() != BottomTab.PIDAI) {
+                 val screenWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+                 // 气泡对准小岱球（它常驻在底栏右边）
+-                BarBubbleSlot(anchorX = (pidaiStage.barOrb ?: pidaiAnchor)?.center?.x) {
++                BarBubbleSlot(anchorX = pidaiAnchor?.center?.x) {
+                     bubbleView(handles, msg, (screenWidth - 32.dp).coerceAtLeast(200.dp))
+                 }
+             }
+@@ -655,11 +646,6 @@ internal fun MainScreen(
                  source = revealSource,
                  progress = qrReveal,
              ) {
@@ -1524,7 +1841,15 @@ index 553d37e0..2ccbf442 100644
                  QrLoginScreen(
                      sessionManager = accountManager.sessionManager,
                      onBack = { showQrLogin = false },
-@@ -810,7 +797,6 @@ internal fun MainScreen(
+@@ -735,7 +721,6 @@ internal fun MainScreen(
+                         scrollBehavior = null,
+                         extraBottomPadding = insets.bottomBarReserve,
+                         showQuickActions = showQuickActions,
+-                        showChannelBadge = showChannelBanner,
+                         bulletins = heroBulletins,
+                         onBulletinTap = onHeroBulletinTap,
+                         onBulletinDismiss = onHeroBulletinDismiss,
+@@ -812,7 +797,6 @@ internal fun MainScreen(
                          scrollBehavior = toolsScrollBehavior,
                          contentTopPadding = insets.contentTopPadding,
                          searchInTopBar = true,
@@ -1532,7 +1857,7 @@ index 553d37e0..2ccbf442 100644
                      )
  
                      BottomTab.PROFILE.name -> ProfileTab(
-@@ -1041,16 +1027,15 @@ private fun MainTopBar(
+@@ -1043,16 +1027,15 @@ private fun MainTopBar(
      agentActions: (@Composable RowScope.() -> Unit)?,
      courseActions: (@Composable RowScope.() -> Unit)?,
      courseBottomContent: (@Composable () -> Unit)?,
@@ -1553,7 +1878,7 @@ index 553d37e0..2ccbf442 100644
      // 首页没有顶栏（标题「岱宗盒子」没有信息量）：按钮挪进首页内容里，状态栏留白由 Scaffold 的 insets 给；
      // 放到底栏上的子页自带顶栏
      if (selectedTab == null || selectedTab == BottomTab.HOME) return
-@@ -1060,7 +1045,6 @@ private fun MainTopBar(
+@@ -1062,7 +1045,6 @@ private fun MainTopBar(
              scrollBehavior = couiScrollBehavior,
              color = color,
              pageBackdrop = LocalCouiPageBackdrop.current,
@@ -1561,7 +1886,7 @@ index 553d37e0..2ccbf442 100644
              navigationIcon = { agentNavIcon?.invoke() },
              actions = { agentActions?.invoke(this) },
          )
-@@ -1071,30 +1055,21 @@ private fun MainTopBar(
+@@ -1073,30 +1055,21 @@ private fun MainTopBar(
          BottomTab.TOOLS -> ZYXF_TITLE
          else -> selectedTab.label
      }
@@ -1607,7 +1932,7 @@ index 553d37e0..2ccbf442 100644
          return
      }
      // 日程：和其它主 tab 一样的可折叠大标题，多一行标签（今日 / 周 / 学期）挂在顶栏里
-@@ -1105,7 +1080,6 @@ private fun MainTopBar(
+@@ -1107,7 +1080,6 @@ private fun MainTopBar(
              color = color,
              scrollBehavior = couiScrollBehavior,
              pageBackdrop = LocalCouiPageBackdrop.current,
@@ -1615,7 +1940,7 @@ index 553d37e0..2ccbf442 100644
              actions = { courseActions?.invoke(this) },
              bottomContent = {
                  // 标签行、周标题栏和顶栏是一整块玻璃，分开画接缝处会有模糊边
-@@ -1125,7 +1099,6 @@ private fun MainTopBar(
+@@ -1127,7 +1099,6 @@ private fun MainTopBar(
          largeTitle = title,
          scrollBehavior = couiScrollBehavior,
          pageBackdrop = LocalCouiPageBackdrop.current,
@@ -1624,7 +1949,7 @@ index 553d37e0..2ccbf442 100644
              if (selectedTab == BottomTab.PROFILE) {
                  ScanAction(onScan = onScan)
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/PidaiStage.kt b/app/src/main/java/com/xjtu/toolbox/main/PidaiStage.kt
-index e9dff2e0..0a6aab05 100644
+index 113b5e51..0a6aab05 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/PidaiStage.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/main/PidaiStage.kt
 @@ -91,10 +91,7 @@ internal class PidaiStage(
@@ -1639,6 +1964,15 @@ index e9dff2e0..0a6aab05 100644
      private var capturing = false
  
      /** 「这一页交给小岱」转场的序号，每交一次加一（见 [PidaiHandoffFx]）。 */
+@@ -102,7 +99,7 @@ internal class PidaiStage(
+         private set
+ 
+     /** 两颗球各自的位置：转场往当前看得见的那颗里收。 */
+-    var barOrb by mutableStateOf<Rect?>(null)
++    var barOrb: Rect? = null
+     var floatingOrb: Rect? = null
+ 
+     /** 没登记的页最近一次从界面读到的文字：(页名, 文字)。工具在后台线程重读这页时用它。 */
 @@ -306,7 +303,7 @@ internal fun PidaiStageHost(
      ) {
          FloatingOrb(stage, bottomClearance = bottomClearance) { stage.hover = true }
@@ -1791,7 +2125,7 @@ index 02120164..be5590c3 100644
  /** 播放一个已下载完的回放文件。 */
  fun openReplayFile(context: Context, task: DownloadTask) {
 diff --git a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
-index 8581602e..30657474 100644
+index 2974b9ae..30657474 100644
 --- a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
 @@ -1,9 +1,5 @@
@@ -1932,6 +2266,24 @@ index 8581602e..30657474 100644
                      onScoreLoaded = { year, score ->
                          val stat = com.xjtu.toolbox.home.fitnessHomeStat(year.name, score)
                          HomeStats.push(fitnessContext, AppRoute.Fitness, stat.value, stat.detail, account, stat.lines)
+@@ -876,7 +829,7 @@ fun NavEntryBuilder.appPageEntries(
+             val url = browser.url
+             val host = remember(url) { runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() }
+             val destinationHost = remember(browser.then) { runCatching { Uri.parse(browser.then).host?.lowercase() }.getOrNull() }
+-            // bare 不注入原生 Cookie；校园入口仍遵循浏览器的存储清理要求，网页自行登录。
++            // bare：一个 cookie 都不注入，网页自己走统一认证；WebView 里原有的 cookie 与 UA 照旧，不清不改
+             BrowserScreen(
+                 initialUrl = url,
+                 thenUrl = browser.then,
+@@ -1040,7 +993,7 @@ fun NavEntryBuilder.appPageEntries(
+             XiangqiScreen(onBack = back, onlineLobby = rememberAppOnlineLobby())
+         }
+         page<AppRoute.TermReport>(transition = expand(AppRoute.TermReport::class), swipeDismiss = NavSwipeDirection.None) {
+-            TermReportScreen(onBack = back, onAskAgent = { sendToPidai(it, router::open) }, onNavigate = router::openAsPage)
++            TermReportScreen(onBack = back, onAskAgent = { sendToPidai(it, router::open) }, onNavigate = router::open)
+         }
+         page<AppRoute.Match>(transition = expand(AppRoute.Match::class)) {
+             AppMatchScreen(onBack = back)
 diff --git a/app/src/main/java/com/xjtu/toolbox/notification/AutoDndScheduler.kt b/app/src/main/java/com/xjtu/toolbox/notification/AutoDndScheduler.kt
 index 62e9ec7d..56cc94b2 100644
 --- a/app/src/main/java/com/xjtu/toolbox/notification/AutoDndScheduler.kt
@@ -2667,10 +3019,18 @@ index 51ac2527..00000000
 -    }
 -}
 diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt
-index bcb21014..80fb8af3 100644
+index 179997e1..80fb8af3 100644
 --- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt
-@@ -103,7 +103,7 @@ import top.yukonga.miuix.kmp.basic.Card
+@@ -73,7 +73,6 @@ import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
+ import com.xjtu.toolbox.ui.components.CouiSettingsCard
+ import com.xjtu.toolbox.ui.components.DockedPageTabs
+ import com.xjtu.toolbox.ui.components.EmptyState
+-import com.xjtu.toolbox.ui.components.KeepTopOnInsert
+ import com.xjtu.toolbox.ui.components.LoadingState
+ import com.xjtu.toolbox.ui.components.MenuMorph
+ import com.xjtu.toolbox.ui.components.SwitchPreference
+@@ -104,7 +103,7 @@ import top.yukonga.miuix.kmp.basic.Card
  import top.yukonga.miuix.kmp.basic.CardDefaults
  import top.yukonga.miuix.kmp.basic.Icon
  import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -2679,7 +3039,7 @@ index bcb21014..80fb8af3 100644
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.basic.TextField
  import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-@@ -166,7 +166,7 @@ internal fun PluginsPage(
+@@ -167,7 +166,7 @@ internal fun PluginsPage(
      if (!demo) LaunchedEffect(Unit) { manager.refresh() }
  
      // ── 列表页 ────────────────────────────────────────────────────────────
@@ -2688,7 +3048,7 @@ index bcb21014..80fb8af3 100644
          topBar = {
              GlassTopAppBar(
                  title = "插件",
-@@ -303,8 +303,7 @@ internal fun PluginsPage(
+@@ -304,8 +303,7 @@ internal fun PluginsPage(
                              result
                                  .onSuccess {
                                      install = null
@@ -2698,7 +3058,7 @@ index bcb21014..80fb8af3 100644
                                  }
                                  .onFailure {
                                      flow.ready = null
-@@ -360,21 +359,6 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
+@@ -361,21 +359,6 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
          onDismissRequest = onDismiss,
      ) {
          Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2720,7 +3080,7 @@ index bcb21014..80fb8af3 100644
              Column(
                  Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                  verticalArrangement = Arrangement.spacedBy(10.dp),
-@@ -408,7 +392,8 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
+@@ -409,7 +392,8 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
                      }
                      else -> Text(
                          text = "页面 ${ready.manifest.pages.size} 个、工具 ${ready.manifest.tools.size} 个，" +
@@ -2730,7 +3090,7 @@ index bcb21014..80fb8af3 100644
                          style = MiuixTheme.textStyles.footnote1,
                          color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                      )
-@@ -436,22 +421,6 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
+@@ -437,22 +421,6 @@ private fun InstallDialog(flow: InstallFlow, onConfirm: (PendingPluginInstall) -
      }
  }
  
@@ -2753,7 +3113,7 @@ index bcb21014..80fb8af3 100644
  /** 作者头像：清单里有 `authorAvatar` 就画包内那张图，没有就用名字首字画个圆。 */
  @Composable
  private fun AuthorAvatar(record: PluginRecord) {
-@@ -493,7 +462,7 @@ private fun AuthorAvatar(record: PluginRecord) {
+@@ -494,7 +462,7 @@ private fun AuthorAvatar(record: PluginRecord) {
      }
  }
  
@@ -2762,7 +3122,7 @@ index bcb21014..80fb8af3 100644
  @Composable
  private fun TypeLegend() {
      Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-@@ -521,23 +490,13 @@ private fun TypeLegend() {
+@@ -522,23 +490,13 @@ private fun TypeLegend() {
                  color = MiuixTheme.colorScheme.error,
              )
          }
@@ -2788,7 +3148,7 @@ index bcb21014..80fb8af3 100644
      Box(
          Modifier
              .width(BadgeWidth)
-@@ -547,7 +506,7 @@ private fun TypeBadge(isWeb: Boolean, isWebUi: Boolean = false) {
+@@ -548,7 +506,7 @@ private fun TypeBadge(isWeb: Boolean, isWebUi: Boolean = false) {
          contentAlignment = Alignment.Center,
      ) {
          Text(
@@ -2797,7 +3157,7 @@ index bcb21014..80fb8af3 100644
              style = MiuixTheme.textStyles.footnote2,
              color = color,
              maxLines = 1,
-@@ -597,7 +556,7 @@ private fun PluginRow(
+@@ -598,7 +556,7 @@ private fun PluginRow(
              }
              Spacer(Modifier.height(6.dp))
              Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2806,7 +3166,7 @@ index bcb21014..80fb8af3 100644
                  Spacer(Modifier.width(8.dp))
                  Text(
                      text = status,
-@@ -673,7 +632,7 @@ private fun MarketTab(
+@@ -674,7 +632,7 @@ private fun MarketTab(
      val scope = rememberCoroutineScope()
      var query by rememberSaveable { mutableStateOf("") }
      var sort by remember { mutableStateOf(MarketSort.Hot) }
@@ -2815,7 +3175,7 @@ index bcb21014..80fb8af3 100644
      var tags by remember { mutableStateOf(emptySet<String>()) }
      var openMenu by remember { mutableStateOf<String?>(null) }
  
-@@ -704,7 +663,7 @@ private fun MarketTab(
+@@ -705,7 +663,7 @@ private fun MarketTab(
      val allTags = if (demo) DemoTags else index?.tags.orEmpty()
  
      val shown = entries
@@ -2824,7 +3184,18 @@ index bcb21014..80fb8af3 100644
          .filter { entry -> tags.isEmpty() || entry.tags.any { it in tags } }
          .filter { entry ->
              query.isBlank() ||
-@@ -812,10 +771,10 @@ private fun MarketTab(
+@@ -723,10 +681,6 @@ private fun MarketTab(
+ 
+     val listState = rememberLazyListState()
+     ReportScrollPosition(listState, scrollBehavior)
+-    // 市场首开先只有「筛选区 + 加载中」，目录到位后精选区和「未联网」提示条都插在原首项
+-    // 上方，LazyColumn 按 key 守住旧首项会让人明明停在顶上、新内容却藏在视口外，滚动
+-    // 位置整体错位（#740）：人在顶上就回到顶上让新内容露出来，已经往下翻了照旧守住。
+-    KeepTopOnInsert(listState, (stale && entries.isNotEmpty()) to featured.isNotEmpty())
+ 
+     AppPullToRefresh(
+         isRefreshing = refreshing,
+@@ -817,10 +771,10 @@ private fun MarketTab(
                                  }
                              }
                          }
@@ -2837,7 +3208,7 @@ index bcb21014..80fb8af3 100644
                                  onClick = { openMenu = "type" },
                                  label = "类型",
                                  trailingIcon = { ChipArrow() },
-@@ -825,7 +784,7 @@ private fun MarketTab(
+@@ -830,7 +784,7 @@ private fun MarketTab(
                                  onDismissRequest = { openMenu = null },
                                  morph = MenuMorph.FromTab,
                              ) {
@@ -2846,7 +3217,7 @@ index bcb21014..80fb8af3 100644
                                      AppDropdownOption(label, value in types) {
                                          types = if (value in types) types - value else types + value
                                      }
-@@ -952,7 +911,7 @@ private fun FeaturedCard(
+@@ -957,7 +911,7 @@ private fun FeaturedCard(
                      modifier = Modifier.weight(1f),
                  )
                  Spacer(Modifier.width(6.dp))
@@ -2855,7 +3226,7 @@ index bcb21014..80fb8af3 100644
              }
              Spacer(Modifier.height(4.dp))
              Text(
-@@ -1007,7 +966,7 @@ private fun MarketRow(entry: MarketEntry, status: MarketStatus, onClick: () -> U
+@@ -1012,7 +966,7 @@ private fun MarketRow(entry: MarketEntry, status: MarketStatus, onClick: () -> U
              }
              Spacer(Modifier.height(6.dp))
              Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2864,7 +3235,7 @@ index bcb21014..80fb8af3 100644
                  StatusLabel(status, Modifier.padding(start = 8.dp))
                  Spacer(Modifier.weight(1f))
                  Text(
-@@ -1168,7 +1127,7 @@ internal fun PluginDetailScreen(
+@@ -1173,7 +1127,7 @@ internal fun PluginDetailScreen(
      val record = records.firstOrNull { it.id == pluginId }
      if (record == null) {
          // 冷启动直接深链进来时列表还没读完，先给一屏「不在」，读完会自己重组出来
@@ -2873,7 +3244,7 @@ index bcb21014..80fb8af3 100644
              topBar = {
                  GlassTopAppBar(
                      title = "插件",
-@@ -1200,7 +1159,7 @@ internal fun PluginDetailScreen(
+@@ -1205,7 +1159,7 @@ internal fun PluginDetailScreen(
              }
          },
          onToggleEnabled = { on ->
@@ -2882,7 +3253,7 @@ index bcb21014..80fb8af3 100644
          },
          onToggleTools = { on ->
              if (!demo) scope.launch { manager.setToolsEnabled(record.id, on) }
-@@ -1224,12 +1183,12 @@ internal fun PluginDetailScreen(
+@@ -1229,12 +1183,12 @@ internal fun PluginDetailScreen(
  }
  
  @Composable
@@ -2897,7 +3268,7 @@ index bcb21014..80fb8af3 100644
      onToggleTools: (Boolean) -> Unit,
      onToggleVpn: (Boolean) -> Unit,
      onOpenTools: () -> Unit,
-@@ -1240,32 +1199,8 @@ internal fun DetailPage(
+@@ -1245,32 +1199,8 @@ internal fun DetailPage(
      val uriHandler = LocalUriHandler.current
      val scrollState = rememberScrollState()
      var confirm by remember { mutableStateOf(false) }
@@ -2931,7 +3302,7 @@ index bcb21014..80fb8af3 100644
          topBar = {
              GlassTopAppBar(
                  title = record.manifest.name,
-@@ -1291,7 +1226,7 @@ internal fun DetailPage(
+@@ -1296,7 +1226,7 @@ internal fun DetailPage(
              // 大标题下面先空一段，不然徽章那行贴在标题底边上
              Spacer(Modifier.height(10.dp))
              Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2940,7 +3311,7 @@ index bcb21014..80fb8af3 100644
                  Spacer(Modifier.width(8.dp))
                  Text(
                      text = record.versionName.ifBlank { "v${record.versionCode}" },
-@@ -1321,19 +1256,10 @@ internal fun DetailPage(
+@@ -1326,19 +1256,10 @@ internal fun DetailPage(
              CouiSettingsCard {
                  SwitchPreference(
                      title = "启用",
@@ -2963,7 +3334,7 @@ index bcb21014..80fb8af3 100644
                  )
                  // web 插件：VPN 策略为 required / off 时灰掉，但状态照实显示
                  if (record.manifest.isWeb) {
-@@ -1362,12 +1288,6 @@ internal fun DetailPage(
+@@ -1367,12 +1288,6 @@ internal fun DetailPage(
              // ② 页面（web 插件只有一个「打开网页」）
              Spacer(Modifier.height(14.dp))
              when {
@@ -2976,7 +3347,7 @@ index bcb21014..80fb8af3 100644
                  record.manifest.isWeb -> CouiSettingsCard {
                      ArrowPreference(
                          title = "打开网页",
-@@ -1478,33 +1398,6 @@ internal fun DetailPage(
+@@ -1483,33 +1398,6 @@ internal fun DetailPage(
                      danger = true,
                  )
              }
@@ -3412,6 +3783,31 @@ index 14f38ab4..c7f56856 100644
  
                  ProfileMenuGroup(Modifier.enterOnce(3)) {
                      ProfileAccountsRow(TINT_INDIGO, accountCount, onNavigate)
+diff --git a/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt b/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt
+index 5deaefd3..d632be93 100644
+--- a/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt
++++ b/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt
+@@ -57,7 +57,6 @@ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.unit.dp
+ import androidx.core.content.ContextCompat
+ import com.xjtu.toolbox.BuildConfig
+-import com.xjtu.toolbox.main.appChannel
+ import com.xjtu.toolbox.archive.AppArchiveUx
+ import com.xjtu.toolbox.data.CredentialStore
+ import com.xjtu.toolbox.notification.CampusCardWatchScheduler
+@@ -146,10 +145,8 @@ private class AppSettingsHost(
+     override val versionText: String =
+         "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})${if (BuildConfig.IS_PREVIEW) "（预览版）" else ""}"
+ 
+-    /** Android 每一项都有宿主面在读它（见 `SettingsRow` 的 KDoc），所以全列；stable 版没有频道横幅，那一行不列（#723）。 */
+-    override val honoredRows: Set<SettingsRow> =
+-        if (appChannel == null) SettingsRow.entries.toSet() - SettingsRow.CHANNEL_BANNER
+-        else SettingsRow.entries.toSet()
++    /** Android 每一项都有宿主面在读它（见 `SettingsRow` 的 KDoc），所以全列。 */
++    override val honoredRows: Set<SettingsRow> = SettingsRow.entries.toSet()
+ 
+     override val changelog: List<ChangelogEntry> = AppChangelog.ENTRIES.map { (version, log) ->
+         ChangelogSource.entry(version, log.items, log.issues)
 diff --git a/app/src/main/java/com/xjtu/toolbox/settings/DynamicSchedulePreference.kt b/app/src/main/java/com/xjtu/toolbox/settings/DynamicSchedulePreference.kt
 index aea6bd14..11633253 100644
 --- a/app/src/main/java/com/xjtu/toolbox/settings/DynamicSchedulePreference.kt
@@ -3494,10 +3890,10 @@ index 8c4114f1..e35e44c0 100644
      val tabs = remember { MainTabState(BottomTab.HOME.name) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/sports/CampusSportsScreen.kt b/app/src/main/java/com/xjtu/toolbox/sports/CampusSportsScreen.kt
 deleted file mode 100644
-index d53f20af..00000000
+index 4f4682df..00000000
 --- a/app/src/main/java/com/xjtu/toolbox/sports/CampusSportsScreen.kt
 +++ /dev/null
-@@ -1,429 +0,0 @@
+@@ -1,452 +0,0 @@
 -package com.xjtu.toolbox.sports
 -
 -import androidx.activity.compose.BackHandler
@@ -3637,7 +4033,9 @@ index d53f20af..00000000
 -    var standardSex by rememberSaveable(target.panelKey()) { mutableStateOf(FitnessStandardSex.MALE) }
 -    var standardYear by rememberSaveable(target.panelKey()) { mutableStateOf(FitnessStandardYear.JUNIOR) }
 -    var directoryQuery by rememberSaveable(target.panelKey()) { mutableStateOf("") }
--    var confirmWriteReview by remember { mutableStateOf(false) }
+-    var releaseCandidate by remember(vm) { mutableStateOf<PendingSportsWrite?>(null) }
+-    var schoolRecordsChecked by remember(vm, releaseCandidate) { mutableStateOf(false) }
+-    var releaseRiskAccepted by remember(vm, releaseCandidate) { mutableStateOf(false) }
 -    val scroll = rememberCouiTopAppBarScrollBehavior()
 -    val glass = rememberPageGlass()
 -    val listState = if (target is SportsDestination.Run) {
@@ -3663,6 +4061,20 @@ index d53f20af..00000000
 -                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = top + 12.dp, bottom = 24.dp)),
 -                verticalArrangement = Arrangement.spacedBy(12.dp),
 -            ) {
+-                if (vm.writeUncertain) item("pending-write") {
+-                    SportsCard {
+-                        Text("上次操作结果尚未确认", fontWeight = FontWeight.SemiBold)
+-                        Text(
+-                            if (vm.unknownWrite) "办理标识无法读取，请先核对学校平台记录或联系学校。刷新相关列表不能证明学校已停止处理。"
+-                            else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
+-                            style = MiuixTheme.textStyles.body2,
+-                        )
+-                        if (vm.writeReleaseCandidate != null) TextButton(
+-                            if (vm.unknownWrite) "恢复损坏日志" else "手动解除本地限制",
+-                            { releaseCandidate = vm.writeReleaseCandidate },
+-                        )
+-                    }
+-                }
 -                if (target == SportsDestination.Home) {
 -                    sportsServiceDirectory(sportsHomeGroups(vm, onOpenWeb), directoryQuery, { directoryQuery = it }, !vm.busy)
 -                }
@@ -3707,17 +4119,6 @@ index d53f20af..00000000
 -                    item { ErrorState(message, { vm.load(refresh = true) }) }
 -                }
 -                vm.notice?.let { message -> item { SportsCard { Text(message, style = MiuixTheme.textStyles.body2) } } }
--                if (vm.writeUncertain) item {
--                    SportsCard {
--                        Text("上次操作结果尚未确认", fontWeight = FontWeight.SemiBold)
--                        Text(
--                            if (vm.unknownWrite) "办理标识无法读取，请先联系学校核实。刷新相关列表只能帮助核对，不能证明学校已停止处理。"
--                            else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
--                            style = MiuixTheme.textStyles.body2,
--                        )
--                        if (vm.canConfirmWriteReview) TextButton("手动解除本地限制", { confirmWriteReview = true })
--                    }
--                }
 -                when (val page = state.data) {
 -                    is SportsPage.Modules -> Unit
 -                    is SportsPage.Notices -> if (target is SportsDestination.Notices) sportsFitnessNotices(page.value, target, vm)
@@ -3749,15 +4150,33 @@ index d53f20af..00000000
 -            }
 -        }
 -        SportsConfirmationDialog(vm)
--        WindowDialog(show = confirmWriteReview && vm.canConfirmWriteReview, title = "手动解除办理限制？",
--            onDismissRequest = { confirmWriteReview = false }) {
--            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
--                Text(if (vm.unknownWrite) "原办理标识无法恢复，请先联系学校核实课程、收藏、预约及申请。"
+-        WindowDialog(show = releaseCandidate != null, title = "解除本机办理限制？",
+-            onDismissRequest = { releaseCandidate = null }) {
+-            Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+-                Text(if (vm.unknownWrite) "原办理标识无法恢复，请在学校平台核对课程、收藏、预约及申请记录，必要时联系学校。"
 -                    else "请先核对学校记录，必要时联系学校确认。")
 -                Text("这只解除本机限制，不代表学校已确认结果或停止处理。再次办理可能重复提交；本次解除不会自动重试。")
+-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+-                    Checkbox(state = if (schoolRecordsChecked) ToggleableState.On else ToggleableState.Off,
+-                        onClick = { schoolRecordsChecked = !schoolRecordsChecked })
+-                    Text("我已在学校平台核对相关记录，或联系学校核实",
+-                        modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
+-                }
+-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+-                    Checkbox(state = if (releaseRiskAccepted) ToggleableState.On else ToggleableState.Off,
+-                        onClick = { releaseRiskAccepted = !releaseRiskAccepted })
+-                    Text("我理解学校仍可能处理中，再次办理可能重复",
+-                        modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
+-                }
 -                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
--                    TextButton("继续核对", { confirmWriteReview = false }, modifier = Modifier.weight(1f))
--                    TextButton("仍要解除", { confirmWriteReview = false; vm.confirmReviewedWrite() }, modifier = Modifier.weight(1f))
+-                    TextButton("继续核对", { releaseCandidate = null }, modifier = Modifier.weight(1f))
+-                    TextButton("解除本机限制", {
+-                        val candidate = releaseCandidate
+-                        releaseCandidate = null
+-                        vm.confirmReviewedWrite(candidate, recoverUnknown = candidate?.kind == "unknown")
+-                    }, enabled = schoolRecordsChecked && releaseRiskAccepted && !vm.busy,
+-                        modifier = Modifier.weight(1f))
 -                }
 -            }
 -        }
@@ -3929,10 +4348,10 @@ index d53f20af..00000000
 -}
 diff --git a/app/src/main/java/com/xjtu/toolbox/sports/CampusSportsViewModel.kt b/app/src/main/java/com/xjtu/toolbox/sports/CampusSportsViewModel.kt
 deleted file mode 100644
-index dfb048b9..00000000
+index faa820d4..00000000
 --- a/app/src/main/java/com/xjtu/toolbox/sports/CampusSportsViewModel.kt
 +++ /dev/null
-@@ -1,548 +0,0 @@
+@@ -1,552 +0,0 @@
 -package com.xjtu.toolbox.sports
 -
 -import androidx.compose.runtime.getValue
@@ -4026,6 +4445,10 @@ index dfb048b9..00000000
 -    val canConfirmWriteReview: Boolean get() = writeUncertain && !unknownWrite &&
 -        reviewedDestination == destination && pendingWrite?.let { !writeStore.isExecuting(it) } == true
 -    val unknownWrite: Boolean get() = pendingWrite?.kind == "unknown"
+-    val canRecoverUnknownWrite: Boolean get() = writeUncertain && unknownWrite &&
+-        pendingWrite?.let { it.attempt.startsWith("corrupt:") && !writeStore.isExecuting(it) } == true
+-    val writeReleaseCandidate: PendingSportsWrite? get() =
+-        pendingWrite.takeIf { canConfirmWriteReview || canRecoverUnknownWrite }
 -    private var history = listOf<SportsDestination>(SportsDestination.Home)
 -    private val exemptionMaterials = mutableMapOf<SportsExemptionForm, SportsExemptionMaterials>()
 -    fun exemptionMaterials(form: SportsExemptionForm): SportsExemptionMaterials =
@@ -4322,17 +4745,17 @@ index dfb048b9..00000000
 -    fun reportLocalFailure(message: String) { notice = message }
 -    fun consumeAuthExpiry() { authExpired = false }
 -
--    fun confirmReviewedWrite() {
--        if (busy || !canConfirmWriteReview) return
+-    fun confirmReviewedWrite(expected: PendingSportsWrite? = pendingWrite, recoverUnknown: Boolean = false) {
+-        if (busy || !(canConfirmWriteReview || recoverUnknown && canRecoverUnknownWrite)) return
 -        try {
--            val reviewed = pendingWrite
+-            val reviewed = expected
 -            val cleared = reviewed != null && writeStore.clear(reviewed)
 -            pendingWrite = writeStore.read()
 -            writeUncertain = pendingWrite != null
 -            reviewedDestination = null
 -            notice = if (cleared) "已手动解除本地限制，未重试；学校仍可能处理中。"
 -                else "核对期间出现新的办理记录，请先刷新后确认。"
--        } catch (e: Exception) { notice = FriendlyError.of(e, "保存核对结果") }
+-        } catch (e: Exception) { notice = FriendlyError.of(e, "解除本机办理限制") }
 -    }
 -
 -    fun enterFitnessService(name: String, target: SportsDestination) {
@@ -6452,10 +6875,10 @@ index 2505667b..00000000
 -}
 diff --git a/app/src/main/java/com/xjtu/toolbox/sports/SportsWriteStore.kt b/app/src/main/java/com/xjtu/toolbox/sports/SportsWriteStore.kt
 deleted file mode 100644
-index 324c3c68..00000000
+index 0fb8ef7f..00000000
 --- a/app/src/main/java/com/xjtu/toolbox/sports/SportsWriteStore.kt
 +++ /dev/null
-@@ -1,133 +0,0 @@
+@@ -1,147 +0,0 @@
 -package com.xjtu.toolbox.sports
 -
 -import android.content.Context
@@ -6465,6 +6888,7 @@ index 324c3c68..00000000
 -import java.io.FileOutputStream
 -import java.nio.file.Files
 -import java.nio.file.StandardCopyOption
+-import java.security.MessageDigest
 -import com.xjtu.toolbox.fitness.*
 -import kotlinx.serialization.Serializable
 -import kotlinx.serialization.encodeToString
@@ -6565,6 +6989,7 @@ index 324c3c68..00000000
 -
 -    /** Clear only the exact attempt being acknowledged; never erase a newer unresolved write. */
 -    fun clear(expected: PendingSportsWrite): Boolean = synchronized(lock) {
+-        if (expected.kind == "unknown" && !expected.attempt.startsWith("corrupt:")) return@synchronized false
 -        if (isExecuting(expected)) return@synchronized false
 -        if (readUnlocked() != expected) return@synchronized false
 -        journal.write(Json.encodeToString(null))
@@ -6572,7 +6997,19 @@ index 324c3c68..00000000
 -    }
 -
 -    private fun readUnlocked(): PendingSportsWrite? = runCatching {
--        executing[journal.coordinationKey] ?: journal.read()?.let { Json.decodeFromString<PendingSportsWrite?>(it) }
+-        executing[journal.coordinationKey] ?: journal.read()?.let { text ->
+-            val decoded = runCatching { Json.decodeFromString<PendingSportsWrite?>(text) }
+-            if (decoded.isSuccess && (decoded.getOrNull() == null ||
+-                decoded.getOrNull()?.kind in setOf("favorite", "course", "book", "cancelBooking", "exemption", "cancelExemption"))) {
+-                decoded.getOrNull()
+-            } else {
+-                // Bind recovery to these exact bytes, so an old dialog cannot erase a replacement journal.
+-                val snapshot = "${journal.coordinationKey}\u0000$text"
+-                val fingerprint = MessageDigest.getInstance("SHA-256").digest(snapshot.toByteArray(Charsets.UTF_8))
+-                    .joinToString("") { "%02x".format(it) }
+-                PendingSportsWrite("unknown", attempt = "corrupt:$fingerprint")
+-            }
+-        }
 -    }.getOrElse { PendingSportsWrite("unknown") }
 -
 -    companion object {
@@ -6589,16 +7026,344 @@ index 324c3c68..00000000
 -        }
 -    }
 -}
+diff --git a/app/src/main/java/com/xjtu/toolbox/termreport/TermReportScreen.kt b/app/src/main/java/com/xjtu/toolbox/termreport/TermReportScreen.kt
+index f55f6cdd..11dbedad 100644
+--- a/app/src/main/java/com/xjtu/toolbox/termreport/TermReportScreen.kt
++++ b/app/src/main/java/com/xjtu/toolbox/termreport/TermReportScreen.kt
+@@ -39,12 +39,12 @@ import androidx.compose.material.icons.filled.Refresh
+ import androidx.compose.material.icons.filled.Remove
+ import androidx.compose.material.icons.filled.Share
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.rememberCoroutineScope
+-import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+@@ -62,24 +62,20 @@ import androidx.compose.ui.unit.sp
+ import androidx.compose.ui.viewinterop.AndroidView
+ import androidx.core.view.drawToBitmap
+ import androidx.lifecycle.Lifecycle
+-import androidx.lifecycle.ViewModel
+-import androidx.lifecycle.compose.LifecycleEventEffect
+-import androidx.lifecycle.viewmodel.compose.viewModel
++import androidx.lifecycle.LifecycleEventObserver
++import androidx.lifecycle.compose.LocalLifecycleOwner
+ import com.xjtu.toolbox.account.AccountContext
+ import com.xjtu.toolbox.agent.AgentForward
+ import com.xjtu.toolbox.card.shareImage
+ import com.xjtu.toolbox.error.FriendlyError
+ import com.xjtu.toolbox.nav.AppRoute
+-import com.xjtu.toolbox.nav.appRouteOf
+ import com.xjtu.toolbox.platform.BackHandler
+ import com.xjtu.toolbox.platform.showBriefMessage
+-import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+-import kotlinx.coroutines.withTimeoutOrNull
+ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+ import top.yukonga.miuix.kmp.basic.Icon
+ import top.yukonga.miuix.kmp.basic.Text
+@@ -90,16 +86,11 @@ private data class Viewing(
+     val agentSnapshot: String?,
+     val term: KnownTerm?,
+     val termCode: String? = term?.code,
+-    val missing: List<Pair<String, AppRoute>>? = emptyList(),
++    val missing: List<Pair<String, AppRoute>> = emptyList(),
+     /** false = 预览模式（期末抢先预览或调试指定学期），刷新时不覆盖存档。 */
+     val archive: Boolean = true,
+ )
+ 
+-/** WebView 的内容只留在导航条目的内存中。 */
+-private class TermReportViewerState : ViewModel() {
+-    var viewing by mutableStateOf<Viewing?>(null)
+-}
+-
+ /**
+  * 学期总结（#282）。
+  * - 所有已结束的学期均支持生成、归档与随时刷新重算（晚出成绩或被小学期挤进往期也能补上）；
+@@ -120,35 +111,11 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
+     var status by remember { mutableStateOf<TermStatus?>(null) }
+     var saved by remember { mutableStateOf(TermReportStore.codes(env)) }
+     var metas by remember { mutableStateOf<Map<String, TermReportMeta>>(emptyMap()) }
+-    val account = AccountContext.activeAccountId
+-    val viewer = viewModel(key = "term-report:${account.orEmpty()}") { TermReportViewerState() }
+-    val viewing = viewer.viewing
++    var viewing by remember { mutableStateOf<Viewing?>(null) }
+     var busy by remember { mutableStateOf(false) }
+     var error by remember { mutableStateOf<String?>(null) }
+-    /** 结果读到后才清掉待补项，返回较早或重算被打断时仍可重试。 */
+-    var pendingSourceId by rememberSaveable(account) { mutableStateOf<String?>(null) }
+-    var viewedCode by rememberSaveable(account) { mutableStateOf<String?>(null) }
+-    var viewedArchive by rememberSaveable(account) { mutableStateOf(false) }
+-
+-    fun display(report: Viewing?) {
+-        viewer.viewing = report
+-        viewedCode = report?.termCode
+-        viewedArchive = report?.archive == true
+-        if (report == null) pendingSourceId = null
+-    }
+-
+-    fun openArchived(code: String) {
+-        val html = TermReportStore.load(env, code) ?: return
+-        display(
+-            Viewing(
+-                html = html,
+-                agentSnapshot = TermReportStore.agentSnapshot(env, code),
+-                term = status?.allEnded?.firstOrNull { it.code == code },
+-                termCode = code,
+-                missing = null,
+-            )
+-        )
+-    }
++    /** 去别的页加载数据了，回来时自动重算一遍。 */
++    var refreshOnReturn by remember { mutableStateOf(false) }
+ 
+     fun reloadSaved() {
+         val codes = TermReportStore.codes(env)
+@@ -171,35 +138,21 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
+      * 先补齐本机不全的数据（加载窗里逐项显示，可跳过），再生成。[archive] 为 false 时不存进往期。
+      * 整个过程只有一个协程：返回 / 关闭取消它，finally 里把加载窗和 busy 一并收掉，不会卡住。
+      */
+-    fun show(
+-        archive: Boolean = true,
+-        fillMissing: Boolean = true,
+-        pendingSource: AppRoute? = null,
+-        resolve: suspend () -> KnownTerm?,
+-    ) {
++    fun show(archive: Boolean = true, resolve: suspend () -> KnownTerm?) {
+         if (busy) return
+         busy = true
+         error = null
+         showJob = scope.launch {
+             try {
+                 val term = resolve() ?: run {
+-                    if (viewer.viewing == null) display(null)
+                     error = "没找到这个学期"
+                     // 查看器（刷新路径）里没有错误位：至少给一句提示，别只让转圈停下
+                     showBriefMessage("没找到这个学期，暂时无法刷新")
+                     return@launch
+                 }
+-                if (pendingSource != null) {
+-                    val ready = withTimeoutOrNull(2_500L) {
+-                        // 子页面可能还在写缓存，只等用户刚去加载的这一项。
+-                        while (!cachedReportHasBlock(env, term, pendingSource, account)) delay(200)
+-                        true
+-                    }
+-                    if (ready != true || AccountContext.activeAccountId != account) return@launch
+-                }
+-                val filler = if (fillMissing) TermDataFill(env, term) else null
+-                val plan = filler?.plan().orEmpty()
+-                if (filler != null && plan.isNotEmpty()) {
++                val filler = TermDataFill(env, term)
++                val plan = filler.plan()
++                if (plan.isNotEmpty()) {
+                     var steps = plan
+                     fillSteps = steps
+                     val job = launch {
+@@ -218,43 +171,31 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
+                     fillSteps = null
+                 }
+                 runCatching {
+-                    val r = loadTermReport(env, term, refreshProjectStory = fillMissing)
+-                    if (pendingSource != null &&
+-                        (AccountContext.activeAccountId != account || r.missing.any { it.second == pendingSource })
+-                    ) return@launch
++                    val r = loadTermReport(env, term)
+                     val html = r.toHtml(topInsetPx = htmlTopInset, bottomInsetPx = htmlBottomInset)
+                     val snapshot = r.agentSnapshot()
+-                    // 自动补全仅更新这次查看的报告，避免用不完整的缓存覆盖原存档。
+-                    if (archive && pendingSource == null) {
+-                        val meta = TermReportMeta(
+-                            title = r.mainTitle().name,
+-                            summary = buildList {
+-                                r.grades?.let { add("GPA %.2f".format(it.gpa)) }
+-                                r.courses?.let { add("${it.courses} 门课") }
+-                                r.card?.let { add("¥%.0f".format(it.spend)) }
+-                            }.joinToString(" · "),
+-                            updatedAt = System.currentTimeMillis(),
+-                        )
+-                        withContext(Dispatchers.IO) { TermReportStore.save(env, term.code, html, snapshot, meta) }
+-                    }
++                    val meta = TermReportMeta(
++                        title = r.mainTitle().name,
++                        summary = buildList {
++                            r.grades?.let { add("GPA %.2f".format(it.gpa)) }
++                            r.courses?.let { add("${it.courses} 门课") }
++                            r.card?.let { add("¥%.0f".format(it.spend)) }
++                        }.joinToString(" · "),
++                        updatedAt = System.currentTimeMillis(),
++                    )
++                    if (archive) withContext(Dispatchers.IO) { TermReportStore.save(env,term.code, html, snapshot, meta) }
+                     // 学校那边就没有的那几块，不再提示「去加载」
+                     val unavailable = unavailableBlocks(AccountContext.activeAccountId, term.code)
+                     Viewing(html, snapshot, term, term.code, r.missing.filterNot { MISSING_LABEL_KEYS[it.first] in unavailable }, archive)
+                 }.onSuccess {
+-                    display(it)
+-                    pendingSourceId = null
++                    viewing = it
+                     reloadSaved()
+-                    if (archive && pendingSource != null) showBriefMessage("已补全当前报告，原存档已保留")
+                 }.onFailure { e ->
+-                    if (e is CancellationException) throw e
+-                    if (archive && viewer.viewing == null) openArchived(term.code)
+-                    val message = FriendlyError.of(e, "生成学期总结")
+-                    if (viewer.viewing != null) {
+-                        showBriefMessage(message)
+-                    } else {
+-                        display(null)
+-                        error = message
+-                    }
++                    if (e is kotlinx.coroutines.CancellationException) throw e
++                    // 重算失败就退回存档，别让用户什么都看不到
++                    val html = if (archive) TermReportStore.load(env,term.code) else null
++                    if (html != null) viewing = Viewing(html, TermReportStore.agentSnapshot(env,term.code), term, term.code)
++                    else error = FriendlyError.of(e, "生成学期总结")
+                 }
+             } finally {
+                 fillSteps = null
+@@ -272,34 +213,39 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
+         showJob = null
+     }
+ 
+-    LaunchedEffect(viewing) {
+-        val archived = viewing?.takeIf { it.missing == null } ?: return@LaunchedEffect
+-        val code = archived.termCode ?: return@LaunchedEffect
+-        val term = archived.term ?: cachedReportTerm(code) ?: resolveTerm(env, code)
+-        val missing = if (term == null) emptyList() else cachedReportMissing(env, term)
+-        if (viewer.viewing === archived) viewer.viewing = archived.copy(term = term, missing = missing)
++    fun openArchived(code: String) {
++        val html = TermReportStore.load(env,code) ?: return
++        val matchedTerm = status?.allEnded?.firstOrNull { it.code == code }
++        viewing = Viewing(
++            html = html,
++            agentSnapshot = TermReportStore.agentSnapshot(env,code),
++            term = matchedTerm,
++            termCode = code,
++            archive = true,
++        )
+     }
+ 
+-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+-        val code = viewedCode
+-        val pending = pendingSourceId?.let(::appRouteOf)
+-        if (code != null && !busy && (pending != null || viewer.viewing == null)) {
+-            if (viewedArchive && viewer.viewing == null) openArchived(code)
+-            if (pending != null || viewer.viewing == null) {
+-                show(viewedArchive, fillMissing = false, pendingSource = pending) {
+-                    viewer.viewing?.term ?: cachedReportTerm(code) ?: resolveTerm(env, code)
++    val lifecycle = LocalLifecycleOwner.current.lifecycle
++    DisposableEffect(lifecycle) {
++        val observer = LifecycleEventObserver { _, event ->
++            if (event == Lifecycle.Event.ON_RESUME && refreshOnReturn) {
++                refreshOnReturn = false
++                viewing?.let { v ->
++                    val t = v.term
++                    val code = v.termCode
++                    when {
++                        t != null -> show(t, v.archive)
++                        code != null -> show(v.archive) { resolveTerm(env, code) }
++                    }
+                 }
+             }
+         }
++        lifecycle.addObserver(observer)
++        onDispose { lifecycle.removeObserver(observer) }
+     }
+ 
+-    fun closeReport() {
+-        cancelShow()
+-        display(null)
+-    }
+-
+-    BackHandler(enabled = viewing != null || fillSteps != null || viewedCode != null) {
+-        if (fillSteps != null) cancelShow() else closeReport()
++    BackHandler(enabled = viewing != null || fillSteps != null) {
++        if (fillSteps != null) cancelShow() else viewing = null
+     }
+     var viewerMissingBarVisible by remember { mutableStateOf(false) }
+     LaunchedEffect(viewing?.html) { if (viewing == null) viewerMissingBarVisible = false }
+@@ -331,15 +277,8 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
+                     }
+                 },
+                 onMissingBarVisibleChange = { viewerMissingBarVisible = it },
+-                onLoad = { route ->
+-                    if (!busy && v.termCode != null) {
+-                        pendingSourceId = route.id
+-                        onNavigate(route)
+-                    }
+-                },
++                onLoad = { route -> refreshOnReturn = true; onNavigate(route) },
+             )
+-        } else if (viewedCode != null && busy) {
+-            CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp))
+         } else {
+             Column(
+                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding()
+@@ -443,7 +382,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
+                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                         Pill("示例数据预览（调试）", filled = false) {
+                             val demo = demoTermReport()
+-                            display(Viewing(demo.toHtml(htmlTopInset, htmlBottomInset), demo.agentSnapshot(), null, null, archive = false))
++                            viewing = Viewing(demo.toHtml(htmlTopInset, htmlBottomInset), demo.agentSnapshot(), null, null, archive = false)
+                         }
+                         Pill(if (busy) "正在整理…" else "$DEBUG_TERM 真实数据（调试）", filled = false) {
+                             show(archive = false) { resolveTerm(env, DEBUG_TERM) }
+@@ -500,7 +439,7 @@ fun TermReportScreen(onBack: () -> Unit, onAskAgent: (AgentForward) -> Unit, onN
+         RoundButton(Icons.Default.Close, "关闭", Modifier.statusBarsPadding().padding(12.dp)) {
+             when {
+                 fillSteps != null -> cancelShow()
+-                viewing != null || (viewedCode != null && busy) -> closeReport()
++                viewing != null -> viewing = null
+                 else -> onBack()
+             }
+         }
+@@ -599,8 +538,7 @@ private fun ReportViewer(
+     }
+     var hintClosed by remember(v.html) { mutableStateOf(false) }
+     var sharing by remember { mutableStateOf(false) }
+-    val missing = v.missing.orEmpty()
+-    val missingVisible = missing.isNotEmpty() && !hintClosed
++    val missingVisible = v.missing.isNotEmpty() && !hintClosed
+     LaunchedEffect(missingVisible) { onMissingBarVisibleChange(missingVisible) }
+     // 提示条放在报告下面而不是盖在上面：WebView 让出高度，页面按剩下的空间排，不会被挡住
+     Column(Modifier.fillMaxSize().background(Color(0xFF101426))) {
+@@ -695,7 +633,7 @@ private fun ReportViewer(
+             ) {
+                 Row(verticalAlignment = Alignment.Top) {
+                     Text(
+-                        "还没读到${missing.joinToString("、") { it.first }}：可能没登录或学校系统暂时连不上。也可以打开对应页面加载一次，回来自动补上",
++                        "还没读到${v.missing.joinToString("、") { it.first }}：可能没登录或学校系统暂时连不上。也可以打开对应页面加载一次，回来自动补上",
+                         color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, modifier = Modifier.weight(1f).padding(top = 6.dp),
+                     )
+                     Box(
+@@ -704,7 +642,7 @@ private fun ReportViewer(
+                     ) { Icon(Icons.Default.Close, contentDescription = "关闭提示", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(18.dp)) }
+                 }
+                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-                    missing.forEach { (name, route) -> Pill("去加载$name", filled = false) { onLoad(route) } }
++                    v.missing.forEach { (name, route) -> Pill("去加载$name", filled = false) { onLoad(route) } }
+                 }
+             }
+         }
 diff --git a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-index bb24b054..318476fd 100644
+index bb5688c2..318476fd 100644
 --- a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-@@ -37,17 +37,9 @@ object AppChangelog {
+@@ -37,20 +37,9 @@ object AppChangelog {
          "6.3.1" to VersionChangelog(
              items = listOf(
                  "🪶" to "图难于其易，为大于其细。",
 -                "🏃" to "Android「体测查询」扩展为「校园体育」，分类宫格直达课程、乐跑与体测服务；子页面统一分组卡片。乐跑提供 A/B 环形统计、14 周计次与达标预测，开学时间直接读取日程；补齐记录查询参数，修复课程详情闪退、长按灰边和日期、学期栏显示不全",
 -                "🛠️" to "实时乐跑默认内嵌学校原网页，保留登录、权限和无文字加载动画；主题、提示记忆及地图控件优化移至可选插件，启用或关闭后需重启应用，重启后再进入实时乐跑生效",
+-                "🛠️" to "体育办理的损坏本地日志可在核对学校记录并确认风险后恢复；删除再添加账号仍保留未核对办理保护。网页清理失败不再打断退出或账号回滚，校园和携带登录会话的网页等待确认清理，普通网页仅在没有清理运行时兼容打开并显示提示",
 -                "📊" to "重整乐跑成绩、每周计次、记录与规则页面，统一图表配色和字段样式；记录支持全部类别、月份筛选和汇总摘要，切换学期重置筛选，成绩读取失败时仍可查询记录",
                  "🏫" to "新增「成长支持」原生服务目录、学校事务消息和各类业务页面；支持假期、住宿、资料维护、奖助贷款、问卷评价、课程与成长记录等，使用学校动态字段及独立会话，开放状态与可办事项以页面提示为准",
                  "⭐" to "成长支持采用与移动交大一致的分类宫格；点击服务直接进入，长按收藏或取消收藏，收藏以同款分类宫格展示并同步学校；事务消息统一纳入消息收纳",
@@ -6608,6 +7373,8 @@ index bb24b054..318476fd 100644
 -                "📂" to "学辅资料下载完成后会显示提示，可通过文件夹按钮在下载管理中定位，再点文件时用本机应用打开",
 -                "📅" to "日程顶栏移除切周箭头，切换标签时宽度固定；周视图可横滑切周，点当前周次可打开选周菜单",
 -                "📅" to "首次同步和下拉刷新都按节假日更新课表缓存；周视图同名同时段的系统日程可分别打开详情",
+-                "✨" to "学期总结点「去加载」后返回时继续查看原报告，并自动用最新数据重算；往期存档也会提示缺少的数据",
+-                "🤖" to "恢复平板竖屏悬浮底栏的小岱入口，提醒气泡跟随小岱球定位",
                  "🧩" to "安装、更新插件时立即弹窗，显示新旧版本、更新说明和进度",
                  "🛠️" to "修复连续点标签会停在原来那一页；修整一批代码扫描发现的小问题；校历原图会重新下载一次",
                  "👆" to "同一时间有几门课时，往那个格子里划只翻这几门课，课表不再跟着跳到隔壁周；首页和日程、学辅、我的的标题左右划就能换模块",
@@ -6782,10 +7549,10 @@ index 93fd3029..00000000
 -}
 diff --git a/app/src/main/java/com/xjtu/toolbox/util/WebViewAccountStorage.kt b/app/src/main/java/com/xjtu/toolbox/util/WebViewAccountStorage.kt
 deleted file mode 100644
-index 1df6b6ed..00000000
+index 52cc7ce5..00000000
 --- a/app/src/main/java/com/xjtu/toolbox/util/WebViewAccountStorage.kt
 +++ /dev/null
-@@ -1,149 +0,0 @@
+@@ -1,186 +0,0 @@
 -package com.xjtu.toolbox.util
 -
 -import android.content.Context
@@ -6797,6 +7564,7 @@ index 1df6b6ed..00000000
 -import androidx.webkit.WebStorageCompat
 -import androidx.webkit.WebViewFeature
 -import kotlinx.coroutines.CompletableDeferred
+-import kotlinx.coroutines.CancellationException
 -import kotlinx.coroutines.withTimeoutOrNull
 -
 -internal class WebViewCleanupUnsupportedException(message: String) : IllegalStateException(message)
@@ -6845,16 +7613,21 @@ index 1df6b6ed..00000000
 -        if (previous == null) begin() else previous.invokeOnCompletion { begin() }
 -    }
 -
--    suspend fun awaitReady() {
+-    suspend fun awaitReady(waitMillis: Long = timeoutMillis, retryFailure: Boolean = true) {
 -        // A new entry/retry gets a new attempt; never release the barrier by ignoring a failure.
--        synchronized(this) { if (pending?.isCancelled == true) clear(latestIntent, latestSuccess) }
--        while (true) {
--            val current = pending ?: return
--            // A timed-out caller must not start a second deletion while the first may still be running.
--            check(withTimeoutOrNull(timeoutMillis) { current.await(); true } == true) {
--                "网页会话清理超时，请稍后重试或更新系统 WebView。"
+-        synchronized(this) { if (retryFailure && pending?.isCancelled == true) clear(latestIntent, latestSuccess) }
+-        // One caller keeps one budget even if identity changes queue more deletion callbacks.
+-        check(withTimeoutOrNull(waitMillis) {
+-            var current = pending
+-            while (current != null) {
+-                current.await()
+-                val latest = pending
+-                if (current === latest) break
+-                current = latest
 -            }
--            if (current === pending) return
+-            true
+-        } == true) {
+-            "网页会话清理超时，请稍后重试或更新系统 WebView。"
 -        }
 -    }
 -}
@@ -6862,44 +7635,55 @@ index 1df6b6ed..00000000
 -internal class WebViewStorageGuard(
 -    private val intent: SharedPreferences,
 -    private val barrier: WebViewClearBarrier,
+-    private val browserWaitMillis: Long = 1_500,
 -) {
+-    @Volatile private var markerFailure: Exception? = null
+-    @Volatile private var requiredInMemory = false
+-    @Volatile private var confirmedInProcess = false
+-
 -    @Synchronized fun clear() {
 -        barrier.clear(beforePublish = {
--            check(intent.edit().putBoolean("required", true).commit()) { "无法保存网页会话清理状态" }
+-            requiredInMemory = true
+-            confirmedInProcess = false
+-            // Identity changes must complete even if persistence fails. Admission retains the failure.
+-            markerFailure = try {
+-                check(intent.edit().putBoolean("required", true).commit()) { "无法保存网页会话清理状态" }
+-                null
+-            } catch (error: Exception) { error }
 -        }) {
 -            check(intent.edit().putBoolean("required", false).commit()) { "无法确认网页会话清理状态" }
+-            markerFailure = null
+-            requiredInMemory = false
+-            confirmedInProcess = true
 -        }
 -    }
 -
 -    /**
--     * General browsing may continue after the legacy clear when this provider cannot confirm WebStorage deletion.
--     * Authenticated Campus Sports pages keep [requireConfirmed] true and stay fail-closed.
+-     * Ordinary browsing has a bounded wait, but cannot load while any queued deletion is still running.
+-     * A completed failure may use compatibility admission; strict entries keep requiring confirmed cleanup.
+-     * Strict entries always clear on first process use, including after a marker failed to reach disk.
+-     * Ordinary entries also retain their warning until this process confirms cleanup.
 -     */
 -    suspend fun awaitReady(requireConfirmed: Boolean = true): Boolean {
--        while (true) {
--            var retry = false
+-        try {
 -            synchronized(this) {
 -                val failure = barrier.failure
--                if (failure is WebViewCleanupUnsupportedException) {
--                    if (!requireConfirmed) return false
--                    throw failure
--                }
--                if (!barrier.hasAttempt && intent.getBoolean("required", true)) {
+-                if (failure is WebViewCleanupUnsupportedException) throw failure
+-                if (!barrier.hasAttempt &&
+-                    (requireConfirmed || requiredInMemory || intent.getBoolean("required", false))) {
 -                    clear()
--                    retry = true
--                } else if (failure != null) {
--                    // A completed callback failure is no longer running; only an explicit retry starts a new clear.
+-                } else if (!barrier.isClearing && (failure != null || markerFailure != null)) {
 -                    clear()
--                    retry = true
 -                }
 -            }
--            if (!retry) break
--        }
--        try {
--            barrier.awaitReady()
--            return true
--        } catch (error: WebViewCleanupUnsupportedException) {
--            if (!requireConfirmed) return false
+-            if (requireConfirmed) barrier.awaitReady(retryFailure = false)
+-            else barrier.awaitReady(waitMillis = browserWaitMillis, retryFailure = false)
+-            markerFailure?.let { throw it }
+-            return confirmedInProcess
+-        } catch (error: CancellationException) {
+-            throw error
+-        } catch (error: Exception) {
+-            if (!requireConfirmed && !barrier.isClearing) return false
 -            throw error
 -        }
 -    }
@@ -6908,6 +7692,7 @@ index 1df6b6ed..00000000
 -/** Publish before identity changes. The callback-less framework deletion cannot release this barrier. */
 -internal object WebViewAccountStorage {
 -    private var guard: WebViewStorageGuard? = null
+-    @Volatile private var initializationFailure: Exception? = null
 -    private val barrier = WebViewClearBarrier { complete ->
 -        Handler(Looper.getMainLooper()).post {
 -            try {
@@ -6915,7 +7700,6 @@ index 1df6b6ed..00000000
 -                    try {
 -                        CookieManager.getInstance().flush()
 -                        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
--                            WebStorage.getInstance().deleteAllData()
 -                            throw WebViewCleanupUnsupportedException(
 -                                "当前 Android 系统 WebView 不支持确认存储清理完成，请更新系统 WebView 后重试。",
 -                            )
@@ -6931,9 +7715,29 @@ index 1df6b6ed..00000000
 -        guard ?: WebViewStorageGuard(
 -            context.applicationContext.getSharedPreferences("webview_cleanup", Context.MODE_PRIVATE), barrier,
 -        ).also { guard = it }
--    fun clear(context: Context) = guard(context).clear()
--    suspend fun awaitReady(context: Context, requireConfirmed: Boolean = true): Boolean =
--        guard(context).awaitReady(requireConfirmed)
+-    fun clear(context: Context) {
+-        try {
+-            guard(context).clear()
+-            initializationFailure = null
+-        } catch (error: Exception) {
+-            initializationFailure = error
+-        }
+-    }
+-    suspend fun awaitReady(context: Context, requireConfirmed: Boolean = true): Boolean {
+-        try {
+-            val current = guard(context)
+-            if (initializationFailure != null) {
+-                current.clear()
+-                initializationFailure = null
+-            }
+-            return current.awaitReady(requireConfirmed)
+-        } catch (error: CancellationException) {
+-            throw error
+-        } catch (error: Exception) {
+-            if (!requireConfirmed && !barrier.isClearing) return false
+-            throw error
+-        }
+-    }
 -}
 diff --git a/app/src/main/java/com/xjtu/toolbox/zyxf/AndroidZyxf.kt b/app/src/main/java/com/xjtu/toolbox/zyxf/AndroidZyxf.kt
 index e2a5b81d..3410426d 100644
@@ -7136,18 +7940,173 @@ index f7d74ccf..00000000
 -        assertFalse(original.matches(null))
 -    }
 -}
+diff --git a/app/src/test/java/com/xjtu/toolbox/account/AccountWebStorageFailureTest.kt b/app/src/test/java/com/xjtu/toolbox/account/AccountWebStorageFailureTest.kt
+deleted file mode 100644
+index 5dfda243..00000000
+--- a/app/src/test/java/com/xjtu/toolbox/account/AccountWebStorageFailureTest.kt
++++ /dev/null
+@@ -1,125 +0,0 @@
+-package com.xjtu.toolbox.account
+-
+-import android.app.Application
+-import android.content.Context
+-import android.content.SharedPreferences
+-import com.xjtu.toolbox.auth.AccountType
+-import com.xjtu.toolbox.auth.SessionManager
+-import com.xjtu.toolbox.platform.initAndroidPlatform
+-import com.xjtu.toolbox.platform.initDataPlatform
+-import com.xjtu.toolbox.sports.PendingSportsWrite
+-import com.xjtu.toolbox.sports.SportsWriteStore
+-import com.xjtu.toolbox.util.WebViewClearBarrier
+-import com.xjtu.toolbox.util.WebViewStorageGuard
+-import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.ExperimentalCoroutinesApi
+-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+-import kotlinx.coroutines.test.resetMain
+-import kotlinx.coroutines.test.runTest
+-import kotlinx.coroutines.test.setMain
+-import org.junit.After
+-import org.junit.Assert.*
+-import org.junit.Before
+-import org.junit.Test
+-import org.junit.runner.RunWith
+-import org.robolectric.RobolectricTestRunner
+-import org.robolectric.RuntimeEnvironment
+-import org.robolectric.annotation.Config
+-
+-@OptIn(ExperimentalCoroutinesApi::class)
+-@RunWith(RobolectricTestRunner::class)
+-@Config(sdk = [35], application = Application::class)
+-class AccountWebStorageFailureTest {
+-    private lateinit var context: Context
+-    private lateinit var accounts: AccountStore
+-    private lateinit var holder: Holder
+-    private lateinit var manager: AccountManager
+-    private lateinit var guard: WebViewStorageGuard
+-
+-    @Before fun setUp() {
+-        Dispatchers.setMain(UnconfinedTestDispatcher())
+-        context = RuntimeEnvironment.getApplication()
+-        initAndroidPlatform(context)
+-        initDataPlatform(context)
+-        accounts = AccountStore()
+-        accounts.list().forEach { accounts.remove(it.accountId) }
+-        val prefs = context.getSharedPreferences("synthetic-cleanup", Context.MODE_PRIVATE)
+-        val failing = object : SharedPreferences by prefs {
+-            override fun edit(): SharedPreferences.Editor = throw IllegalStateException("synthetic persistence failure")
+-        }
+-        guard = WebViewStorageGuard(failing, WebViewClearBarrier(timeoutMillis = 10) {})
+-        val sessions = SessionManager()
+-        holder = Holder(sessions)
+-        manager = AccountManager(context, accounts, { guard.clear() }, {}).also {
+-            it.sessionManager = sessions
+-            it.holder = holder
+-        }
+-        val original = Account("issue804-original", "synthetic-password")
+-        accounts.upsert(original, setActive = true)
+-        sessions.reconfigureForAccount(AccountContext.suffixFor(original.accountId))
+-        holder.loadIdentityFromAccount(original)
+-    }
+-
+-    @After fun tearDown() {
+-        AccountContext.activeAccountId = null
+-        accounts.list().forEach { accounts.remove(it.accountId) }
+-        Dispatchers.resetMain()
+-    }
+-
+-    @Test fun markerFailureDoesNotLeaveLogoutHalfFinished() = runTest {
+-        manager.logoutCurrent()
+-        assertNull(AccountContext.activeAccountId)
+-        assertNull(accounts.activeAccountId())
+-        assertEquals("", holder.accountId)
+-        assertNull(manager.sessionManager.credentials)
+-        assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
+-        assertNotNull(runCatching { guard.awaitReady(requireConfirmed = false) }.exceptionOrNull())
+-    }
+-
+-    @Test fun failedNewAccountLoginRollsBackDespiteMarkerFailure() = runTest {
+-        // No sites are registered, so the synthetic login fails without making a school request.
+-        val result = manager.addAccount("issue804-new", "synthetic-password", AccountType.UNDERGRADUATE)
+-        assertTrue(result.isFailure)
+-        assertEquals("issue804-original", AccountContext.activeAccountId)
+-        assertEquals("issue804-original", accounts.activeAccountId())
+-        assertEquals("issue804-original", holder.accountId)
+-        assertEquals("issue804-original", manager.sessionManager.credentials?.first)
+-        assertNull(accounts.get("issue804-new"))
+-    }
+-
+-    @Test fun deletingAndReaddingAnAccountRetainsOnlyItsUnresolvedSportsProtection() = runTest {
+-        val id = "issue804-original"
+-        val pending = PendingSportsWrite("course", "synthetic-course", attempt = "synthetic-attempt")
+-        val other = PendingSportsWrite("favorite", "other-course", attempt = "other-attempt")
+-        SportsWriteStore.forAccount(context, id).save(pending)
+-        SportsWriteStore.forAccount(context, "issue804-other").save(other)
+-        assertTrue(manager.removeAccount(id, deleteCache = true))
+-        assertNull(accounts.get(id))
+-        accounts.upsert(Account(id, "synthetic-new-password"))
+-        assertEquals(pending, SportsWriteStore.forAccount(context, id).read())
+-        assertEquals(other, SportsWriteStore.forAccount(context, "issue804-other").read())
+-        assertTrue(holder.switchNotice.orEmpty().contains("保护仍保留"))
+-    }
+-
+-    private class Holder(private val sessions: SessionManager) : AppLoginStateHolder {
+-        override var accountId = ""
+-        override var savedUsername = ""
+-        override var savedPassword = ""
+-        override var accountType = AccountType.UNDERGRADUATE
+-        override var activeUsername = ""
+-        override var cachedNickname: String? = null
+-        override var ywtbUserInfo: com.xjtu.toolbox.ywtb.UserInfo? = null
+-        override var switchNotice: String? = null
+-        override fun clearInMemorySessionState() { accountId = ""; sessions.clearCredentials() }
+-        override fun loadIdentityFromAccount(account: Account) {
+-            accountId = account.accountId
+-            savedUsername = account.accountId
+-            activeUsername = account.accountId
+-            savedPassword = account.password
+-            AccountContext.activeAccountId = account.accountId
+-            sessions.setCredentials(account.accountId, account.password)
+-        }
+-        override suspend fun ensureCampusDetected() {}
+-        override fun consumeSwitchNotice(): String? = switchNotice.also { switchNotice = null }
+-    }
+-}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/BrowserNavigationTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/BrowserNavigationTest.kt
-index f12584d4..b80b1826 100644
+index 4502b00b..b80b1826 100644
 --- a/app/src/test/java/com/xjtu/toolbox/browser/BrowserNavigationTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/BrowserNavigationTest.kt
-@@ -1,6 +1,5 @@
+@@ -1,30 +1,10 @@
  package com.xjtu.toolbox.browser
  
 -import org.junit.Assert.assertEquals
  import org.junit.Assert.assertFalse
  import org.junit.Assert.assertTrue
  import org.junit.Test
-@@ -41,15 +40,4 @@ class BrowserNavigationTest {
+ 
+ class BrowserNavigationTest {
+-    @Test fun campusAndNativeSessionEntriesRequireConfirmedCleanup() {
+-        listOf(
+-            "https://tyxylp.xjtu.edu.cn/",
+-            "https://login.xjtu.edu.cn/cas/login",
+-            "https://webvpn.xjtu.edu.cn/login",
+-            "https://xjtu.edu.cn/",
+-            "jwxt.xjtu.edu.cn/",
+-        ).forEach { url ->
+-            assertTrue(url, browserRequiresConfirmedStorage(url))
+-            assertTrue(url, browserRequiresConfirmedStorage("", thenUrl = url))
+-        }
+-        assertTrue(browserRequiresConfirmedStorage("https://example.org/", hasAccountSession = true))
+-        assertTrue(browserRequiresConfirmedStorage("", hasAccountSession = true))
+-        assertFalse(browserRequiresConfirmedStorage("https://example.org/"))
+-        assertFalse(browserRequiresConfirmedStorage("https://xjtu.edu.cn.example.org/"))
+-        assertFalse(browserRequiresConfirmedStorage("https://notxjtu.edu.cn/"))
+-        assertFalse(browserRequiresConfirmedStorage("https://example.org/?next=https://login.xjtu.edu.cn/"))
+-    }
+-
+     @Test fun paymentWaitsForAllAuthenticationHops() {
+         assertTrue(isAuthHop("https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1659"))
+         assertTrue(isAuthHop("https://login.xjtu.edu.cn/cas/login?service=venue"))
+@@ -60,15 +40,4 @@ class BrowserNavigationTest {
              "https://www.example.com/castle/blog?code=promo",
          ).forEach { assertFalse(it, isAuthHop(it)) }
      }
@@ -7163,6 +8122,124 @@ index f12584d4..b80b1826 100644
 -        assertEquals(ordinary, browserActionUrl(ordinary))
 -    }
  }
+diff --git a/app/src/test/java/com/xjtu/toolbox/main/FloatingPidaiBarTest.kt b/app/src/test/java/com/xjtu/toolbox/main/FloatingPidaiBarTest.kt
+deleted file mode 100644
+index 6aecc5c2..00000000
+--- a/app/src/test/java/com/xjtu/toolbox/main/FloatingPidaiBarTest.kt
++++ /dev/null
+@@ -1,112 +0,0 @@
+-package com.xjtu.toolbox.main
+-
+-import android.app.Application
+-import androidx.compose.foundation.clickable
+-import androidx.compose.foundation.layout.Box
+-import androidx.compose.foundation.layout.fillMaxSize
+-import androidx.compose.foundation.layout.offset
+-import androidx.compose.foundation.layout.size
+-import androidx.compose.foundation.text.BasicText
+-import androidx.compose.material.icons.Icons
+-import androidx.compose.material.icons.filled.Home
+-import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableIntStateOf
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.remember
+-import androidx.compose.runtime.setValue
+-import androidx.compose.ui.Alignment
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.geometry.Rect
+-import androidx.compose.ui.layout.boundsInRoot
+-import androidx.compose.ui.layout.onGloballyPositioned
+-import androidx.compose.ui.semantics.contentDescription
+-import androidx.compose.ui.semantics.semantics
+-import androidx.compose.ui.test.assertIsDisplayed
+-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+-import androidx.compose.ui.test.junit4.createComposeRule
+-import androidx.compose.ui.test.onNodeWithContentDescription
+-import androidx.compose.ui.test.onNodeWithText
+-import androidx.compose.ui.test.performTouchInput
+-import androidx.compose.ui.test.click
+-import androidx.compose.ui.unit.IntOffset
+-import androidx.compose.ui.unit.dp
+-import com.xjtu.toolbox.shell.FloatingBottomBar
+-import com.xjtu.toolbox.shell.ShellBarAccessoryForm
+-import com.xjtu.toolbox.shell.ShellNavState
+-import com.xjtu.toolbox.shell.ShellTab
+-import com.xjtu.toolbox.shell.ShellTabs
+-import com.xjtu.toolbox.shell.ShellTarget
+-import com.xjtu.toolbox.ui.glass.GLASS_BAR_HEIGHT
+-import kotlin.math.abs
+-import org.junit.Assert.assertEquals
+-import org.junit.Assert.assertTrue
+-import org.junit.Rule
+-import org.junit.Test
+-import org.junit.runner.RunWith
+-import org.robolectric.RobolectricTestRunner
+-import org.robolectric.annotation.Config
+-import org.robolectric.annotation.LooperMode
+-import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
+-import top.yukonga.miuix.kmp.theme.MiuixTheme
+-
+-@RunWith(RobolectricTestRunner::class)
+-@Config(sdk = [35], application = Application::class, qualifiers = "w700dp-h1100dp")
+-@LooperMode(LooperMode.Mode.PAUSED)
+-class FloatingPidaiBarTest {
+-    @get:Rule val compose = createComposeRule()
+-
+-    @Test
+-    fun tabletPillKeepsTheOrbClickableAndAnchorsTheBubble() {
+-        val tabs = ShellTabs(listOf("首页", "日程", "学辅", "我的").map { label ->
+-            ShellTab(label, label, Icons.Default.Home, ShellTarget.Custom(label))
+-        })
+-        var taps = 0
+-        var shift by mutableIntStateOf(0)
+-        compose.setContent {
+-            MiuixTheme {
+-                val stage = rememberPidaiStage(top = { null }, tabTitle = { null })
+-                var fallback by remember { mutableStateOf<Rect?>(null) }
+-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+-                    FloatingBottomBar(
+-                        nav = ShellNavState(tabs, tabs.first.target, {}),
+-                        colors = NavigationBarDefaults.navigationBarItemColors(),
+-                        offsetY = 0.dp,
+-                        bubble = { BarBubbleSlot(anchorX = (stage.barOrb ?: fallback)?.center?.x) { BasicText("主动提醒") } },
+-                        accessory = { form ->
+-                            assertEquals(ShellBarAccessoryForm.FLOATING, form)
+-                            Box(
+-                                Modifier.size(GLASS_BAR_HEIGHT)
+-                                    .offset { IntOffset(shift, 0) }
+-                                    .onGloballyPositioned {
+-                                        val bounds = it.boundsInRoot()
+-                                        fallback = bounds
+-                                        stage.barOrb = bounds
+-                                    }
+-                                    .clickable { taps++ }
+-                                    .semantics { contentDescription = "小岱助手" },
+-                            )
+-                        },
+-                    )
+-                }
+-            }
+-        }
+-
+-        val orb = compose.onNodeWithContentDescription("小岱助手").assertIsDisplayed()
+-        val button = orb.getUnclippedBoundsInRoot()
+-        val lastTab = compose.onNodeWithContentDescription("我的").getUnclippedBoundsInRoot()
+-        val bubble = compose.onNodeWithText("主动提醒").getUnclippedBoundsInRoot()
+-
+-        val gap = button.left - lastTab.right
+-        assertTrue("小岱球紧邻胶囊", gap in 0.dp..48.dp)
+-        assertTrue("小岱球与胶囊同一中线", abs((button.top + button.bottom - lastTab.top - lastTab.bottom).value) <= 4f)
+-        assertTrue("气泡对准小岱球", abs((bubble.left + bubble.right - button.left - button.right).value) <= 4f)
+-        orb.performTouchInput { click(center) }
+-        compose.runOnIdle { assertEquals(1, taps) }
+-
+-        compose.runOnIdle { shift = 24 }
+-        val movedButton = orb.getUnclippedBoundsInRoot()
+-        val movedBubble = compose.onNodeWithText("主动提醒").getUnclippedBoundsInRoot()
+-        assertTrue("小岱球的位置确实变化", movedButton.left > button.left)
+-        assertTrue("气泡跟随小岱球移动", abs((movedBubble.left + movedBubble.right - movedButton.left - movedButton.right).value) <= 4f)
+-    }
+-}
 diff --git a/app/src/test/java/com/xjtu/toolbox/notification/LibraryReminderMealTest.kt b/app/src/test/java/com/xjtu/toolbox/notification/LibraryReminderMealTest.kt
 deleted file mode 100644
 index 6c498bfe..00000000
@@ -8336,10 +9413,10 @@ index 9ab8d27c..00000000
 -}
 diff --git a/app/src/test/java/com/xjtu/toolbox/sports/CampusSportsViewModelTest.kt b/app/src/test/java/com/xjtu/toolbox/sports/CampusSportsViewModelTest.kt
 deleted file mode 100644
-index 2434836f..00000000
+index f6e9a214..00000000
 --- a/app/src/test/java/com/xjtu/toolbox/sports/CampusSportsViewModelTest.kt
 +++ /dev/null
-@@ -1,842 +0,0 @@
+@@ -1,858 +0,0 @@
 -package com.xjtu.toolbox.sports
 -
 -import android.app.Application
@@ -8700,6 +9777,22 @@ index 2434836f..00000000
 -        vm.confirmReviewedWrite()
 -        assertTrue(vm.writeUncertain)
 -        assertNotNull(SportsWriteStore(journal).read())
+-    }
+-
+-    @Test fun explicitCorruptJournalRecoveryCannotReleaseAReplacementOrSendAnySchoolWrite() {
+-        val journal = SportsWriteJournal().apply { write("corrupt synthetic journal") }
+-        val source = FakeSource()
+-        val vm = CampusSportsViewModel(source, SportsWriteStore(journal))
+-        val old = requireNotNull(vm.writeReleaseCandidate)
+-        journal.write("replacement corrupt bytes")
+-        vm.confirmReviewedWrite(old, recoverUnknown = true)
+-        assertTrue(vm.writeUncertain)
+-        val replacement = requireNotNull(vm.writeReleaseCandidate)
+-        assertNotEquals(old, replacement)
+-        vm.confirmReviewedWrite(replacement, recoverUnknown = true)
+-        assertFalse(vm.writeUncertain)
+-        assertEquals(0, source.writes)
+-        assertNull(SportsWriteStore(journal).read())
 -    }
 -
 -    @Test fun pendingWriteSurvivesNewPageAndStoreInstancesButIsAccountIsolated() {
@@ -9237,10 +10330,10 @@ index ba299caa..00000000
 -}
 diff --git a/app/src/test/java/com/xjtu/toolbox/sports/SportsReviewUiTest.kt b/app/src/test/java/com/xjtu/toolbox/sports/SportsReviewUiTest.kt
 deleted file mode 100644
-index bc16f365..00000000
+index e70db272..00000000
 --- a/app/src/test/java/com/xjtu/toolbox/sports/SportsReviewUiTest.kt
 +++ /dev/null
-@@ -1,162 +0,0 @@
+@@ -1,220 +0,0 @@
 -package com.xjtu.toolbox.sports
 -
 -import android.app.Application
@@ -9250,6 +10343,7 @@ index bc16f365..00000000
 -import androidx.compose.foundation.rememberScrollState
 -import androidx.compose.foundation.verticalScroll
 -import androidx.compose.ui.Modifier
+-import androidx.compose.ui.graphics.asAndroidBitmap
 -import androidx.compose.ui.test.*
 -import androidx.compose.ui.test.junit4.createComposeRule
 -import com.xjtu.toolbox.fitness.*
@@ -9260,6 +10354,7 @@ index bc16f365..00000000
 -import org.junit.runner.RunWith
 -import org.robolectric.RobolectricTestRunner
 -import org.robolectric.annotation.Config
+-import org.robolectric.annotation.GraphicsMode
 -import org.robolectric.annotation.LooperMode
 -import top.yukonga.miuix.kmp.basic.TextButton
 -import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -9273,6 +10368,62 @@ index bc16f365..00000000
 -    private val older = FitnessYear("2024", "2024 学年", false)
 -    private fun score(year: String) = FitnessScore("", "", "80", "良好", "", "", "", "",
 -        listOf(FitnessItem("肺活量", "$year 成绩", "良好", "green")))
+-
+-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+-    @Test fun damagedJournalRecoveryRequiresSchoolReviewAndExplicitRiskAcceptance() {
+-        val source = CampusSportsViewModelTest.FakeSource()
+-        val journal = SportsWriteJournal().apply { write("synthetic damaged journal") }
+-        val vm = CampusSportsViewModel(source, SportsWriteStore(journal))
+-        compose.setContent {
+-            MiuixTheme {
+-                CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalReducedEffects provides true) {
+-                    SportsPageScaffold(vm, vm.destination, {})
+-                }
+-            }
+-        }
+-        compose.onNodeWithText("恢复损坏日志").performScrollTo().performClick()
+-        compose.onNodeWithText("解除本机限制").assertIsNotEnabled()
+-        compose.onAllNodes(isToggleable())[0].performScrollTo().performClick()
+-        compose.onNodeWithText("解除本机限制").assertIsNotEnabled()
+-        compose.onAllNodes(isToggleable())[1].performScrollTo().performClick()
+-        val screenshot = compose.onNodeWithText("解除本机办理限制？").onParent().captureToImage().asAndroidBitmap()
+-        val image = java.io.File("build/reports/issue-804/local-write-release.png")
+-        requireNotNull(image.parentFile).mkdirs()
+-        image.outputStream().use { screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+-        compose.onNodeWithText("解除本机限制").assertIsEnabled().performScrollTo().performClick()
+-        compose.runOnIdle {
+-            org.junit.Assert.assertFalse(vm.writeUncertain)
+-            org.junit.Assert.assertNull(SportsWriteStore(journal).read())
+-            assertEquals(0, source.writes)
+-        }
+-    }
+-
+-    @Test fun switchingAccountsDiscardsTheOldRecoveryDialogAndConsent() {
+-        val firstStore = SportsWriteStore(SportsWriteJournal().apply { write("same corrupt bytes") })
+-        val secondStore = SportsWriteStore(SportsWriteJournal().apply { write("same corrupt bytes") })
+-        val first = CampusSportsViewModel(CampusSportsViewModelTest.FakeSource(), firstStore)
+-        val second = CampusSportsViewModel(CampusSportsViewModelTest.FakeSource(), secondStore)
+-        var current by mutableStateOf(first)
+-        compose.setContent {
+-            MiuixTheme {
+-                CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalReducedEffects provides true) {
+-                    SportsPageScaffold(current, current.destination, {})
+-                }
+-            }
+-        }
+-        compose.onNodeWithText("恢复损坏日志").performClick()
+-        compose.onAllNodes(isToggleable())[0].performScrollTo().performClick()
+-        compose.runOnIdle { current = second }
+-        compose.onNodeWithText("解除本机办理限制？").assertDoesNotExist()
+-        compose.onNodeWithText("恢复损坏日志").performClick()
+-        compose.onAllNodes(isToggleable())[0].assertIsOff()
+-        compose.onAllNodes(isToggleable())[1].assertIsOff()
+-        compose.onNodeWithText("解除本机限制").assertIsNotEnabled()
+-        compose.runOnIdle {
+-            org.junit.Assert.assertNotNull(firstStore.read())
+-            org.junit.Assert.assertNotNull(secondStore.read())
+-        }
+-    }
 -
 -    @Test fun exemptionRecordsRemainAccessibleWhenTheApplicationFormFails() {
 -        val source = object : CampusSportsSource by CampusSportsViewModelTest.FakeSource() {
@@ -9931,10 +11082,10 @@ index 6a3fa349..00000000
 -}
 diff --git a/app/src/test/java/com/xjtu/toolbox/sports/SportsWebStorageTest.kt b/app/src/test/java/com/xjtu/toolbox/sports/SportsWebStorageTest.kt
 deleted file mode 100644
-index 4d68f651..00000000
+index 7ad37d41..00000000
 --- a/app/src/test/java/com/xjtu/toolbox/sports/SportsWebStorageTest.kt
 +++ /dev/null
-@@ -1,180 +0,0 @@
+@@ -1,342 +0,0 @@
 -package com.xjtu.toolbox.sports
 -
 -import android.app.Application
@@ -9946,8 +11097,13 @@ index 4d68f651..00000000
 -import com.xjtu.toolbox.util.WebViewStorageGuard
 -import kotlinx.coroutines.CoroutineScope
 -import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.ExperimentalCoroutinesApi
+-import kotlinx.coroutines.async
 -import kotlinx.coroutines.launch
 -import kotlinx.coroutines.runBlocking
+-import kotlinx.coroutines.test.advanceTimeBy
+-import kotlinx.coroutines.test.runCurrent
+-import kotlinx.coroutines.test.runTest
 -import org.junit.Assert.*
 -import org.junit.Test
 -import org.junit.runner.RunWith
@@ -9959,7 +11115,164 @@ index 4d68f651..00000000
 -@RunWith(RobolectricTestRunner::class)
 -@Config(sdk = [35], application = Application::class)
 -@LooperMode(LooperMode.Mode.PAUSED)
+-@OptIn(ExperimentalCoroutinesApi::class)
 -class SportsWebStorageTest {
+-    @Test fun ordinaryFirstUseDoesNotStartCleanupButStrictFirstUseAlwaysDoes() = runBlocking {
+-        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+-            "webview-first-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+-        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+-        val guard = WebViewStorageGuard(prefs, WebViewClearBarrier(timeoutMillis = 20) { callbacks.add(it) },
+-            browserWaitMillis = 10)
+-        assertFalse(guard.awaitReady(requireConfirmed = false))
+-        assertTrue(callbacks.isEmpty())
+-        // A prior process may have failed to persist required=true over an older false marker.
+-        prefs.edit().putBoolean("required", false).commit()
+-        assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
+-        assertEquals(1, callbacks.size)
+-        assertNotNull(runCatching { guard.awaitReady(requireConfirmed = false) }.exceptionOrNull())
+-        assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
+-        assertEquals(1, callbacks.size)
+-        callbacks.single()(Result.success(Unit))
+-        assertTrue(guard.awaitReady())
+-        assertTrue(guard.awaitReady(requireConfirmed = false))
+-    }
+-
+-    @Test fun ordinaryAdmissionKeepsOneTimeoutBudgetAcrossQueuedCleanups() =
+-        assertQueuedCleanupsKeepOneBudget(requireConfirmed = false)
+-
+-    @Test fun strictAdmissionKeepsOneTimeoutBudgetAcrossQueuedCleanups() =
+-        assertQueuedCleanupsKeepOneBudget(requireConfirmed = true)
+-
+-    private fun assertQueuedCleanupsKeepOneBudget(requireConfirmed: Boolean) = runTest {
+-        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+-            "webview-budget-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+-        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+-        val barrier = WebViewClearBarrier { callbacks.add(it) }
+-        val guard = WebViewStorageGuard(prefs, barrier)
+-        val budget = if (requireConfirmed) 15_000L else 1_500L
+-        guard.clear()
+-        val admission = async { runCatching { guard.awaitReady(requireConfirmed) } }
+-        runCurrent()
+-        advanceTimeBy(budget * 2 / 3)
+-        guard.clear()
+-        callbacks[0](Result.success(Unit))
+-        runCurrent()
+-        assertEquals(2, callbacks.size)
+-        advanceTimeBy(budget / 3)
+-        runCurrent()
+-        assertTrue("Queued cleanup must not extend the caller's timeout", admission.isCompleted)
+-        val result = admission.await()
+-        assertTrue(result.exceptionOrNull() is IllegalStateException)
+-        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("超时"))
+-        assertTrue(barrier.isClearing)
+-        assertTrue(prefs.getBoolean("required", false))
+-        assertEquals(2, callbacks.size)
+-        callbacks[1](Result.success(Unit))
+-        assertTrue(guard.awaitReady(requireConfirmed))
+-    }
+-
+-    @Test fun restartCannotSilentlyTrustAMissingOrPreviouslyCompletedMarker() = runBlocking {
+-        for (previouslyCompleted in listOf(false, true)) {
+-            val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+-                "webview-restart-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+-            if (previouslyCompleted) prefs.edit().putBoolean("required", false).commit()
+-            val failing = object : android.content.SharedPreferences by prefs {
+-                override fun edit(): android.content.SharedPreferences.Editor =
+-                    throw IllegalStateException("synthetic persistence failure")
+-            }
+-            val lostCallbacks = mutableListOf<(Result<Unit>) -> Unit>()
+-            WebViewStorageGuard(failing, WebViewClearBarrier { lostCallbacks.add(it) }).clear()
+-            assertEquals(1, lostCallbacks.size)
+-            assertEquals(previouslyCompleted, prefs.contains("required"))
+-            assertFalse(prefs.getBoolean("required", false))
+-
+-            val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+-            val resumed = WebViewStorageGuard(prefs, WebViewClearBarrier { callbacks.add(it) })
+-            repeat(2) { assertFalse(resumed.awaitReady(requireConfirmed = false)) }
+-            assertTrue(callbacks.isEmpty())
+-            val strictAdmission = async {
+-                resumed.awaitReady(browserRequiresConfirmedStorage(
+-                    "https://example.org/", hasAccountSession = true,
+-                ))
+-            }
+-            kotlinx.coroutines.yield()
+-            assertEquals(1, callbacks.size)
+-            assertFalse(strictAdmission.isCompleted)
+-            callbacks.single()(Result.success(Unit))
+-            assertTrue(strictAdmission.await())
+-            assertTrue(resumed.awaitReady(requireConfirmed = false))
+-        }
+-    }
+-
+-    @Test fun ordinaryPageCannotLoadBeforeLateAndQueuedDeletionsFinish() = runTest {
+-        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+-            "webview-admission-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+-        val cookies = CookieManager.getInstance()
+-        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+-        val guard = WebViewStorageGuard(prefs, WebViewClearBarrier { callbacks.add(it) })
+-        guard.clear()
+-        guard.clear()
+-        var pageLoads = 0
+-        val admission = async {
+-            runCatching {
+-                guard.awaitReady(requireConfirmed = false)
+-                pageLoads++
+-                cookies.setCookie("https://example.org/", "synthetic=new-session; Path=/; Secure")
+-            }
+-        }
+-        runCurrent()
+-        advanceTimeBy(1_500)
+-        runCurrent()
+-        assertTrue(admission.await().isFailure)
+-        assertEquals(0, pageLoads)
+-        assertNull(cookies.getCookie("https://example.org/"))
+-        assertEquals(1, callbacks.size)
+-        callbacks[0](Result.success(Unit))
+-        assertEquals(2, callbacks.size)
+-        val retry = async { runCatching { guard.awaitReady(requireConfirmed = false) } }
+-        runCurrent()
+-        advanceTimeBy(1_500)
+-        runCurrent()
+-        assertTrue(retry.await().isFailure)
+-        assertEquals(0, pageLoads)
+-        callbacks[1](Result.success(Unit))
+-        assertTrue(guard.awaitReady(requireConfirmed = false))
+-        cookies.setCookie("https://example.org/", "synthetic=new-session; Path=/; Secure")
+-        assertEquals("synthetic=new-session", cookies.getCookie("https://example.org/"))
+-        assertEquals(2, callbacks.size)
+-    }
+-
+-    @Test fun failedMarkerPersistenceDoesNotThrowDuringIdentityChangesAndStrictAdmissionStaysBlocked() = runBlocking {
+-        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+-            "webview-marker-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+-        var persist = false
+-        val failing = object : android.content.SharedPreferences by prefs {
+-            override fun edit(): android.content.SharedPreferences.Editor {
+-                val editor = prefs.edit()
+-                return object : android.content.SharedPreferences.Editor by editor {
+-                    override fun putBoolean(key: String?, value: Boolean): android.content.SharedPreferences.Editor {
+-                        editor.putBoolean(key, value)
+-                        return this
+-                    }
+-                    override fun commit(): Boolean = if (persist) editor.commit() else false
+-                }
+-            }
+-        }
+-        val callbacks = mutableListOf<(Result<Unit>) -> Unit>()
+-        val guard = WebViewStorageGuard(failing, WebViewClearBarrier(timeoutMillis = 20) { callbacks.add(it) },
+-            browserWaitMillis = 10)
+-        guard.clear()
+-        assertEquals(1, callbacks.size)
+-        callbacks[0](Result.success(Unit))
+-        assertNotNull(runCatching { guard.awaitReady(requireConfirmed = false) }.exceptionOrNull())
+-        assertNotNull(runCatching { guard.awaitReady() }.exceptionOrNull())
+-        assertEquals(2, callbacks.size)
+-        persist = true
+-        callbacks[1](Result.success(Unit))
+-        assertTrue(guard.awaitReady())
+-        assertFalse(prefs.getBoolean("required", true))
+-    }
+-
 -    @Test fun allSportsBrowserLaunchesRequireConfirmedStorageIncludingDeferredDestinations() {
 -        val module = "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/fitness/homepage/apply.html"
 -        assertTrue(browserRequiresConfirmedStorage(module))
@@ -10117,10 +11430,10 @@ index 4d68f651..00000000
 -}
 diff --git a/app/src/test/java/com/xjtu/toolbox/sports/SportsWriteStoreTest.kt b/app/src/test/java/com/xjtu/toolbox/sports/SportsWriteStoreTest.kt
 deleted file mode 100644
-index 26d0ff5a..00000000
+index 322b164d..00000000
 --- a/app/src/test/java/com/xjtu/toolbox/sports/SportsWriteStoreTest.kt
 +++ /dev/null
-@@ -1,133 +0,0 @@
+@@ -1,163 +0,0 @@
 -package com.xjtu.toolbox.sports
 -
 -import android.app.Application
@@ -10135,6 +11448,36 @@ index 26d0ff5a..00000000
 -@RunWith(RobolectricTestRunner::class)
 -@Config(sdk = [35], application = Application::class)
 -class SportsWriteStoreTest {
+-    @Test fun corruptAndUnknownVersionJournalsCanOnlyReleaseTheExactAccountSnapshot() {
+-        val firstJournal = SportsWriteJournal().apply { write("synthetic corrupt bytes") }
+-        val other = SportsWriteStore(SportsWriteJournal().apply { write("synthetic corrupt bytes") })
+-        val first = SportsWriteStore(firstJournal)
+-        val snapshot = requireNotNull(first.read())
+-        assertEquals("unknown", snapshot.kind)
+-        assertTrue(snapshot.attempt.startsWith("corrupt:"))
+-        assertFalse(other.clear(snapshot))
+-        firstJournal.write("""{"version":99,"kind":"unsupported-operation"}""")
+-        assertFalse(first.clear(snapshot))
+-        val replacement = requireNotNull(first.read())
+-        assertTrue(first.clear(replacement))
+-        assertNull(first.read())
+-        assertNotNull(other.read())
+-    }
+-
+-    @Test fun unreadableOrUnwritableStorageCannotBeSilentlyReleased() {
+-        val unreadable = SportsWriteStore(object : SportsWriteJournal() {
+-            override fun read(): String = throw IOException("synthetic read failure")
+-        })
+-        assertFalse(unreadable.clear(requireNotNull(unreadable.read())))
+-        val unwritable = SportsWriteStore(object : SportsWriteJournal() {
+-            override fun read(): String = "corrupt bytes"
+-            override fun write(text: String) { throw IOException("synthetic write failure") }
+-        })
+-        val snapshot = requireNotNull(unwritable.read())
+-        assertThrows(IOException::class.java) { unwritable.clear(snapshot) }
+-        assertEquals(snapshot, unwritable.read())
+-    }
+-
 -    @Test fun restoredJournalOnlyOffersManualReviewOnRelevantPages() {
 -        val journal = SportsWriteJournal()
 -        val store = SportsWriteStore(journal)
@@ -10252,6 +11595,108 @@ index 26d0ff5a..00000000
 -            assertEquals(pending, restored.read())
 -            assertTrue(restored.clear(pending))
 -        } finally { folder.deleteRecursively() }
+-    }
+-}
+diff --git a/app/src/test/java/com/xjtu/toolbox/termreport/TermReportNavigationTest.kt b/app/src/test/java/com/xjtu/toolbox/termreport/TermReportNavigationTest.kt
+deleted file mode 100644
+index a191956f..00000000
+--- a/app/src/test/java/com/xjtu/toolbox/termreport/TermReportNavigationTest.kt
++++ /dev/null
+@@ -1,96 +0,0 @@
+-package com.xjtu.toolbox.termreport
+-
+-import android.app.Application
+-import androidx.compose.foundation.clickable
+-import androidx.compose.foundation.text.BasicText
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.test.junit4.createComposeRule
+-import androidx.compose.ui.test.onAllNodesWithContentDescription
+-import androidx.compose.ui.test.onAllNodesWithText
+-import androidx.compose.ui.test.onNodeWithContentDescription
+-import androidx.compose.ui.test.onNodeWithText
+-import androidx.compose.ui.test.performClick
+-import androidx.compose.ui.test.performScrollTo
+-import com.xjtu.toolbox.account.AccountContext
+-import com.xjtu.toolbox.jwapp.ScoreItem
+-import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
+-import com.xjtu.toolbox.jwapp.TermScore
+-import com.xjtu.toolbox.nav.AppRoute
+-import com.xjtu.toolbox.platform.initAndroidPlatform
+-import com.xjtu.toolbox.platform.keyValueStore
+-import com.xjtu.toolbox.util.AppJson
+-import kotlinx.coroutines.runBlocking
+-import org.junit.Assert.assertEquals
+-import org.junit.Rule
+-import org.junit.Test
+-import org.junit.runner.RunWith
+-import org.robolectric.RobolectricTestRunner
+-import org.robolectric.RuntimeEnvironment
+-import org.robolectric.annotation.Config
+-import org.robolectric.annotation.LooperMode
+-import top.yukonga.miuix.kmp.nav.core.NavDisplay
+-import top.yukonga.miuix.kmp.nav.core.navBackStackOf
+-import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
+-import top.yukonga.miuix.kmp.theme.MiuixTheme
+-
+-@RunWith(RobolectricTestRunner::class)
+-@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp")
+-@LooperMode(LooperMode.Mode.PAUSED)
+-class TermReportNavigationTest {
+-    @get:Rule val compose = createComposeRule()
+-
+-    @Test
+-    fun returningBeforeScoresAreCachedRefreshesTheViewerAndPreservesTheArchive() {
+-        val context = RuntimeEnvironment.getApplication()
+-        initAndroidPlatform(context)
+-        val account = AccountContext.activeAccountId
+-        val env = AndroidTermReportEnv(context)
+-        val term = KnownTerm("2018-2019-1", "测试学期", "2018-09-03", "2019-01-06", 18)
+-        val later = KnownTerm("2018-2019-2", "后续学期", "2019-02-25", "2019-06-30", 18)
+-        keyValueStore("term_report_terms").putString("terms", AppJson.encodeToString(listOf(term, later)))
+-        val originalHtml = "<html>旧报告中的校园卡流水</html>"
+-        val originalSnapshot = "旧报告中的校园卡流水"
+-        val originalMeta = TermReportMeta("旧报告", "¥200")
+-        TermReportStore.save(env, term.code, originalHtml, originalSnapshot, originalMeta)
+-        val stack = navBackStackOf(AppRoute.TermReport)
+-        val goBack = { stack.removeAt(stack.lastIndex); Unit }
+-
+-        compose.setContent {
+-            MiuixTheme {
+-                NavDisplay(backStack = stack, onBack = goBack, transition = navGraphicsTransition(opaqueDepth = 0.75f) {}) {
+-                    entry<AppRoute.TermReport> {
+-                        TermReportScreen(onBack = {}, onAskAgent = {}, onNavigate = { stack.add(it) })
+-                    }
+-                    entry<AppRoute.JwappScore> {
+-                        BasicText("返回学期总结", Modifier.clickable(onClick = goBack))
+-                    }
+-                }
+-            }
+-        }
+-
+-        compose.onNodeWithText(termLabel(term.code)).performScrollTo().performClick()
+-        compose.waitUntil(10_000) { compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isNotEmpty() }
+-        compose.onNodeWithText("去加载成绩").performClick()
+-        compose.onNodeWithText("返回学期总结").assertExists()
+-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("按最新数据刷新").fetchSemanticsNodes().isEmpty() }
+-        compose.onNodeWithText("返回学期总结").performClick()
+-        compose.waitUntil(5_000) { compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isNotEmpty() }
+-        compose.onNodeWithContentDescription("按最新数据刷新").assertDoesNotExist()
+-        runBlocking {
+-            StoreJwappScoreCache(env.cache(account)).write(listOf(
+-                TermScore(term.code, scoreList = listOf(
+-                    ScoreItem(courseName = "回填成绩", score = "95", scoreValue = 95.0, coursePoint = 3.0),
+-                )),
+-            ))
+-        }
+-
+-        compose.waitUntil(10_000) {
+-            compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isEmpty() &&
+-                compose.onAllNodesWithContentDescription("按最新数据刷新").fetchSemanticsNodes().isNotEmpty()
+-        }
+-        compose.onNodeWithText("往期回顾（支持随时刷新补全）").assertDoesNotExist()
+-        assertEquals(originalHtml, TermReportStore.load(env, term.code))
+-        assertEquals(originalSnapshot, TermReportStore.agentSnapshot(env, term.code))
+-        assertEquals(originalMeta, TermReportStore.meta(env, term.code))
 -    }
 -}
 diff --git a/app/src/test/java/com/xjtu/toolbox/update/AppUpdaterPickReleaseTest.kt b/app/src/test/java/com/xjtu/toolbox/update/AppUpdaterPickReleaseTest.kt
@@ -10534,6 +11979,129 @@ index 372974ab..988b10df 100644
                      ) {
                          bar()
                      }
+diff --git a/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBars.kt b/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBars.kt
+index ce4a917f..e1dde66f 100644
+--- a/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBars.kt
++++ b/core/src/commonMain/kotlin/com/xjtu/toolbox/shell/ShellBars.kt
+@@ -5,14 +5,11 @@ import androidx.compose.animation.core.spring
+ import androidx.compose.foundation.LocalIndication
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.IntrinsicSize
+-import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.offset
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+-import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.CompositionLocalProvider
+@@ -23,7 +20,6 @@ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.layout.HorizontalAlignmentLine
+ import androidx.compose.ui.layout.layout
+ import androidx.compose.ui.unit.Constraints
+ import androidx.compose.ui.unit.Dp
+@@ -183,8 +179,6 @@ fun GlassBottomBar(
+     }
+ }
+ 
+-private val FloatingPillCenter = HorizontalAlignmentLine(::minOf)
+-
+ /** 平板竖屏的悬浮胶囊（miuix FloatingNavigationBar）。 */
+ @Composable
+ fun FloatingBottomBar(
+@@ -195,55 +189,41 @@ fun FloatingBottomBar(
+     tabArt: ShellTabArt = ShellTabArt.None,
+     accessory: (@Composable (ShellBarAccessoryForm) -> Unit)? = null,
+ ) {
+-    Column(Modifier.offset(y = offsetY), horizontalAlignment = Alignment.CenterHorizontally) {
++    Column(Modifier.offset(y = offsetY)) {
+         bubble()
+-        Row(verticalAlignment = Alignment.CenterVertically) {
+-            // miuix 的外层会占满可用宽度。先量右边的球，再按胶囊内容宽度量本体。
+-            val pillSlot = if (accessory == null) Modifier else {
+-                Modifier.weight(1f, fill = false).width(IntrinsicSize.Max).alignBy(FloatingPillCenter)
+-            }
+-            Box(pillSlot) {
+-                FloatingNavigationBar(
+-                    color = MiuixTheme.colorScheme.surfaceContainerHigh,
+-                    modifier = Modifier.clip(RoundedCornerShape(50)).layout { measurable, constraints ->
+-                        val pill = measurable.measure(constraints)
+-                        // 对齐胶囊表面，排除 miuix 自带的底部避让。
+-                        layout(pill.width, pill.height, mapOf(FloatingPillCenter to pill.height / 2)) {
+-                            pill.place(0, 0)
+-                        }
+-                    },
+-                ) {
+-                    nav.tabs.tabs.forEach { tab ->
+-                        if (tabArt.handles(tab)) {
+-                            tabArt.barTab(
+-                                current = nav.selected,
+-                                tab = tab,
+-                                selected = nav.selected?.id == tab.id,
+-                                variant = ShellTabVariant(
+-                                    diameter = 40.dp,
+-                                    paper = MiuixTheme.colorScheme.surfaceContainerHigh,
+-                                    onClick = { nav.onSelect(tab) },
+-                                ),
+-                            )
+-                        } else {
+-                            FloatingNavigationBarItem(
+-                                selected = nav.selected?.id == tab.id,
+-                                onClick = { nav.onSelect(tab) },
+-                                icon = tab.icon,
+-                                label = tab.label,
+-                                colors = colors,
+-                                badge = nav.badge(tab),
+-                            )
+-                        }
+-                    }
+-                }
+-            }
+-            if (accessory != null) {
+-                Box(Modifier.alignBy { it.measuredHeight / 2 }.padding(start = 12.dp)) {
+-                    accessory(ShellBarAccessoryForm.FLOATING)
++        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
++        FloatingNavigationBar(
++            color = MiuixTheme.colorScheme.surfaceContainerHigh,
++            modifier = Modifier.clip(RoundedCornerShape(50)),
++        ) {
++            nav.tabs.tabs.forEach { tab ->
++                if (tabArt.handles(tab)) {
++                    tabArt.barTab(
++                        current = nav.selected,
++                        tab = tab,
++                        selected = nav.selected?.id == tab.id,
++                        variant = ShellTabVariant(
++                            diameter = 40.dp,
++                            paper = MiuixTheme.colorScheme.surfaceContainerHigh,
++                            onClick = { nav.onSelect(tab) },
++                        ),
++                    )
++                } else {
++                    FloatingNavigationBarItem(
++                        selected = nav.selected?.id == tab.id,
++                        onClick = { nav.onSelect(tab) },
++                        icon = tab.icon,
++                        label = tab.label,
++                        colors = colors,
++                        badge = nav.badge(tab),
++                    )
+                 }
+             }
+         }
++        if (accessory != null) {
++            Box(Modifier.padding(start = 12.dp)) { accessory(ShellBarAccessoryForm.FLOATING) }
++        }
++        }
+     }
+ }
+ 
 diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentTool.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentTool.kt
 index a015c340..a947018c 100644
 --- a/data/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentTool.kt
@@ -10706,6 +12274,156 @@ index a803e6bc..96aceda0 100644
          topBar = {
              GlassTopAppBar(
                  title = "活动报名",
+diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/ProjectStory.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/ProjectStory.kt
+index b70bfd48..711bf724 100644
+--- a/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/ProjectStory.kt
++++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/ProjectStory.kt
+@@ -75,9 +75,9 @@ private val storyStore get() = keyValueStore("project_story")
+ private const val STORY_URL = "https://dzhz.zyxf.top/xjtu-toolbox/project_story.json"
+ 
+ /** 线上、上次缓存、源码快照三份里取最新的；拉线上最多等几秒，拉不到不影响生成。 */
+-suspend fun loadProjectStory(refresh: Boolean = true): ProjectStory? = withContext(Dispatchers.IO) {
++suspend fun loadProjectStory(): ProjectStory? = withContext(Dispatchers.IO) {
+     fun parse(text: String?) = text?.let { runCatching { AppJson.decodeFromString<ProjectStory>(it) }.getOrNull() }
+-    val online = if (refresh) runCatching {
++    val online = runCatching {
+         val conn = URL(STORY_URL).openConnection() as HttpURLConnection
+         conn.connectTimeout = 4000
+         conn.readTimeout = 4000
+@@ -86,7 +86,7 @@ suspend fun loadProjectStory(refresh: Boolean = true): ProjectStory? = withConte
+         } finally {
+             conn.disconnect()
+         }
+-    }.getOrNull() else null
++    }.getOrNull()
+     parse(online)?.let { storyStore.putString("json", online!!) }
+     listOfNotNull(parse(online), parse(storyStore.getString("json")), parse(PROJECT_STORY_SNAPSHOT)).maxByOrNull { it.date }
+ }
+diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/TermReport.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/TermReport.kt
+index c4512a3a..1f55ebed 100644
+--- a/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/TermReport.kt
++++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/TermReport.kt
+@@ -30,7 +30,6 @@ import com.xjtu.toolbox.util.AppJson
+ import com.xjtu.toolbox.util.CampusTimeZone
+ import com.xjtu.toolbox.util.todayOnCampus
+ import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.withContext
+ import kotlinx.datetime.DateTimeUnit
+ import kotlinx.datetime.LocalDate
+@@ -75,54 +74,13 @@ data class TermReport(
+ 
+     /** 本机没缓存到的几块，以及去哪一页加载一次就能补上。 */
+     val missing: List<Pair<String, AppRoute>>
+-        get() = reportBlocks(term).filter { (_, route) ->
+-            when (route) {
+-                AppRoute.Schedule -> courses == null
+-                AppRoute.Attendance -> attendance == null
+-                AppRoute.JwappScore -> grades == null
+-                AppRoute.CampusCard -> card == null
+-                AppRoute.Fitness -> fitness == null
+-                else -> false
+-            }
+-        }
+-}
+-
+-private fun reportBlocks(term: KnownTerm): List<Pair<String, AppRoute>> = listOfNotNull(
+-    "课表" to AppRoute.Schedule,
+-    "考勤" to AppRoute.Attendance,
+-    "成绩" to AppRoute.JwappScore,
+-    "校园卡" to AppRoute.CampusCard,
+-    ("体测" to AppRoute.Fitness).takeUnless { term.code.endsWith("-3") },
+-)
+-
+-/** 回顾存档时从本机数据判断缺项，保留存档原本的页面和内容。 */
+-suspend fun cachedReportMissing(env: TermReportEnv, term: KnownTerm): List<Pair<String, AppRoute>> = withContext(Dispatchers.IO) {
+-    val account = AccountContext.activeAccountId
+-    val unavailable = unavailableBlocks(account, term.code)
+-    reportBlocks(term).filter { (label, route) ->
+-        MISSING_LABEL_KEYS[label] !in unavailable && !hasCachedReportBlock(env, term, route, account)
+-    }
+-}
+-
+-suspend fun cachedReportHasBlock(env: TermReportEnv, term: KnownTerm, route: AppRoute, account: String?): Boolean =
+-    withContext(Dispatchers.IO) { hasCachedReportBlock(env, term, route, account) }
+-
+-private suspend fun hasCachedReportBlock(env: TermReportEnv, term: KnownTerm, route: AppRoute, account: String?): Boolean {
+-    val code = term.code
+-    return try {
+-        when (route) {
+-            AppRoute.Schedule -> courseStats(env, account, code, term.weeks) != null
+-            AppRoute.Attendance -> attendanceStats(account, code) != null
+-            AppRoute.JwappScore -> gradeStats(env, account, code) != null
+-            AppRoute.CampusCard -> cardStats(env, account, code, term.startDate, term.endDate) != null
+-            AppRoute.Fitness -> fitnessStats(env, account, code) != null
+-            else -> false
+-        }
+-    } catch (e: CancellationException) {
+-        throw e
+-    } catch (_: Exception) {
+-        false
+-    }
++        get() = listOfNotNull(
++            ("课表" to AppRoute.Schedule).takeIf { courses == null },
++            ("考勤" to AppRoute.Attendance).takeIf { attendance == null },
++            ("成绩" to AppRoute.JwappScore).takeIf { grades == null },
++            ("校园卡" to AppRoute.CampusCard).takeIf { card == null },
++            ("体测" to AppRoute.Fitness).takeIf { fitness == null && !term.code.endsWith("-3") },
++        )
+ }
+ 
+ /** 跨模块交叉洞察：图标名、短标题、一句话具体数字发现。 */
+@@ -325,18 +283,11 @@ data class TermStatus(
+ 
+ private val termMemory get() = keyValueStore("term_report_terms")
+ 
+-private fun rememberedTerms(): List<KnownTerm> = runCatching {
+-    AppJson.decodeFromString<List<KnownTerm>>(termMemory.getString("terms") ?: "[]")
+-}.getOrDefault(emptyList())
+-
+-/** 优先恢复已经见过的学期，回顾本地存档时无需再请求校历。 */
+-suspend fun cachedReportTerm(code: String): KnownTerm? = withContext(Dispatchers.IO) {
+-    rememberedTerms().firstOrNull { it.code == code }
+-}
+-
+ /** 拉校历并和本机记过的合并；拉不到就只用记过的。 */
+ suspend fun knownTerms(): List<KnownTerm> = withContext(Dispatchers.IO) {
+-    val remembered = rememberedTerms()
++    val remembered = runCatching {
++        AppJson.decodeFromString<List<KnownTerm>>(termMemory.getString("terms") ?: "[]")
++    }.getOrDefault(emptyList())
+     val fetched = runCatching { SchoolCalendarApi().terms() }.getOrDefault(emptyList()).mapNotNull { t ->
+         val code = TermCodeMapper.termCodeOf(t.yearName, t.termName).ifBlank { return@mapNotNull null }
+         val weeksEnd = t.startDate.plus(t.totalWeeks * 7 - 1, DateTimeUnit.DAY)
+@@ -359,7 +310,7 @@ suspend fun termStatus(today: LocalDate = todayOnCampus()): TermStatus {
+ }
+ 
+ /** 按日期范围逐块读缓存，所以学期结束后过一阵再生成也一样准（成绩出得晚，刷新一下就有）。 */
+-suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectStory: Boolean = true): TermReport = withContext(Dispatchers.IO) {
++suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm): TermReport = withContext(Dispatchers.IO) {
+     val account = AccountContext.activeAccountId
+     val start = term.startDate
+     val end = term.endDate
+@@ -383,7 +334,7 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectSt
+         usage = runCatching { usageStats(start, end) }.getOrNull(),
+         seed = "${term.code}:${account.orEmpty()}",
+         daily = runCatching { dailyActivity(env, account, term.code, start, end) }.getOrDefault(emptyList()),
+-        project = runCatching { loadProjectStory(refreshProjectStory) }.getOrNull(),
++        project = runCatching { loadProjectStory() }.getOrNull(),
+         installedOn = env.installDate(),
+         library = library,
+         study = study,
+@@ -403,7 +354,9 @@ private fun fitnessStats(env: TermReportEnv, account: String?, code: String): St
+ 
+ /** 归到本学期的专业变化：上一学期结束之后、本学期结束之前第一次见到新专业（暑假里转的算进秋季学期）。 */
+ private fun majorChange(env: TermReportEnv, account: String?, term: KnownTerm): MajorChange? {
+-    val remembered = rememberedTerms()
++    val remembered = runCatching {
++        AppJson.decodeFromString<List<KnownTerm>>(termMemory.getString("terms") ?: "[]")
++    }.getOrDefault(emptyList())
+     val after = remembered.filter { it.endDate < term.startDate }.maxOfOrNull { it.endDate }
+         ?: term.startDate.plus(-100, DateTimeUnit.DAY)
+     return env.majorHistory(account).zipWithNext().lastOrNull { (_, b) ->
 diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseScreen.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseScreen.kt
 index 5b387a53..dd516010 100644
 --- a/data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseScreen.kt
@@ -11508,6 +13226,22 @@ index eebe49f3..9863498a 100644
                  "分支是这些：$branches",
          )
          assertEquals(branches.size, branches.toSet().size, "有重复的顶层分支：$branches —— $criterion")
+diff --git a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/DesktopSettingsJvmTest.kt b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/DesktopSettingsJvmTest.kt
+index 2f75d959..82514848 100644
+--- a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/DesktopSettingsJvmTest.kt
++++ b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/DesktopSettingsJvmTest.kt
+@@ -69,9 +69,9 @@ class DesktopSettingsJvmTest {
+         val host = DesktopSettingsHost(notifyAppearanceChanged = { ticked++ }, notifyNetworkModeChanged = { networkChanged++ })
+ 
+         assertEquals(
+-            SettingsRow.entries.toSet() - SettingsRow.HAPTICS - SettingsRow.BROWSER_DARK - SettingsRow.CHANNEL_BANNER,
++            SettingsRow.entries.toSet() - SettingsRow.HAPTICS - SettingsRow.BROWSER_DARK,
+             host.honoredRows,
+-            "只有触感反馈、内置浏览器深色与预览频道横幅在桌面没有载体",
++            "只有触感反馈与内置浏览器深色在桌面没有载体",
+         )
+         assertNotNull(host.noticeSection, "桌面有系统通知通道与进程内排程（DesktopNoticeSection），整组要画")
+         assertTrue("提醒" !in host.gapNote, "提醒已接上，不该再出现在「桌面缺哪些设置」里")
 diff --git a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/RenderScreens.kt b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/RenderScreens.kt
 index f514948e..b82e5055 100644
 --- a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/RenderScreens.kt
@@ -11844,10 +13578,10 @@ index 12962af8..00000000
 -文档与测试只保留字段合同及合成数据，不保留个人打卡坐标、记录时间、记录 ID 或真实 OSS 对象名。
 diff --git a/docs/campus-sports.md b/docs/campus-sports.md
 deleted file mode 100644
-index 4e01592e..00000000
+index 68b6b5c4..00000000
 --- a/docs/campus-sports.md
 +++ /dev/null
-@@ -1,318 +0,0 @@
+@@ -1,339 +0,0 @@
 -# 校园体育原生接入
 -
 -Android 从原「体测查询」入口进入「校园体育」。沿用 `AppRoute.Fitness` 和 `fitness`
@@ -11920,16 +13654,31 @@ index 4e01592e..00000000
 -学校功能页在内置浏览器中打开后，分享、外部打开、WebVPN 跳转和“问小岱”草稿会移除
 -体育启动参数中的账号与本机会话字段；初始页面仍按学校要求携带这些参数完成登录。
 -首次加载等待账号切换的 WebView 存储清理和 Cookie 安装回调完成；离开时删除本次安装的 Cookie。
--新增账号、失败回滚和“我的”页首次登录落库同样发布存储清理屏障，下一账号页面在清理完成前不会加载。
+-新增账号、失败回滚和“我的”页首次登录落库同样发布存储清理屏障，
+-下一账号的认证体育入口在清理完成前不会加载。
 -存储屏障等待 AndroidX WebKit 的浏览数据删除完成回调，不把框架 `deleteAllData()` 返回视为完成。
--账号变更前同步保存清理意图，只有最新清理成功才移除；进程重启后仍会完成未确认的清理。
--学校乐跑与内置浏览器均在此屏障后导入 Cookie、读取站点会话和加载页面。
--单次等待最多 15 秒，未收到回调时提供错误与重试；超时不放行，也不与尚未结束的删除并行。
--已完成回调失败后再次进入会重新执行清理；当前系统 WebView 不支持浏览数据完成回调时，
--实时乐跑及通过内置浏览器打开的校园体育主机页面均禁止加载并要求更新系统 WebView。
--浏览器在初始地址或后续目标属于校园体育主机时执行该检查，包括地址延迟准备的入口。
--其他普通内置浏览器页面会先执行兼容清理、继续打开页面，同时持续提示网页存储清理未获确认。
--其他清理错误或未收到回调仍显示错误与重试，不跳过未完成的账号清理。
+-账号变更时尝试同步保存清理意图，只有最新清理成功才移除。
+-标记写入失败不阻断原生退出、身份切换或新增失败回滚，错误保留在 WebView 屏障中。
+-每个进程放行认证入口前必须至少完成一次确认清理，即使磁盘没有标记或仍是旧的已完成标记，
+-也不能绕过上个进程未持久化的失败。
+-学校乐跑，以及 `BrowserScreen` 携带 `site` / `cookieClient` 的入口，
+-均在确认屏障后导入 Cookie、读取站点会话和加载页面，不按目标地址降级原生会话隔离要求。
+-`BrowserScreen` 的 `initialUrl` / `thenUrl` 指向 `xjtu.edu.cn` 或其子域时同样要求确认清理，
+-包括统一认证、WebVPN、体育主机及延迟准备的地址；未携带原生会话的校园入口也不降级。
+-这些入口每次等待共用最多 15 秒预算，后续排队的清理不重新计时；
+-未收到回调时提供错误与重试，超时不放行，也不与尚未结束的删除并行。
+-一般清理失败可重试；当前系统 WebView 不支持浏览数据完成回调时，
+-认证入口禁止加载并要求更新系统 WebView，也不发起无法确认何时结束的旧式存储删除。
+-这不涵盖从其他普通网页后续导航到体育主机的路径，不能将其描述为所有体育页面的统一保护。
+-未携带原生会话且初始地址、后续目标均不属于校园主机的普通浏览入口，
+-首次使用且没有待清理标记时不发起认证专用清理；
+-但缺少标记或旧的已完成标记不能证明上个进程的清理结果，本进程确认清理前仍显示存储未确认提示。
+-已有清理时每次等待共用最多 1.5 秒预算，后续排队的清理不重新计时。
+-超时或失败后若仍有清理运行或排队，普通入口同样显示错误和重试，不创建 WebView 或导入 Cookie，
+-避免迟到的清理回调删除新页面的登录状态。重试复用尚未结束的清理，不重叠发起删除。
+-只有没有清理运行或排队时，普通入口才可兼容打开，并持续提示存储未确认和可能保留旧登录状态。
+-兼容打开不清除待办标记，也不解除认证入口的屏障。
+-认证体育入口仍等待确认，异常或超时仅提供错误与重试；不重叠启动尚未完成的删除。
 -未启用优化插件时默认打开学校乐跑首页，不强制跳转、隐藏学校导航或修改页面的主题、
 -提示和地图控件。启用插件且登录桥接与学校配置就绪后，由插件一次性跳转到学校跑步页；
 -不会自动点击「开始乐跑」，实际开跑仍由用户确认。
@@ -12117,11 +13866,17 @@ index 4e01592e..00000000
 -  写入开始时作废旧查询并复位加载标识，旧刷新不能解除后来产生的限制。
 -  刷新相关学校记录只提供人工核对入口，业务状态匹配、变化或不变均不自动解除限制。
 -  相关列表成功刷新且本地传输已结束后，用户可明确手动解除本机限制；
--  确认框说明学校仍可能处理中、再次办理有重复风险，该确认不会发送或重试写入。
--  日志无法恢复时继续禁止写入，也不允许仅凭刷新业务列表解除限制；用户须先联系学校核实。
+-  确认框要求分别勾选已核对学校平台记录或联系学校，以及已了解学校仍可能处理中和重复办理风险；
+-  “解除本机限制”不会确认学校终态，也不会发送或重试写入。
+-  无法解析或未知版本的日志保持禁止写入，但提供“恢复损坏日志”入口。
+-  用户核对课程、收藏、预约、申请记录或联系学校后，可经上述两项确认解除当前账号的损坏日志。
+-  恢复绑定原始日志内容摘要；新日志、另一个账号或仍在本地执行的办理不会被旧确认清除。
+-  存储本身无法读取或写入时不假装恢复成功，须先恢复本地存储可用性。
 -  已作废读取的认证异常不会再触发重登录；当前读取的认证异常仍正常处理。
 -  学校未提供可用于此链路的操作 ID 或幂等键，不能证明超时请求的最终状态；
--  用户主动删除账号全部本地数据也会删除该账号日志，这不等于取消学校操作。
+-  删除账号及普通缓存会保留未核对办理日志，重新添加同一账号仍受保护，
+-  删除完成提示会说明保留的保护。该日志仅含核对标识，不包含口令、原因或图片。
+-  系统级清除应用数据或卸载仍会丢失本机保护，不能据此推定学校请求已取消。
 -- 只读请求确认认证失效后可重登一次，随后以新 token 重新构造签名或加密请求；
 -  西交 legacy 返回的“获取登录信息失败!”也识别为认证失效，其他参数错误不因此重登。
 -- 不使用登录用户的真实数据建立测试夹具，不将 Cookie、token、学号、轨迹或凭据写入文档。
@@ -12508,7 +14263,7 @@ index 4a14257c..d198fd4e 100644
              GlassTopAppBar(
                  title = "加餐券",
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/emptyroom/EmptyRoomScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/emptyroom/EmptyRoomScreen.kt
-index 5c6a9776..e4858660 100644
+index 5c6a9776..9201ce9f 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/emptyroom/EmptyRoomScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/emptyroom/EmptyRoomScreen.kt
 @@ -15,7 +15,7 @@ import top.yukonga.miuix.kmp.basic.Text
@@ -12520,15 +14275,67 @@ index 5c6a9776..e4858660 100644
  import com.xjtu.toolbox.platform.BackHandler
  import top.yukonga.miuix.kmp.basic.TextButton
  import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-@@ -388,7 +388,7 @@ fun EmptyRoomScreen(
+@@ -386,15 +386,10 @@ fun EmptyRoomScreen(
+     }
+ 
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-     val glass = rememberPageGlass()
+-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
+-    val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "空闲教室",
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "空闲教室",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
++    PageScaffold(
++        title = "空闲教室",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
+                 actions = {
+                     val sources = vm.availableSources
+                     if (sources.size > 1) {
+@@ -440,10 +435,7 @@ fun EmptyRoomScreen(
+                         }
+                     }
+                 },
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    ) { page ->
+         val showFilterSheet = remember { mutableStateOf(false) }
+         var buildingQuery by rememberSaveable { mutableStateOf("") }
+         val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+@@ -537,8 +529,8 @@ fun EmptyRoomScreen(
+             isRefreshing = vm.isLoading && (if (isLive) vm.liveSnapshot != null else rooms.isNotEmpty()),
+             onRefresh = { vm.refresh() },
+             scrollBehavior = scrollBehavior,
+-            topPadding = glassTop,
+-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
++            topPadding = page.top,
++            modifier = Modifier.fillMaxSize(),
+         ) {
+             val groupedRooms = remember(displayRooms, buildingOf) { displayRooms.groupBy(buildingOf) }
+             val liveByBuilding = remember(liveInScope) { liveInScope.groupBy { it.building } }
+@@ -780,7 +772,7 @@ fun EmptyRoomScreen(
+                         .fillMaxHeight()
+                         .overScrollVertical()
+                         .verticalScroll(rememberScrollState()).tabContentBottomPadding()
+-                        .padding(start = 12.dp, top = glassTop + 4.dp, bottom = 16.dp),
++                        .padding(start = 12.dp, top = page.top + 4.dp, bottom = 16.dp),
+                 ) {
+                     filtersCard()
+                     heatmapCard?.let {
+@@ -795,7 +787,7 @@ fun EmptyRoomScreen(
+             com.xjtu.toolbox.ui.adaptive.AdaptiveRowGrid(
+                 modifier = Modifier.weight(1f).fillMaxHeight().overScrollVertical(),
+                 state = roomGridState,
+-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = glassTop + 4.dp, bottom = 16.dp),
++                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = page.top + 4.dp, bottom = 16.dp),
+                 spacing = 7.dp,
+                 minColumnWidth = 320.dp,
+             ) {
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/faculty/FacultyScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/faculty/FacultyScreen.kt
 index 1b4f6da0..d82a47d9 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/faculty/FacultyScreen.kt
@@ -13303,7 +15110,7 @@ index 1f7072b4..a5a3fb58 100644
              GlassTopAppBar(
                  title = "公告详情",
 diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardGroupScreen.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardGroupScreen.kt
-index e789a2bd..7c496531 100644
+index c29ef0d1..7c496531 100644
 --- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardGroupScreen.kt
 +++ b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardGroupScreen.kt
 @@ -1,9 +1,5 @@
@@ -13316,7 +15123,16 @@ index e789a2bd..7c496531 100644
  import androidx.compose.foundation.ExperimentalFoundationApi
  import androidx.compose.animation.AnimatedContent
  import androidx.compose.animation.AnimatedVisibility
-@@ -134,7 +130,7 @@ import com.xjtu.toolbox.ui.components.LiquidBackground
+@@ -30,8 +26,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.ExperimentalLayoutApi
+-import androidx.compose.foundation.layout.FlowRow
+ import androidx.compose.foundation.layout.IntrinsicSize
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+@@ -136,7 +130,7 @@ import com.xjtu.toolbox.ui.components.LiquidBackground
  import com.xjtu.toolbox.ui.components.LocalPageVisible
  import com.xjtu.toolbox.ui.components.enterOnce
  import com.xjtu.toolbox.ui.components.rememberLiquidMood
@@ -13325,7 +15141,7 @@ index e789a2bd..7c496531 100644
  import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
  import com.xjtu.toolbox.schedule.CourseColors
  import com.xjtu.toolbox.ui.theme.Editorial
-@@ -216,10 +212,7 @@ fun HomeCardGroupScreen(
+@@ -218,10 +212,7 @@ fun HomeCardGroupScreen(
      val layout = editing.draft ?: stored
      val grid = layoutStore.grid
      // 背景样式：主题底色 / 主题色渐变 / 自定义图片（取值与经典版同一套字符串）
@@ -13337,7 +15153,7 @@ index e789a2bd..7c496531 100644
      // 只有自定义图片这一档才去读那串 Base64（完整壁纸能有几百 KB）：其余两档读了也没人用，
      // 别让每次设置变更都白扛一次大字符串
      val backgroundImage = remember(settingsRevision, backgroundMode) {
-@@ -342,14 +335,14 @@ fun HomeCardGroupScreen(
+@@ -344,14 +335,14 @@ fun HomeCardGroupScreen(
      // 卡片柔光玻璃的采样源：背景层（主题底色 + 壁纸）另录一份**预先糊好**的副本，所有卡片共用。
      // 背景不随滚动变，带 RenderEffect 的这一层在 HWUI 里会被单独缓存成一张纹理：滚动时卡片只是
      // 平移着贴它，不再每帧每张卡各跑一遍模糊与折射（以前滚动卡顿的主因）。
@@ -13355,7 +15171,7 @@ index e789a2bd..7c496531 100644
      val clearBackdrop = rememberLayerBackdrop(clearLayer, onDraw = glass.recordBackground)
      val tileGlass = glass.takeIf { recordTileLayer }
  
-@@ -1028,7 +1021,7 @@ fun HomeCardGroupScreen(
+@@ -1030,7 +1021,7 @@ fun HomeCardGroupScreen(
          Box(
              Modifier
                  .matchParentSize()
@@ -13364,7 +15180,7 @@ index e789a2bd..7c496531 100644
          ) {
              // ── 背景层：主题底色 +（可选）主题色渐变 / 壁纸。卡片的柔光玻璃采它糊好的副本 ──
              // 只在「液态玻璃开着、且背景上真有壁纸」时才录（见 `recordTileLayer`）。
-@@ -1050,7 +1043,7 @@ fun HomeCardGroupScreen(
+@@ -1052,7 +1043,7 @@ fun HomeCardGroupScreen(
                          },
                      ),
              ) {
@@ -13373,7 +15189,16 @@ index e789a2bd..7c496531 100644
                  when (backgroundMode) {
                      HomeLayoutStore.BACKGROUND_IMAGE -> {
                          if (backgroundImage.isNotEmpty()) {
-@@ -1177,7 +1170,7 @@ fun HomeCardGroupScreen(
+@@ -1096,8 +1087,6 @@ fun HomeCardGroupScreen(
+                         dateLabel = host.dateLabel + SolarTerms.today()?.let { " · $it" }.orEmpty(),
+                         weekNumber = if (HomeCard.WEEK_NUMBER in honored) host.weekNumber else 0,
+                         status = host.statusLine,
+-                        channelBadge = host.channelBadge,
+-                        onChannelBadgeTap = host.onChannelBadgeTap,
+                         ink = pageInk,
+                         modifier = Modifier.enterOnce(0).onSizeChanged { mastheadPx = it.height }.then(dim),
+                     )
+@@ -1181,7 +1170,7 @@ fun HomeCardGroupScreen(
                                      near = { group.id in nearGroups },
                                      placeholder = { HomeGroupPlaceholder(group, editing = editing.on) },
                                  ) {
@@ -13382,7 +15207,7 @@ index e789a2bd..7c496531 100644
                                      HomeGroupSection(
                                          group = group,
                                          faces = faces,
-@@ -1306,7 +1299,7 @@ fun HomeCardGroupScreen(
+@@ -1310,7 +1299,7 @@ fun HomeCardGroupScreen(
          // ── 拖拽幽灵块：跟手画在最上层；松手时飞向落点（或飞回起手位置）再消失 ──
          // 几何表按**函数**传：不拖动时幽灵自己早退，几何表就一次都不用算（传值的话参数在
          // 调用点就求值了，等于每次重组都白算一遍整张表）
@@ -13391,7 +15216,7 @@ index e789a2bd..7c496531 100644
              HomeDragGhost(
                  session = session,
                  faces = faces,
-@@ -1414,6 +1407,9 @@ fun HomeCardGroupScreen(
+@@ -1418,6 +1407,9 @@ fun HomeCardGroupScreen(
  /** 组与组之间的间距（每组自带标题行，间距比组内组件缝隙大一档）。 */
  private val GROUP_GAP = 20.dp
  
@@ -13401,7 +15226,24 @@ index e789a2bd..7c496531 100644
  /**
   * 第 [index] 组什么时候组合真内容：首屏那几组（[firstScreen]）随分帧补组轮到就组合；其余的要等它
   * 进到视口附近（[near]）。远处的组一直是同高空位——首页再长，切过来、进编辑态时也只组合看得见的那些。
-@@ -1529,8 +1525,9 @@ private fun EditorialMasthead(
+@@ -1514,16 +1506,12 @@ private fun Modifier.liquidPaper(radius: Dp = EDITORIAL_RADIUS): Modifier =
+ 
+ /** 刊头：问候与名字合成一行大字（与操作钮同高），下行日期、教学周与连接状态。 */
+ @Composable
+-@OptIn(ExperimentalLayoutApi::class)
+ private fun EditorialMasthead(
+     greeting: String,
+     name: String,
+     dateLabel: String,
+     weekNumber: Int,
+     status: HomeStatusLine?,
+-    /** 预览频道版本 Badge（副标题那颗）；null = 不画。 */
+-    channelBadge: HomeChannelBadge?,
+-    onChannelBadgeTap: () -> Unit,
+     /** 自定义壁纸上的白字（与经典分类卡一致，见 HomeClassicScreen 的 pageInk）。 */
+     ink: Color = MiuixTheme.colorScheme.onSurface,
+     modifier: Modifier = Modifier,
+@@ -1537,8 +1525,9 @@ private fun EditorialMasthead(
      Row(
          modifier.fillMaxWidth()
              // 首页没有顶栏，整页唯一像「标题」的就是这行问候：左右划换模块落在它身上
@@ -13413,11 +15255,112 @@ index e789a2bd..7c496531 100644
              .padding(horizontal = 20.dp)
              .padding(top = 8.dp, bottom = 20.dp),
          verticalAlignment = Alignment.CenterVertically,
+@@ -1559,36 +1548,20 @@ private fun EditorialMasthead(
+                 )
+             }
+             Spacer(Modifier.height(6.dp))
+-            // 右侧状态行先分宽度（固定在首行），左侧日期 / 教学周 / Badge 用剩余宽度自动换行：
+-            // 大字号窄屏下状态不再被挤成 0 宽（#723 讨论）
+-            Row(
+-                modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp),
+-                verticalAlignment = Alignment.Top,
+-            ) {
+-                FlowRow(
+-                    modifier = Modifier.weight(1f),
+-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+-                ) {
+-                    Text(dateLabel, fontSize = 12.sp, color = muted, maxLines = 1)
+-                    if (weekNumber in 1..MAX_TEACHING_WEEK) {
+-                        Text(
+-                            "第 $weekNumber 周",
+-                            fontSize = 12.sp,
+-                            color = if (LocalIsDarkTheme.current) lerp(HomeSeal.Red, ink, 0.35f) else HomeSeal.Red,
+-                            maxLines = 1,
+-                        )
+-                    }
+-                    if (channelBadge != null) {
+-                        HomeChannelBadgePill(channelBadge, onChannelBadgeTap)
+-                    }
++            Row(Modifier.fillMaxWidth().heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
++                Text(dateLabel, fontSize = 12.sp, color = muted, maxLines = 1)
++                if (weekNumber in 1..MAX_TEACHING_WEEK) {
++                    Text("  ", fontSize = 12.sp, color = muted.copy(alpha = 0.5f))
++                    Text(
++                        "第 $weekNumber 周",
++                        fontSize = 12.sp,
++                        color = if (LocalIsDarkTheme.current) lerp(HomeSeal.Red, ink, 0.35f) else HomeSeal.Red,
++                        maxLines = 1,
++                    )
+                 }
+                 if (status != null) {
+                     Spacer(Modifier.width(12.dp))
+-                    Box(
+-                        modifier = Modifier.heightIn(min = 20.dp).align(Alignment.Top),
+-                        contentAlignment = Alignment.CenterEnd,
+-                    ) {
++                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                         HeroStatusLine(status)
+                     }
+                 }
+diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeChannelBadge.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeChannelBadge.kt
+deleted file mode 100644
+index ee5c4287..00000000
+--- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeChannelBadge.kt
++++ /dev/null
+@@ -1,38 +0,0 @@
+-package com.xjtu.toolbox.home
+-
+-import androidx.compose.foundation.background
+-import androidx.compose.foundation.clickable
+-import androidx.compose.foundation.layout.Box
+-import androidx.compose.foundation.layout.padding
+-import androidx.compose.foundation.shape.RoundedCornerShape
+-import androidx.compose.runtime.Composable
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.draw.clip
+-import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.unit.dp
+-import androidx.compose.ui.unit.sp
+-import top.yukonga.miuix.kmp.basic.Text
+-
+-/**
+- * 首页副标题「第 N 周」后面那颗版本 Badge（#723）：Beta 琥珀 `#EAB308` / Dev 紫 `#8B5CF6`，
+- * 文案是「频道 - v版本号」，点击由宿主弹提示（Toast 在端上弹）。
+- */
+-@Composable
+-fun HomeChannelBadgePill(badge: HomeChannelBadge, onClick: () -> Unit, modifier: Modifier = Modifier) {
+-    val beta = badge.channel == "Beta"
+-    Box(
+-        modifier = modifier
+-            .clip(RoundedCornerShape(50))
+-            .background(if (beta) Color(0xFFEAB308) else Color(0xFF8B5CF6))
+-            .clickable(onClick = onClick)
+-            .padding(horizontal = 6.dp, vertical = 2.dp),
+-    ) {
+-        Text(
+-            "${badge.channel} - v${badge.version}",
+-            fontSize = 10.sp,
+-            lineHeight = 12.sp,
+-            maxLines = 1,
+-            color = if (beta) Color(0xFF422006) else Color(0xFFFFFFFF),
+-        )
+-    }
+-}
 diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeClassicScreen.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeClassicScreen.kt
-index b37accd8..8a0b91cb 100644
+index 73322894..8a0b91cb 100644
 --- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeClassicScreen.kt
 +++ b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeClassicScreen.kt
-@@ -91,7 +91,7 @@ import com.xjtu.toolbox.ui.components.LiquidBackground
+@@ -9,8 +9,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.ExperimentalLayoutApi
+-import androidx.compose.foundation.layout.FlowRow
+ import androidx.compose.foundation.layout.IntrinsicSize
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.RowScope
+@@ -93,7 +91,7 @@ import com.xjtu.toolbox.ui.components.LiquidBackground
  import com.xjtu.toolbox.ui.components.appCardShadow
  import com.xjtu.toolbox.ui.components.enterOnce
  import com.xjtu.toolbox.ui.components.rememberLiquidMood
@@ -13426,7 +15369,33 @@ index b37accd8..8a0b91cb 100644
  import com.xjtu.toolbox.ui.isWideLayout
  import com.xjtu.toolbox.ui.theme.Editorial
  import com.xjtu.toolbox.ui.theme.EditorialRule
-@@ -386,8 +386,9 @@ private fun EditorialMasthead(
+@@ -248,8 +246,6 @@ fun HomeClassicScreen(
+                     dateLabel = host.dateLabel + SolarTerms.today()?.let { " · $it" }.orEmpty(),
+                     weekNumber = if (HomeCard.WEEK_NUMBER in honored) host.weekNumber else 0,
+                     status = host.statusLine,
+-                    channelBadge = host.channelBadge,
+-                    onChannelBadgeTap = host.onChannelBadgeTap,
+                     ink = pageInk,
+                     modifier = Modifier.enterOnce(0).onSizeChanged { mastheadPx = it.height },
+                 )
+@@ -376,16 +372,12 @@ private fun Modifier.liquidPaper(radius: Dp = EDITORIAL_RADIUS): Modifier =
+ 
+ /** 刊头：问候与名字合成一行大字（与操作钮同高），下行日期、教学周与连接状态。 */
+ @Composable
+-@OptIn(ExperimentalLayoutApi::class)
+ private fun EditorialMasthead(
+     greeting: String,
+     name: String,
+     dateLabel: String,
+     weekNumber: Int,
+     status: HomeStatusLine?,
+-    /** 预览频道版本 Badge（副标题那颗）；null = 不画。 */
+-    channelBadge: HomeChannelBadge?,
+-    onChannelBadgeTap: () -> Unit,
+     ink: Color = MiuixTheme.colorScheme.onSurface,
+     modifier: Modifier = Modifier,
+ ) {
+@@ -394,8 +386,9 @@ private fun EditorialMasthead(
      Row(
          modifier.fillMaxWidth()
              // 首页没有顶栏，整页唯一像「标题」的就是这行问候：左右划换模块落在它身上
@@ -13438,6 +15407,48 @@ index b37accd8..8a0b91cb 100644
              .padding(horizontal = 20.dp)
              .padding(top = 8.dp, bottom = 20.dp),
          verticalAlignment = Alignment.CenterVertically,
+@@ -416,33 +409,17 @@ private fun EditorialMasthead(
+                 )
+             }
+             Spacer(Modifier.height(6.dp))
+-            // 右侧状态行先分宽度（固定在首行），左侧日期 / 教学周 / Badge 用剩余宽度自动换行：
+-            // 大字号窄屏下状态不再被挤成 0 宽（#723 讨论）
+-            Row(
+-                modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp),
+-                verticalAlignment = Alignment.Top,
+-            ) {
+-                FlowRow(
+-                    modifier = Modifier.weight(1f),
+-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+-                ) {
+-                    Text(dateLabel, fontSize = 12.sp, color = muted, maxLines = 1)
+-                    if (weekNumber in 1..MAX_TEACHING_WEEK) {
+-                        Text("第 $weekNumber 周", fontSize = 12.sp,
+-                            color = if (LocalIsDarkTheme.current) lerp(WeekRed, ink, 0.35f) else WeekRed,
+-                            maxLines = 1)
+-                    }
+-                    if (channelBadge != null) {
+-                        HomeChannelBadgePill(channelBadge, onChannelBadgeTap)
+-                    }
++            Row(Modifier.fillMaxWidth().heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
++                Text(dateLabel, fontSize = 12.sp, color = muted, maxLines = 1)
++                if (weekNumber in 1..MAX_TEACHING_WEEK) {
++                    Text("  ", fontSize = 12.sp, color = muted.copy(alpha = 0.5f))
++                    Text("第 $weekNumber 周", fontSize = 12.sp,
++                        color = if (LocalIsDarkTheme.current) lerp(WeekRed, ink, 0.35f) else WeekRed,
++                        maxLines = 1)
+                 }
+                 if (status != null) {
+                     Spacer(Modifier.width(12.dp))
+-                    Box(
+-                        modifier = Modifier.heightIn(min = 20.dp).align(Alignment.Top),
+-                        contentAlignment = Alignment.CenterEnd,
+-                    ) {
++                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                         HeroStatusLine(status)
+                     }
+                 }
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/WallpaperGlass.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeGlass.kt
 similarity index 68%
 rename from shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/WallpaperGlass.kt
@@ -13757,6 +15768,38 @@ index 98a786c8..a6b8dfc5 100644
 -        0.55f to Color.Transparent,
 -    )
 -}
+diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeHost.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeHost.kt
+index b557492d..de6e8d4b 100644
+--- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeHost.kt
++++ b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeHost.kt
+@@ -52,14 +52,6 @@ data class HomeStatusLine(
+     val subsystems: List<HomeSubsystem> = emptyList(),
+ )
+ 
+-/** 首页副标题「第 N 周」后面那颗预览频道 Badge（beta/dev，#723）；stable / 关了开关 / 非 app 端为 null，不画。 */
+-data class HomeChannelBadge(
+-    /** 频道名，"Beta" / "Dev"，同时决定 Badge 底色。 */
+-    val channel: String,
+-    /** 完整版本名，如 "6.3.1-dev.1"。 */
+-    val version: String,
+-)
+-
+ data class HomeSubsystem(val label: String, val ready: Boolean)
+ 
+ /** 速览格里的一项。 */
+@@ -116,12 +108,6 @@ interface HomeHost {
+     /** Hero 上那一行状态（网络环境 + 子系统就绪数）；null = 这一端不判定，不画。 */
+     val statusLine: HomeStatusLine? get() = null
+ 
+-    /** 预览包（beta/dev）的版本 Badge（副标题「第 N 周」后面那颗）；null = 不画。 */
+-    val channelBadge: HomeChannelBadge? get() = null
+-
+-    /** 点版本 Badge 的提示回调（`:app` 弹 Toast）；默认空实现，Badge 照画但点了没反应。 */
+-    val onChannelBadgeTap: () -> Unit get() = {}
+-
+     /** 顶部公告条的内容（空 = 不画）。 */
+     val bulletins: List<Bulletin> get() = emptyList()
+ 
 diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeIcons.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeIcons.kt
 index 49f714b6..b39ff4f8 100644
 --- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeIcons.kt
@@ -15417,7 +17460,7 @@ index 43744b9a..33ba3e0f 100644
              CouiPageTopAppBar(
                  title = "校历",
 diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt
-index ccdf084d..1276d762 100644
+index 77de46b0..1276d762 100644
 --- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt
 +++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt
 @@ -1,18 +1,5 @@
@@ -15439,9 +17482,11 @@ index ccdf084d..1276d762 100644
  import com.xjtu.toolbox.util.formatTwoDigits
  import kotlinx.datetime.LocalDate
  
-@@ -38,13 +25,9 @@ import androidx.compose.animation.core.tween
+@@ -37,15 +24,10 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
+ import androidx.compose.animation.core.tween
  import androidx.compose.animation.core.animateDpAsState
  import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.derivedStateOf
  import androidx.compose.runtime.getValue
 -import androidx.compose.runtime.setValue
 -import androidx.compose.runtime.mutableStateOf
@@ -15454,7 +17499,7 @@ index ccdf084d..1276d762 100644
  import androidx.compose.ui.Alignment
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.draw.drawBehind
-@@ -204,7 +187,6 @@ fun ScheduleGrid(
+@@ -205,7 +187,6 @@ fun ScheduleGrid(
      }
  
      val timeLineColor = SemanticColors.current.danger.foreground
@@ -15462,7 +17507,7 @@ index ccdf084d..1276d762 100644
      val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
      // 当前时间线位置计算（仅在当前周激活），每分钟及恢复前台时校准。
      val timeLineInfo = if (isCurrentWeek) {
-@@ -231,8 +213,6 @@ fun ScheduleGrid(
+@@ -232,8 +213,6 @@ fun ScheduleGrid(
                  Column(
                      Modifier
                          .weight(1f)
@@ -15471,7 +17516,7 @@ index ccdf084d..1276d762 100644
                          .padding(vertical = 2.dp),
                      horizontalAlignment = Alignment.CenterHorizontally
                  ) {
-@@ -618,48 +598,21 @@ fun CourseCell(
+@@ -619,55 +598,21 @@ fun CourseCell(
      onClick: () -> Unit = {}
  ) {
      val isDark = LocalIsDarkTheme.current
@@ -15493,12 +17538,19 @@ index ccdf084d..1276d762 100644
 -        else -> lerp(colors.surfaceContainer, color, if (isDark) 0.34f else 0.22f).copy(alpha = 0.68f)
 -    }
 -    val effectiveBg = fillColor.compositeOver(glassFill.compositeOver(colors.surface))
+-    // 文字块在壁纸上的位置。衬底在绘制期现取现画（见文字 Column 的 drawBehind）：
+-    // 位置每帧变、颜色同帧就换，滚动时不再拖一帧（#737）。文字颜色还是组合期的值，
+-    // 但包一层派生状态：滚动时 ink 不翻转就不重组。
 -    var textBounds by remember(glass) { mutableStateOf<Rect?>(null) }
--    val sampled = if (customWallpaper) textBounds?.let { glass?.sampleColors(it) }.orEmpty() else emptyList()
--    val contrast = if (customWallpaper) remember(sampled, courseTint, glassFill, refraction, reducedEffects) {
--        courseGlassInk(sampled, courseTint, glassFill, softLight = !refraction && !reducedEffects)
+-    val ink = if (customWallpaper) {
+-        remember(glass, courseTint, glassFill, refraction, reducedEffects) {
+-            derivedStateOf {
+-                val bounds = textBounds ?: return@derivedStateOf null
+-                courseGlassInk(glass?.sampleColors(bounds).orEmpty(), courseTint, glassFill, softLight = !refraction && !reducedEffects).ink
+-            }
+-        }.value
 -    } else null
--    val textColor = contrast?.ink ?: readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
+-    val textColor = ink ?: readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
 +    val shape = RoundedCornerShape(12.dp)
 +    val fillColor = color.copy(alpha = 0.85f)
 +    val effectiveBg = fillColor.compositeOver(MiuixTheme.colorScheme.surface)
@@ -15528,7 +17580,7 @@ index ccdf084d..1276d762 100644
              .clickable(
                  interactionSource = interaction,
                  indication = null,
-@@ -667,72 +620,67 @@ fun CourseCell(
+@@ -675,78 +620,67 @@ fun CourseCell(
                  onClick = onClick,
              ),
      ) {
@@ -15538,8 +17590,14 @@ index ccdf084d..1276d762 100644
 -            Column(
 -                Modifier.fillMaxWidth().then(if (glass != null) {
 -                    Modifier.onGloballyPositioned { textBounds = glass.backgroundBoundsOf(it) }
--                } else Modifier).then(if (contrast != null && contrast.scrim.alpha > 0f) {
--                    Modifier.background(contrast.scrim, RoundedCornerShape(4.dp))
+-                } else Modifier).then(if (customWallpaper) Modifier.drawBehind {
+-                    // 画的时候现取现算：textBounds 是本帧布局刚写的，衬底颜色不落后于位置。
+-                    val bounds = textBounds ?: return@drawBehind
+-                    val samples = glass?.sampleColors(bounds).orEmpty()
+-                    val result = courseGlassInk(samples, courseTint, glassFill, softLight = !refraction && !reducedEffects)
+-                    if (result.scrim.alpha > 0f) {
+-                        drawRoundRect(result.scrim, cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+-                    }
 -                } else Modifier),
 -                horizontalAlignment = Alignment.CenterHorizontally,
 -            ) {
@@ -15655,7 +17713,7 @@ index ccdf084d..1276d762 100644
              }
          }
          // 叠在最上层不占布局，格子已经很挤。描一圈免得跟课程色撞在一起。
-@@ -758,29 +706,6 @@ fun CourseCell(
+@@ -772,29 +706,6 @@ fun CourseCell(
      }
  }
  
@@ -16812,6 +18870,61 @@ index dd043502..442a91ab 100644
          snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
          topBar = {
              CouiPageTopAppBar(
+diff --git a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreViewModel.kt b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreViewModel.kt
+index 9687a83d..b7b7011e 100644
+--- a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreViewModel.kt
++++ b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/jwapp/JwappScoreViewModel.kt
+@@ -84,10 +84,8 @@ class JwappScoreViewModel(
+             }
+             try {
+                 val grades = fetch(source)
+-                if (cache != null) {
+-                    runCatching { cache.write(grades) }.onFailure { if (it is CancellationException) throw it }
+-                }
+                 allTermScores = grades
++                if (cache != null) runCatching { cache.write(grades) }
+                 val freshCount = grades.sumOf { it.scoreList.size }
+                 when {
+                     cachedCount < 0 -> Unit
+diff --git a/feature/score/src/jvmTest/kotlin/com/xjtu/toolbox/jwapp/JwappScoreViewModelTest.kt b/feature/score/src/jvmTest/kotlin/com/xjtu/toolbox/jwapp/JwappScoreViewModelTest.kt
+index 8d9751c5..6cd89e19 100644
+--- a/feature/score/src/jvmTest/kotlin/com/xjtu/toolbox/jwapp/JwappScoreViewModelTest.kt
++++ b/feature/score/src/jvmTest/kotlin/com/xjtu/toolbox/jwapp/JwappScoreViewModelTest.kt
+@@ -9,7 +9,6 @@ import kotlin.test.assertEquals
+ import kotlin.test.assertNotNull
+ import kotlin.test.assertNull
+ import kotlin.test.assertTrue
+-import kotlinx.coroutines.CompletableDeferred
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.test.UnconfinedTestDispatcher
+@@ -85,26 +84,6 @@ class JwappScoreViewModelTest {
+         assertNull(source.lastTermCode, "整表拉取就是 termCode = null（搬迁前的 body 也是 *）")
+     }
+ 
+-    @Test
+-    fun `成绩缓存写完后才展示新成绩`() {
+-        val writeStarted = CompletableDeferred<Unit>()
+-        val allowWrite = CompletableDeferred<Unit>()
+-        val cache = object : JwappScoreCache {
+-            override suspend fun read(maxAgeMs: Long): List<TermScore>? = null
+-            override suspend fun write(scores: List<TermScore>) {
+-                writeStarted.complete(Unit)
+-                allowWrite.await()
+-            }
+-        }
+-        val vm = JwappScoreViewModel(FakeJwappScoreSource(grades = listOf(coarseGrade)), jwxt = null, cache = cache)
+-
+-        assertTrue(writeStarted.isCompleted)
+-        assertTrue(vm.allTermScores.isEmpty())
+-        allowWrite.complete(Unit)
+-        assertTrue(awaitIdle(vm))
+-        assertEquals(listOf(coarseGrade), vm.allTermScores)
+-    }
+-
+     @Test
+     fun `最新学期看不到成绩的那行用报表填上，旧学期不动、不加新行`() {
+         val older = TermScore("2025-2026-2", "2025-2026学年 第二学期", listOf(
 diff --git a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/HomeBackgroundPreference.kt b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/HomeBackgroundPreference.kt
 index b0f487bb..a02ba0ed 100644
 --- a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/HomeBackgroundPreference.kt
@@ -16875,8 +18988,22 @@ index 6fcd3f62..3491d361 100644
              // 卡片组 + 自定义图片独有：不透明度、液态折射
              if (cards && wallpaper) {
                  SettingsSliderRow(
+diff --git a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsHost.kt b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsHost.kt
+index c2fb56bc..a352d8f4 100644
+--- a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsHost.kt
++++ b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsHost.kt
+@@ -16,9 +16,6 @@ enum class SettingsRow {
+     /** 首页「显示常用功能」。 */
+     QUICK_ACTIONS,
+ 
+-    /** 预览包（beta/dev）底部的频道横幅开关（`:app` 的预览包才有横幅）。 */
+-    CHANNEL_BANNER,
+-
+     /** 界面风格（玻璃 / 经典）：`:app` 底栏与各处玻璃点。 */
+     NAV_STYLE,
+ 
 diff --git a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsScreen.kt b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsScreen.kt
-index df6d0903..fbad22ac 100644
+index 8fe156e3..fbad22ac 100644
 --- a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsScreen.kt
 +++ b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsScreen.kt
 @@ -1,7 +1,5 @@
@@ -16887,7 +19014,15 @@ index df6d0903..fbad22ac 100644
  import com.xjtu.toolbox.settings.SettingsColors.Blue as cBlue
  import com.xjtu.toolbox.settings.SettingsColors.Green as cGreen
  import com.xjtu.toolbox.settings.SettingsColors.Indigo as cIndigo
-@@ -97,7 +95,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
+@@ -16,7 +14,6 @@ import androidx.compose.material.icons.filled.AutoStories
+ import androidx.compose.material.icons.filled.CalendarMonth
+ import androidx.compose.material.icons.filled.DarkMode
+ import androidx.compose.material.icons.filled.Extension
+-import androidx.compose.material.icons.filled.Flag
+ import androidx.compose.material.icons.filled.Home
+ import androidx.compose.material.icons.filled.Language
+ import androidx.compose.material.icons.filled.Layers
+@@ -98,7 +95,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
  import top.yukonga.miuix.kmp.basic.Card
  import top.yukonga.miuix.kmp.basic.CardDefaults
  import top.yukonga.miuix.kmp.basic.Icon
@@ -16896,7 +19031,15 @@ index df6d0903..fbad22ac 100644
  import com.xjtu.toolbox.ui.components.SmallTitle
  import top.yukonga.miuix.kmp.basic.Surface
  import top.yukonga.miuix.kmp.basic.Text
-@@ -135,7 +133,6 @@ fun SettingsScreen(
+@@ -121,7 +118,6 @@ fun SettingsScreen(
+     val showDarkMode = SettingsRow.DARK_MODE in host.honoredRows
+     val showDynamicColor = SettingsRow.DYNAMIC_COLOR in host.honoredRows
+     val showQuickActions = SettingsRow.QUICK_ACTIONS in host.honoredRows
+-    val showChannelBanner = SettingsRow.CHANNEL_BANNER in host.honoredRows
+     val showNavStyle = SettingsRow.NAV_STYLE in host.honoredRows
+     val showHomeHero = SettingsRow.HOME_HERO in host.honoredRows
+     val showDefaultTab = SettingsRow.DEFAULT_TAB in host.honoredRows
+@@ -137,7 +133,6 @@ fun SettingsScreen(
      var reducedEffects by remember { mutableStateOf(store.reducedEffects) }
      var darkMode by remember { mutableStateOf(store.darkMode) }
      var browserFollowDark by remember { mutableStateOf(store.browserFollowDark) }
@@ -16904,7 +19047,15 @@ index df6d0903..fbad22ac 100644
      var dynamicColor by remember { mutableStateOf(store.dynamicColor) }
      var customColorEnabled by remember { mutableStateOf(store.customColorEnabled) }
      // 浅色 / 深色各存一份自选色，弹窗里分别设置
-@@ -170,9 +167,6 @@ fun SettingsScreen(
+@@ -152,7 +147,6 @@ fun SettingsScreen(
+     var showBottomBarDialog by remember { mutableStateOf(false) }
+     var networkMode by remember { mutableStateOf(store.networkMode) }
+     var showQuickActionsOn by remember { mutableStateOf(store.showQuickActions) }
+-    var channelBannerOn by remember { mutableStateOf(store.showChannelBanner) }
+     var attendanceBadge by remember { mutableStateOf(store.scheduleAttendanceBadge) }
+     var openWeekView by remember { mutableStateOf(store.scheduleOpenWeekView) }
+     var scheduleSource by remember { mutableStateOf(store.scheduleSource) }
+@@ -173,9 +167,6 @@ fun SettingsScreen(
                  store.setCustomColorHex(dark = false, value = light)
                  store.setCustomColorHex(dark = true, value = dark)
                  store.customColorEnabled = true
@@ -16914,7 +19065,18 @@ index df6d0903..fbad22ac 100644
                  store.dynamicColor = false
                  host.onAppearanceChanged()
                  showThemeColor = false
-@@ -256,18 +250,15 @@ fun SettingsScreen(
+@@ -228,8 +219,8 @@ fun SettingsScreen(
+ 
+     // 外观一页分三段：主题（全局配色与质感）→ 首页 → 底栏
+     val appearanceGroup: @Composable () -> Unit = {
+-        if (showDarkMode || showDynamicColor || showNavStyle || showChannelBanner) SmallTitle("主题")
+-        if (showDarkMode || showDynamicColor || showNavStyle || showChannelBanner) SettingsCard {
++        if (showDarkMode || showDynamicColor || showNavStyle) SmallTitle("主题")
++        if (showDarkMode || showDynamicColor || showNavStyle) SettingsCard {
+             if (showDarkMode) {
+                 AppDropdownPreference(
+                     title = "深色模式",
+@@ -259,18 +250,15 @@ fun SettingsScreen(
              if (showDynamicColor) {
                  AppDropdownPreference(
                      title = "主题取色",
@@ -16936,7 +19098,36 @@ index df6d0903..fbad22ac 100644
                              store.customColorEnabled = customColorEnabled
                              store.dynamicColor = dynamicColor
                              host.onAppearanceChanged()
-@@ -556,9 +547,9 @@ fun SettingsScreen(
+@@ -334,19 +322,6 @@ fun SettingsScreen(
+                     )
+                 }
+             }
+-            if (showChannelBanner) {
+-                    SwitchPreference(
+-                        title = "频道 Badge",
+-                        summary = "beta / dev 版在首页副标题挂版本标识",
+-                        checked = channelBannerOn,
+-                    startAction = { SettingsIcon(Icons.Default.Flag, cPink) },
+-                    onCheckedChange = { v ->
+-                        channelBannerOn = v
+-                        store.showChannelBanner = v
+-                        host.onAppearanceChanged()
+-                    }
+-                )
+-            }
+         }
+         if (showHomeHero) HomeSettingsBody(onDismiss = {}, showTips = SettingsRow.HOME_TIPS in host.honoredRows)
+         if (showHomeHero || showQuickActions) {
+@@ -524,7 +499,7 @@ fun SettingsScreen(
+ 
+     // 组的顺序与标题（窄屏首页、宽屏左栏都是这一列）。宿主没有那一组时整条不出现。
+     val groups = buildList {
+-        if (showDarkMode || showDynamicColor || showNavStyle || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab || showChannelBanner) {
++        if (showDarkMode || showDynamicColor || showNavStyle || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab) {
+             add(SettingsGroup("外观", Icons.Default.Palette, cPurple, appearanceGroup))
+         }
+         if (generalRows || scheduleRows) {
+@@ -572,9 +547,9 @@ fun SettingsScreen(
              groups, onBack,
              onOpenGroup = { page = it },
              onOpenFullPage = { page = groups[it].fullPageTarget },
@@ -16948,7 +19139,7 @@ index df6d0903..fbad22ac 100644
              },
          )
          AnimatedVisibility(
-@@ -572,9 +563,9 @@ fun SettingsScreen(
+@@ -588,9 +563,9 @@ fun SettingsScreen(
          ) {
              BackHandler(enabled = page >= 0) { page = NO_PAGE }
              Box(
@@ -16960,7 +19151,7 @@ index df6d0903..fbad22ac 100644
                  },
              ) {
                  groups.getOrNull(shownGroup)?.let { group ->
-@@ -643,7 +634,7 @@ private fun SettingsHome(
+@@ -659,7 +634,7 @@ private fun SettingsHome(
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
      val glass = rememberPageGlass()
@@ -16969,7 +19160,7 @@ index df6d0903..fbad22ac 100644
          modifier = modifier,
          topBar = {
              CouiPageTopAppBar(
-@@ -668,7 +659,7 @@ private fun SettingsHome(
+@@ -684,7 +659,7 @@ private fun SettingsHome(
              com.xjtu.toolbox.ui.adaptive.TwoPane(
                  modifier = Modifier
                      .fillMaxSize()
@@ -16978,7 +19169,7 @@ index df6d0903..fbad22ac 100644
                      .padding(padding.withoutTop(glass))
                      .glassSource(glass),
                  listWidth = 240.dp,
-@@ -715,7 +706,7 @@ private fun SettingsHome(
+@@ -731,7 +706,7 @@ private fun SettingsHome(
                      // 采样源必须挂在滚动之前：挂在 verticalScroll 后面录下的是整条跟着滚的长内容，
                      // 不是屏幕上这块视口，顶栏按屏幕位置采样就对不上，只剩透明没有模糊
                      .glassSource(glass)
@@ -16987,7 +19178,7 @@ index df6d0903..fbad22ac 100644
                      .nestedScroll(scrollBehavior.nestedScrollConnection)
                      .overScrollVertical()
                      .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
-@@ -743,7 +734,7 @@ private fun SettingsHome(
+@@ -759,7 +734,7 @@ private fun SettingsHome(
  private fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      val glass = rememberPageGlass()
@@ -16996,7 +19187,7 @@ index df6d0903..fbad22ac 100644
          topBar = {
              CouiPageTopAppBar(
                  title = title,
-@@ -763,7 +754,7 @@ private fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composa
+@@ -779,7 +754,7 @@ private fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composa
              modifier = Modifier
                  .fillMaxSize()
                  .glassSource(glass)
@@ -19423,10 +21614,10 @@ index 1e8a81ec..0b41ced5 100644
              follow.stable - follow.current()
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
 new file mode 100644
-index 00000000..591872d9
+index 00000000..b479ee45
 --- /dev/null
 +++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,186 @@
 +package com.xjtu.toolbox.ui.glass
 +
 +import androidx.compose.foundation.layout.Box
@@ -19484,9 +21675,11 @@ index 00000000..591872d9
 +        subtitle = spec.subtitle,
 +        scrollBehavior = spec.scrollBehavior,
 +        pageBackdrop = couiPageBackdropFor(glass),
-+        // 有返回键 = 压栈页：标题让到它右边居左。没有 = 底栏上的一格，标题靠左铺开。
-+        // 折不折叠只看正文接没接 behavior，不另设版式开关。
-+        pinned = spec.onBack != null && spec.scrollBehavior == null,
++        // 折不折叠只看正文接没接 behavior：没接就钉住（棋牌、阅读器那类小标题页），
++        // 接了才上滑收。**与有没有返回键无关**——那 8 个自定义导航按钮的页
++        // （GoScreen / MergeGame / QrLogin / Jiaocai1Reader …）都是 pinned=true 且没有 onBack，
++        // 若按「有返回键才钉住」判，它们会突然变成可折叠的大标题。
++        pinned = spec.scrollBehavior == null,
 +        titleSize = spec.titleSize,
 +        navigationIcon = {
 +            val custom = spec.navigationIcon
@@ -19532,6 +21725,9 @@ index 00000000..591872d9
 +    bottomContent: (@Composable () -> Unit)? = null,
 +    scrollBehavior: CouiTopBarScrollBehavior? = null,
 +    titleSize: TextUnit? = null,
++    /// 页面自己的 snackbar 宿主。底部让位由骨架统一加（见 tabContentBottomPadding），
++    /// 迁移时把页面里那份让位 modifier 删掉，避免叠加。
++    snackbarHost: (@Composable () -> Unit)? = null,
 +    contentWindowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
 +    content: @Composable (PageContentPadding) -> Unit,
 +) {
@@ -19552,6 +21748,9 @@ index 00000000..591872d9
 +    Scaffold(
 +        modifier = modifier,
 +        contentWindowInsets = contentWindowInsets,
++        // 底部让位在这里加一次：页面原来各自写 Modifier.tabContentBottomPadding()，
++        // 收进骨架后页面那份要删掉，免得叠成两倍。
++        snackbarHost = { Box(Modifier.tabContentBottomPadding()) { snackbarHost?.invoke() } },
 +        topBar = {
 +            CompositionLocalProvider(LocalPageGlassPresent provides (glass != null)) {
 +                ShellTopBar(spec, glass)
@@ -20750,10 +22949,22 @@ index 89d5fa6e..6e8610bb 100644
                  startMinuteOfDay = slice.startMinute,
                  endMinuteOfDay = end,
 diff --git a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsStore.kt b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsStore.kt
-index 4ad61174..34274390 100644
+index 1c351cd9..34274390 100644
 --- a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsStore.kt
 +++ b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsStore.kt
-@@ -190,15 +190,6 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
+@@ -96,11 +96,6 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
+         get() = store.getBoolean(KEY_SHOW_QUICK_ACTIONS, true)
+         set(value) = store.putBoolean(KEY_SHOW_QUICK_ACTIONS, value)
+ 
+-    /** 预览包（beta/dev）底部的频道横幅；stable 版没有横幅，此项无效果。 */
+-    var showChannelBanner: Boolean
+-        get() = store.getBoolean(KEY_SHOW_CHANNEL_BANNER, true)
+-        set(value) = store.putBoolean(KEY_SHOW_CHANNEL_BANNER, value)
+-
+     /** 用户置顶的常用功能（路由 id，按显示顺序）；null = 没编辑过，按使用频率挑。 */
+     var pinnedQuickRoutes: List<String>?
+         get() = store.getString("pinned_quick_routes")?.split('\n')?.filter { it.isNotBlank() }
+@@ -195,15 +190,6 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
          }
          set(value) = store.putString("home_background", value)
  
@@ -20769,6 +22980,14 @@ index 4ad61174..34274390 100644
      /** 首页自定义背景，WebP Base64。 */
      var homeWallpaperImage: String
          get() = store.getString("home_wallpaper_image").orEmpty()
+@@ -294,7 +280,6 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
+         private const val KEY_BOTTOM_BAR = "bottom_bar_tabs"
+         private const val KEY_NETWORK_MODE = "network_mode"
+         private const val KEY_SHOW_QUICK_ACTIONS = "show_quick_actions"
+-        private const val KEY_SHOW_CHANNEL_BANNER = "show_channel_banner"
+         private const val KEY_SCHEDULE_ATTENDANCE_BADGE = "schedule_attendance_badge"
+         private const val KEY_SCHEDULE_OPEN_WEEK_VIEW = "schedule_open_week_view"
+         private const val KEY_EULA_VERSION = "eula_accepted_version"
 diff --git a/shared/model/src/commonTest/kotlin/com/xjtu/toolbox/fitness/FitnessStandardsTest.kt b/shared/model/src/commonTest/kotlin/com/xjtu/toolbox/fitness/FitnessStandardsTest.kt
 deleted file mode 100644
 index 34de5015..00000000
