@@ -3215,7 +3215,7 @@ index 750403b2..bd39e900 100644
          record.manifest.tools.asSequence()
              .filter { it.name !in record.disabledTools && it.definitionError() == null }
 diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolsScreen.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolsScreen.kt
-index 0872a223..9be6e1b1 100644
+index 0872a223..77045aff 100644
 --- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolsScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginToolsScreen.kt
 @@ -32,7 +32,7 @@ import com.xjtu.toolbox.ui.components.CouiPreferenceItem
@@ -3266,16 +3266,14 @@ index 0872a223..9be6e1b1 100644
          }
          val scrollState = rememberScrollState()
          Column(
-@@ -98,9 +93,9 @@ internal fun PluginToolsScreen(
+@@ -98,9 +93,7 @@ internal fun PluginToolsScreen(
                  .reportScrollToTopBar(scrollState, scrollBehavior)
                  .verticalScroll(scrollState)
                  .overScrollVertical()
 -                .padding(padding.withoutTop(glass))
 -                .glassSource(glass)
 -                .padding(top = padding.glassTop(glass) + 6.dp, bottom = 24.dp),
-+                
-+                
-+                .padding(top = padding.page.top(glass) + 6.dp, bottom = 24.dp),
++                .padding(top = page.top + 6.dp, bottom = 24.dp),
          ) {
              CouiSettingsCard {
                  SwitchPreference(
@@ -15742,7 +15740,7 @@ index 10803aad..2fb592c3 100644
                  arcade.filter { canOpen(it.route) }.chunked(2).forEachIndexed { i, pair ->
                      if (i > 0) Spacer(Modifier.height(12.dp))
 diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt
-index 1f7072b4..5eaf8dc3 100644
+index 1f7072b4..96571680 100644
 --- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt
 +++ b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt
 @@ -29,7 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
@@ -15763,7 +15761,7 @@ index 1f7072b4..5eaf8dc3 100644
  import top.yukonga.miuix.kmp.basic.Button
  import top.yukonga.miuix.kmp.basic.ButtonDefaults
  import top.yukonga.miuix.kmp.basic.Text
-@@ -91,25 +91,19 @@ fun NoticeDetailScreen(
+@@ -91,25 +91,17 @@ fun NoticeDetailScreen(
      val level = remember(current?.level) { BulletinLevel.parse(current?.level ?: notice.level) }
      val accent = bulletinAccent(level)
  
@@ -15788,12 +15786,10 @@ index 1f7072b4..5eaf8dc3 100644
 -                .padding(padding.withoutTop(glass))
 -                .glassSource(glass)
 -                .nestedScroll(scrollBehavior.nestedScrollConnection)
-+                
-+                
                  .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)),
          ) {
 -            Spacer(Modifier.height(padding.glassTop(glass)))
-+            Spacer(Modifier.height(padding.page.top(glass)))
++            Spacer(Modifier.height(page.top))
              Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
                  if (current == null) {
                      Card(
@@ -17005,7 +17001,7 @@ index bdcb2c52..e5eb2c54 100644
                          horizontalSpacing = 0.dp,
                      ) {
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsForumViews.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsForumViews.kt
-index 3af37a65..e7862cc3 100644
+index 3af37a65..2920d624 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsForumViews.kt
 +++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsForumViews.kt
 @@ -1,6 +1,7 @@
@@ -17043,8 +17039,8 @@ index 3af37a65..e7862cc3 100644
 -                .padding(padding.withoutTop(glass))
 -                .glassSource(glass)
 -                .nestedScroll(scrollBehavior.nestedScrollConnection)
-+                
-+                
++
++
          ) {
              com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
              LazyColumn(
@@ -18983,7 +18979,7 @@ index e061fee5..5e501468 100644
          } catch (e: CancellationException) {
              throw e
 diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/SchoolCourseScreen.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/SchoolCourseScreen.kt
-index 5e46cb18..1681738c 100644
+index 5e46cb18..f2f1f6aa 100644
 --- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/SchoolCourseScreen.kt
 +++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/SchoolCourseScreen.kt
 @@ -1,6 +1,7 @@
@@ -19039,7 +19035,7 @@ index 5e46cb18..1681738c 100644
 -                .glassSource(glass)
 -                .nestedScroll(scrollBehavior.nestedScrollConnection),
 -            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 12.dp),
-+                
++
 +                ,
 +            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp),
              spacing = 12.dp,
@@ -19500,7 +19496,7 @@ index 4173d20e..cc216332 100644
              GlassTopAppBar(
                  title = "学业进度",
 diff --git a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/dzpz/TranscriptScreen.kt b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/dzpz/TranscriptScreen.kt
-index 3f69b569..bcf636d9 100644
+index 3f69b569..34764a47 100644
 --- a/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/dzpz/TranscriptScreen.kt
 +++ b/feature/score/src/commonMain/kotlin/com/xjtu/toolbox/dzpz/TranscriptScreen.kt
 @@ -1,6 +1,7 @@
@@ -19558,7 +19554,7 @@ index 3f69b569..bcf636d9 100644
 -                        .glassSource(glass)
 -                        .nestedScroll(scrollBehavior.nestedScrollConnection),
 -                    contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 12.dp)),
-+                        
++
 +                        ,
 +                    contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp)),
                      verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -20090,7 +20086,7 @@ index 8fe156e3..44c91c6c 100644
              Spacer(Modifier.height(16.dp))
              Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
 diff --git a/feature/webvpn/src/commonMain/kotlin/com/xjtu/toolbox/webvpn/WebVpnConverterScreen.kt b/feature/webvpn/src/commonMain/kotlin/com/xjtu/toolbox/webvpn/WebVpnConverterScreen.kt
-index a19af7fd..87402fcd 100644
+index a19af7fd..0a09437f 100644
 --- a/feature/webvpn/src/commonMain/kotlin/com/xjtu/toolbox/webvpn/WebVpnConverterScreen.kt
 +++ b/feature/webvpn/src/commonMain/kotlin/com/xjtu/toolbox/webvpn/WebVpnConverterScreen.kt
 @@ -1,5 +1,7 @@
@@ -20140,8 +20136,8 @@ index a19af7fd..87402fcd 100644
 -                .padding(padding.withoutTop(glass))
 -                .glassSource(glass)
 -                .nestedScroll(scrollBehavior.nestedScrollConnection)
-+                
-+                
++
++
                  .overScrollVertical()
                  .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
                  .padding(horizontal = 16.dp, vertical = 12.dp),
