@@ -1802,7 +1802,7 @@ index 48c284fe..da2155a8 100644
              LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = state,
                  contentPadding = PaddingValues(top = top + 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthSpaceScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthSpaceScreen.kt
-index 16aeeb08..6c73d3d6 100644
+index 16aeeb08..dda2b792 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthSpaceScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthSpaceScreen.kt
 @@ -1,6 +1,5 @@
@@ -1823,13 +1823,14 @@ index 16aeeb08..6c73d3d6 100644
      }
 -    AppPageScaffold(topBar = { GlassTopAppBar("公共空间申请", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
 -        val top = padding.glassTop(glass)
+-        AppPullToRefresh(vm.loading && vm.resources.isNotEmpty(), vm::refresh, scrollBehavior = scroll, topPadding = top,
+-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
 +    PageScaffold(
 +        title = "公共空间申请",
 +        onBack = onBack,
 +        scrollBehavior = scroll,
 +    ) { page ->
-         AppPullToRefresh(vm.loading && vm.resources.isNotEmpty(), vm::refresh, scrollBehavior = scroll, topPadding = top,
--            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
++        AppPullToRefresh(vm.loading && vm.resources.isNotEmpty(), vm::refresh, scrollBehavior = scroll, topPadding = page.top,
 +            modifier = Modifier.fillMaxSize()) {
              LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
 -                contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
