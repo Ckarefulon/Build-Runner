@@ -20981,7 +20981,7 @@ index 17240ef3..b844b787 100644
              val forward = when {
                  targetState is LmsPage.ActivityList && initialState is LmsPage.CourseList -> true
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt
-index 1fe6bd0f..acd57bb8 100644
+index 1fe6bd0f..7edd82e6 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt
 +++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt
 @@ -23,8 +23,6 @@ import androidx.compose.foundation.verticalScroll
@@ -21018,7 +21018,7 @@ index 1fe6bd0f..acd57bb8 100644
  import androidx.compose.ui.input.nestedscroll.nestedScroll
  import androidx.compose.ui.state.ToggleableState
  import androidx.compose.ui.text.font.FontWeight
-@@ -68,21 +61,13 @@ import com.xjtu.toolbox.ui.glass.tabContentPadding
+@@ -68,21 +61,12 @@ import com.xjtu.toolbox.ui.glass.tabContentPadding
  import com.xjtu.toolbox.platform.BackHandler
  import com.xjtu.toolbox.ui.adaptive.readableWidth
  import com.xjtu.toolbox.ui.components.EmptyState
@@ -21032,7 +21032,6 @@ index 1fe6bd0f..acd57bb8 100644
 -import com.xjtu.toolbox.ui.glass.GlassTopAppBar
 -import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 +import com.xjtu.toolbox.ui.glass.PageScaffold
-+import com.xjtu.toolbox.ui.glass.PageScaffold
  import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
  import com.xjtu.toolbox.ui.glass.glassBarColor
  import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -21042,7 +21041,7 @@ index 1fe6bd0f..acd57bb8 100644
  import com.xjtu.toolbox.ui.glass.withoutTop
  import kotlinx.coroutines.delay
  import kotlinx.coroutines.launch
-@@ -94,7 +79,7 @@ import top.yukonga.miuix.kmp.basic.Checkbox
+@@ -94,7 +78,7 @@ import top.yukonga.miuix.kmp.basic.Checkbox
  import top.yukonga.miuix.kmp.basic.Icon
  import top.yukonga.miuix.kmp.basic.IconButton
  import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -21051,7 +21050,7 @@ index 1fe6bd0f..acd57bb8 100644
  import top.yukonga.miuix.kmp.basic.Surface
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.basic.TextButton
-@@ -121,43 +106,20 @@ fun DownloadManagerScreen(
+@@ -121,43 +105,20 @@ fun DownloadManagerScreen(
      dirInfo: DownloadDirInfo,
      files: DownloadedFilesHost? = null,
      onPlayTask: ((DownloadTask) -> Unit)? = null,
@@ -21105,7 +21104,7 @@ index 1fe6bd0f..acd57bb8 100644
  
      // 显示下载目录信息弹窗
      val showDirInfo = remember { mutableStateOf(false) }
-@@ -167,188 +129,71 @@ fun DownloadManagerScreen(
+@@ -167,188 +128,71 @@ fun DownloadManagerScreen(
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt。
      // 批量管理模式下换成 COUI 钉死的小标题顶栏，同样要玻璃化。
@@ -21339,7 +21338,7 @@ index 1fe6bd0f..acd57bb8 100644
              if (allTasks.isEmpty() && fileDownloads.isEmpty()) {
                  EmptyState(
                      title = "还没下载过东西",
-@@ -356,51 +201,20 @@ fun DownloadManagerScreen(
+@@ -356,51 +200,20 @@ fun DownloadManagerScreen(
                      modifier = Modifier.align(Alignment.Center),
                  )
              } else {
@@ -21395,7 +21394,7 @@ index 1fe6bd0f..acd57bb8 100644
                          item(key = "global_controls") {
                              GlobalControls(
                                  stats = stats!!,
-@@ -412,57 +226,40 @@ fun DownloadManagerScreen(
+@@ -412,57 +225,40 @@ fun DownloadManagerScreen(
  
                      if (allTasks.isNotEmpty()) {
                          item(key = "replay_title") {
@@ -21484,7 +21483,7 @@ index 1fe6bd0f..acd57bb8 100644
                          }
                      }
  
-@@ -470,34 +267,28 @@ fun DownloadManagerScreen(
+@@ -470,34 +266,28 @@ fun DownloadManagerScreen(
                          val records = groupedDownloads[category].orEmpty()
                          if (records.isEmpty()) return@forEach
                          item(key = "${category}_title") {
@@ -21540,7 +21539,7 @@ index 1fe6bd0f..acd57bb8 100644
                          }
                      }
                  }
-@@ -510,109 +301,30 @@ fun DownloadManagerScreen(
+@@ -510,109 +300,30 @@ fun DownloadManagerScreen(
  
              // 「没做成」那一句（见 [DownloadsHost.notices]）
              DownloadNoticeDialog(message = notice, onDismiss = { notice = null })
