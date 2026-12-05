@@ -19353,19 +19353,18 @@ index dc5ce30f..b75ced8f 100644
                          source = source,
                          termTextbooks = termTextbooks,
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt
-index f2e0c5c4..17e3c2db 100644
+index f2e0c5c4..dadb2024 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt
 +++ b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt
-@@ -1,7 +1,7 @@
- package com.xjtu.toolbox.jiaocai1
+@@ -2,6 +2,7 @@ package com.xjtu.toolbox.jiaocai1
  
  
--import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+ import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 +import com.xjtu.toolbox.ui.glass.PageScaffold
  import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
  import com.xjtu.toolbox.ui.glass.tabContentPadding
  import com.xjtu.toolbox.ui.components.BackButton
-@@ -126,19 +126,11 @@ fun Jiaocai1ReaderScreen(
+@@ -126,19 +127,11 @@ fun Jiaocai1ReaderScreen(
  
  @Composable
  private fun ReaderShell(title: String, onBack: () -> Unit, body: @Composable () -> Unit) {
@@ -19390,15 +19389,6 @@ index f2e0c5c4..17e3c2db 100644
      }
  }
  
-@@ -248,7 +240,7 @@ private fun ReaderContent(
-         Box(
-             Modifier
-                 .fillMaxSize()
--                .padding(padding.withoutTop(glass))
-+                .padding(page.scaffold.withoutTop(glass))
-                 .glassSource(glass)
-                 .background(MiuixTheme.colorScheme.surfaceVariant)
-         ) {
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
 index a4ebc1e2..d4e05ec9 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
