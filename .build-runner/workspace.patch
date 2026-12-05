@@ -399,7 +399,7 @@ index 86436e0d..00000000
 -
 -internal fun AccountActivation.matches(current: AccountActivation?): Boolean = this == current
 diff --git a/app/src/main/java/com/xjtu/toolbox/account/AccountManager.kt b/app/src/main/java/com/xjtu/toolbox/account/AccountManager.kt
-index a9771dec..c297a5a4 100644
+index e2769fd9..c297a5a4 100644
 --- a/app/src/main/java/com/xjtu/toolbox/account/AccountManager.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/account/AccountManager.kt
 @@ -4,7 +4,6 @@ import android.content.Context
@@ -578,16 +578,26 @@ index a9771dec..c297a5a4 100644
       * @param deleteCache true=同时删除本地缓存（课表/成绩/对话）；false=仅删凭据与 cookies。
       */
      override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean = withContext(Dispatchers.IO) {
-@@ -292,8 +243,6 @@ class AccountManager(
+@@ -292,18 +243,6 @@ class AccountManager(
  
      private suspend fun removeAccountLocked(accountId: String, deleteCache: Boolean): Boolean {
          val account = accountStore.get(accountId) ?: return false
+-        return if (deleteCache) {
+-            com.xjtu.toolbox.notification.withExamReminderCacheCleared(accountId) { removeKnownAccount(account, true) }
+-        } else {
+-            removeKnownAccount(account, false)
+-        }
+-    }
+-
+-    private suspend fun removeKnownAccount(account: Account, deleteCache: Boolean): Boolean {
+-        val accountId = account.accountId
+-        if (deleteCache) com.xjtu.toolbox.inbox.InboxStore.clearAccount(accountId)
 -        val retainedSportsWrite = deleteCache &&
 -            com.xjtu.toolbox.sports.SportsWriteStore.forAccount(context, accountId).read() != null
  
          // 当前账号要清正在用的 jar，否则 debounce 写盘会把 TGC 写回
          if (AccountContext.activeAccountId == accountId) {
-@@ -320,9 +269,6 @@ class AccountManager(
+@@ -330,9 +269,6 @@ class AccountManager(
          withContext(Dispatchers.Main) {
              holder.switchNotice = if (deleteCache) "已彻底删除账号「${account.nickname ?: account.accountId}」及本地缓存"
                  else "已删除账号「${account.nickname ?: account.accountId}」（保留缓存）"
@@ -597,7 +607,7 @@ index a9771dec..c297a5a4 100644
          }
          return true
      }
-@@ -342,15 +288,13 @@ class AccountManager(
+@@ -352,15 +288,13 @@ class AccountManager(
          holder.clearInMemorySessionState()
          sessionManager.reconfigureForAnonymous()
          accountStore.clearActive()
@@ -614,7 +624,7 @@ index a9771dec..c297a5a4 100644
          val prev = previousActiveId?.let { accountStore.get(it) }
          if (prev != null) {
              sessionManager.reconfigureForAccount(AccountContext.suffixFor(prev.accountId))
-@@ -378,7 +322,6 @@ class AccountManager(
+@@ -388,7 +322,6 @@ class AccountManager(
          runCatching { com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix")) }
          runCatching { File(app.cacheDir, "avatar$suffix.jpg").delete() }
          runCatching { File(app.cacheDir, "avatar$suffix.url").delete() }
@@ -9567,6 +9577,26 @@ index 3537c4b6..40aaf185 100644
                          failed -> "重试"
                          else -> "下载"
                      },
+diff --git a/app/src/main/res/xml/data_extraction_rules.xml b/app/src/main/res/xml/data_extraction_rules.xml
+index 446c84d3..9a1d1862 100644
+--- a/app/src/main/res/xml/data_extraction_rules.xml
++++ b/app/src/main/res/xml/data_extraction_rules.xml
+@@ -20,7 +20,6 @@
+         <exclude domain="sharedpref" path="campus_card*"/>
+         <exclude domain="sharedpref" path="payment_code*"/>
+         <exclude domain="sharedpref" path="inbox*"/>
+-        <exclude domain="sharedpref" path="exam_change_watch.xml"/>
+         <exclude domain="sharedpref" path="self_todos*"/>
+         <exclude domain="sharedpref" path="score_cursor*"/>
+         <exclude domain="sharedpref" path="empty_room_cache*"/>
+@@ -47,7 +46,6 @@
+         <exclude domain="sharedpref" path="campus_card*"/>
+         <exclude domain="sharedpref" path="payment_code*"/>
+         <exclude domain="sharedpref" path="inbox*"/>
+-        <exclude domain="sharedpref" path="exam_change_watch.xml"/>
+         <exclude domain="sharedpref" path="self_todos*"/>
+         <exclude domain="sharedpref" path="score_cursor*"/>
+         <exclude domain="sharedpref" path="empty_room_cache*"/>
 diff --git a/app/src/test/java/com/xjtu/toolbox/account/AccountActivationTest.kt b/app/src/test/java/com/xjtu/toolbox/account/AccountActivationTest.kt
 deleted file mode 100644
 index f7d74ccf..00000000
@@ -9983,6 +10013,70 @@ index 1920d612..00000000
 -        compose.onNodeWithText("没有匹配的通知").assertIsDisplayed()
 -        compose.onNodeWithText("撤销").performClick()
 -        compose.onNodeWithText(notice.title).assertIsDisplayed()
+-    }
+-}
+diff --git a/app/src/test/java/com/xjtu/toolbox/platform/KeyValueStoreDurableWriteTest.kt b/app/src/test/java/com/xjtu/toolbox/platform/KeyValueStoreDurableWriteTest.kt
+deleted file mode 100644
+index 136d316b..00000000
+--- a/app/src/test/java/com/xjtu/toolbox/platform/KeyValueStoreDurableWriteTest.kt
++++ /dev/null
+@@ -1,58 +0,0 @@
+-package com.xjtu.toolbox.platform
+-
+-import android.app.Application
+-import android.content.Context
+-import android.content.ContextWrapper
+-import android.content.SharedPreferences
+-import org.junit.Assert.assertEquals
+-import org.junit.Assert.assertThrows
+-import org.junit.Test
+-import org.junit.runner.RunWith
+-import org.robolectric.RobolectricTestRunner
+-import org.robolectric.RuntimeEnvironment
+-import org.robolectric.annotation.Config
+-
+-@RunWith(RobolectricTestRunner::class)
+-@Config(sdk = [35], application = Application::class)
+-class KeyValueStoreDurableWriteTest {
+-    @Test
+-    fun failedCommitRestoresTheValueVisibleToRetry() {
+-        val app = RuntimeEnvironment.getApplication()
+-        val prefs = app.getSharedPreferences("durable-write-test", Context.MODE_PRIVATE)
+-        prefs.edit().putString("snapshot", "pending").commit()
+-        var failNext = true
+-        val failing = object : SharedPreferences by prefs {
+-            override fun edit(): SharedPreferences.Editor {
+-                val editor = prefs.edit()
+-                return object : SharedPreferences.Editor by editor {
+-                    override fun putString(key: String, value: String?): SharedPreferences.Editor {
+-                        editor.putString(key, value)
+-                        return this
+-                    }
+-
+-                    override fun commit(): Boolean {
+-                        // 注入 Android 的失败语义：内存先变了，但 commit 返回 false。
+-                        val result = editor.commit()
+-                        if (!failNext) return result
+-                        failNext = false
+-                        return false
+-                    }
+-                }
+-            }
+-        }
+-        val context = object : ContextWrapper(app) {
+-            override fun getApplicationContext(): Context = this
+-            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = failing
+-        }
+-        initAndroidPlatform(context)
+-        try {
+-            val store = keyValueStore("durable-write-test")
+-            assertThrows(IllegalStateException::class.java) { store.putStringDurably("snapshot", "sent") }
+-            assertEquals("pending", store.getString("snapshot"))
+-            store.putStringDurably("snapshot", "sent")
+-            assertEquals("sent", store.getString("snapshot"))
+-        } finally {
+-            initAndroidPlatform(app)
+-        }
 -    }
 -}
 diff --git a/app/src/test/java/com/xjtu/toolbox/plugin/PluginHostVersionTest.kt b/app/src/test/java/com/xjtu/toolbox/plugin/PluginHostVersionTest.kt
@@ -14030,11 +14124,244 @@ index a015c340..a947018c 100644
          } catch (e: Exception) {
              ToolReply.failed("add_schedule_event", e.message)
          }
+diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/notification/ExamChangeTracker.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/notification/ExamChangeTracker.kt
+deleted file mode 100644
+index 402db2cc..00000000
+--- a/data/src/commonMain/kotlin/com/xjtu/toolbox/notification/ExamChangeTracker.kt
++++ /dev/null
+@@ -1,128 +0,0 @@
+-package com.xjtu.toolbox.notification
+-
+-import com.xjtu.toolbox.account.AccountContext
+-import com.xjtu.toolbox.platform.KeyValueStore
+-import com.xjtu.toolbox.platform.Log
+-import com.xjtu.toolbox.platform.keyValueStore
+-import com.xjtu.toolbox.schedule.ExamCountdown
+-import com.xjtu.toolbox.schedule.ExamItem
+-import com.xjtu.toolbox.util.AppJson
+-import kotlinx.coroutines.CancellationException
+-import kotlinx.coroutines.NonCancellable
+-import kotlinx.coroutines.sync.Mutex
+-import kotlinx.coroutines.sync.withLock
+-import kotlinx.coroutines.withContext
+-import kotlinx.datetime.LocalDateTime
+-import kotlinx.serialization.Serializable
+-import kotlin.uuid.ExperimentalUuidApi
+-import kotlin.uuid.Uuid
+-
+-/** 先清快照，再删除账号及其缓存，期间阻止后台考试检查向该账号的收纳补写消息。 */
+-suspend fun <T> withExamReminderCacheCleared(account: String, remove: suspend () -> T): T =
+-    ExamChangeTracker().withCacheCleared(account, remove)
+-
+-/** 提醒基线由后台检查独占，日程页等展示缓存的读写不会推进它。 */
+-internal class ExamChangeTracker(
+-    private val store: KeyValueStore = keyValueStore("exam_change_watch", retainCorruptCopy = false),
+-) {
+-    @Serializable
+-    private data class Snapshot(val exams: List<ExamItem>, val pending: Change? = null)
+-
+-    @Serializable
+-    internal data class Change(val id: String, val lines: List<String>)
+-
+-    /**
+-     * 把取数和落盘串起来，上一轮响应不会晚于下一轮提交。先持久化变更，再用同一 ID 写消息收纳；
+-     * 收纳写入失败可以重试，收纳成功后清除待发送记录，系统通知只尝试一次。
+-     */
+-    @OptIn(ExperimentalUuidApi::class)
+-    suspend fun check(
+-        account: String?,
+-        term: String,
+-        isCurrent: () -> Boolean,
+-        now: () -> LocalDateTime,
+-        fetch: suspend () -> List<ExamItem>?,
+-        post: (Change) -> Unit,
+-        deliver: (Change) -> Unit,
+-        onExams: (List<ExamItem>) -> Unit,
+-    ) = requests.withLock checking@{
+-        if (!isCurrent()) return@checking
+-        val prefix = termKeyPrefix(account)
+-        val key = prefix + term
+-        fun load(key: String) = store.getString(key)
+-            ?.let { runCatching { AppJson.decodeFromString<Snapshot>(it) }.getOrNull() }
+-        fun save(key: String, snapshot: Snapshot) = store.putStringDurably(key, AppJson.encodeToString(snapshot))
+-        fun sendPending(key: String, snapshot: Snapshot): Snapshot {
+-            val change = snapshot.pending ?: return snapshot
+-            post(change)
+-            val sent = snapshot.copy(pending = null)
+-            save(key, sent)
+-            deliver(change)
+-            return sent
+-        }
+-
+-        fun retryPending(key: String, snapshot: Snapshot): Snapshot = try {
+-            sendPending(key, snapshot)
+-        } catch (e: CancellationException) {
+-            throw e
+-        } catch (e: Exception) {
+-            Log.w("ExamChangeTracker", "考试变更的待投递记录将在下次重试", e)
+-            snapshot
+-        }
+-
+-        val baseline = try {
+-            Result.success(storage.withLock {
+-                // 待投递事件可跨学期重试，也不依赖本轮能否拉到考试表。
+-                for (oldKey in store.keys().filter { it.startsWith(prefix) && it != key }) {
+-                    if (!isCurrent()) return@checking
+-                    load(oldKey)?.let { retryPending(oldKey, it) }
+-                }
+-                if (!isCurrent()) return@checking
+-                load(key)?.let { retryPending(key, it) }
+-            })
+-        } catch (e: CancellationException) {
+-            throw e
+-        } catch (e: Exception) {
+-            Log.w("ExamChangeTracker", "考试变更快照暂不可读，本轮仍检查临近考试", e)
+-            Result.failure(e)
+-        }
+-        // 删除账号只等待持久化操作，可以在网络请求尚未返回时完成。
+-        val exams = fetch() ?: return@checking
+-        storage.withLock {
+-            if (!isCurrent()) return@withLock
+-            val previous = baseline.getOrNull()
+-            val comparison = if (baseline.isSuccess) ExamCountdown.compare(previous?.exams, exams, now()) else null
+-            try {
+-                // 当前学期的旧消息还没写成功时，保留它和对应基线，下次再比较。
+-                if (comparison != null && previous?.pending == null &&
+-                    (previous == null || previous.exams.toSet() != comparison.exams.toSet())
+-                ) {
+-                    val pending = comparison.changes.takeIf { it.isNotEmpty() }?.let { Change(Uuid.random().toString(), it) }
+-                    val snapshot = Snapshot(comparison.exams, pending)
+-                    save(key, snapshot)
+-                    sendPending(key, snapshot)
+-                }
+-            } finally {
+-                // 有可信的匹配时，展示和临近提醒也使用补全后的字段。
+-                if (isCurrent()) onExams(comparison?.exams ?: exams.filter {
+-                    it.courseCode.isNotBlank() || it.courseName.isNotBlank()
+-                })
+-            }
+-        }
+-    }
+-
+-    suspend fun <T> withCacheCleared(account: String, remove: suspend () -> T): T = storage.withLock {
+-        withContext(NonCancellable) {
+-            val prefix = termKeyPrefix(account)
+-            store.keys().filter { it.startsWith(prefix) }.forEach { store.putStringDurably(it, null) }
+-            remove()
+-        }
+-    }
+-
+-    private fun termKeyPrefix(account: String?): String = "${AccountContext.suffixFor(account)}/term_"
+-
+-    private companion object {
+-        val requests = Mutex()
+-        val storage = Mutex()
+-    }
+-}
 diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/notification/ReminderChecks.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/notification/ReminderChecks.kt
-index a31a1a93..779206d0 100644
+index 70aabcbc..779206d0 100644
 --- a/data/src/commonMain/kotlin/com/xjtu/toolbox/notification/ReminderChecks.kt
 +++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/notification/ReminderChecks.kt
-@@ -310,19 +310,25 @@ class ReminderChecks(
+@@ -31,10 +31,7 @@ import com.xjtu.toolbox.schedule.ScheduleCacheStore
+ import com.xjtu.toolbox.schedule.ScheduleDiff
+ import com.xjtu.toolbox.schedule.ScheduleSourceRouter
+ import com.xjtu.toolbox.schedule.scheduleDiffStore
+-import com.xjtu.toolbox.util.CampusTimeZone
+ import com.xjtu.toolbox.util.todayOnCampus
+-import kotlinx.coroutines.CancellationException
+-import kotlinx.datetime.toLocalDateTime
+ import kotlin.math.abs
+ import kotlin.math.roundToLong
+ import kotlin.time.Clock
+@@ -186,8 +183,6 @@ class ReminderChecks(
+     private val clock: () -> Instant = { Clock.System.now() },
+ ) {
+ 
+-    private val examChanges = ExamChangeTracker()
+-
+     /** 思源学堂作业快截止。每份作业只提醒一次：第一次落进窗口时发，发出去了才记。 */
+     suspend fun lms() {
+         if (!state.isEnabled(ReminderKind.LMS)) return
+@@ -217,12 +212,11 @@ class ReminderChecks(
+     suspend fun schedule() {
+         if (!state.isEnabled(ReminderKind.SCHEDULE)) return
+         val account = host.account
+-        val epoch = AccountContext.switchEpoch
+         val site = host.site(LoginType.JWXT) ?: return
+         val api = JwxtScheduleApi(site)
+         val term = api.currentTerm()
+         scheduleChange(api, term, account)
+-        upcomingExam(api, term, account, epoch)
++        upcomingExam(api, term, account)
+     }
+ 
+     /**
+@@ -243,43 +237,27 @@ class ReminderChecks(
+         host.scheduleChanged()
+     }
+ 
+-    private suspend fun upcomingExam(api: JwxtScheduleApi, term: String, account: String?, epoch: Long) {
+-        examChanges.check(
+-            account = account,
+-            term = term,
+-            isCurrent = { host.account == account && AccountContext.switchEpoch == epoch },
+-            now = { clock().toLocalDateTime(CampusTimeZone) },
+-            fetch = {
+-                try {
+-                    api.examSchedule(term)
+-                } catch (e: CancellationException) {
+-                    throw e
+-                } catch (e: Exception) {
+-                    Log.w(TAG, "考试表拉取失败：${e.message}")
+-                    null
+-                }
+-            },
+-            post = { InboxStore.postDurably(OwnInbox.examChange(it.id, it.lines.joinToString("\n"), clock()), account) },
+-            deliver = {
+-                host.deliver(ReminderMessage(
+-                    ReminderMessage.EXAM_CHANGE, "考试安排有变", it.lines.first(), AppRoute.Schedule, lines = it.lines,
+-                ))
+-            },
+-            onExams = { exams ->
+-                val cache = host.cache
+-                val cached = ScheduleCache.readExams(cache, term)
+-                // 空响应可初始化空缓存，有历史考试时保留已有展示数据。
+-                if (cached != exams && (exams.isNotEmpty() || cached == null)) {
+-                    ScheduleCache.writeExams(cache, term, exams)
+-                    host.examsChanged()
+-                }
+-                remindUpcomingExam(exams)
+-            },
+-        )
+-    }
+-
+-    private fun remindUpcomingExam(exams: List<ExamItem>) {
+-        val next = ExamCountdown.next(exams, clock().toLocalDateTime(CampusTimeZone)) ?: return
++    /**
++     * 拉到的考试表写回缓存（首页、倒计时横幅、屁岱读缓存）。和旧缓存比出改动单发一条「考试安排有变」；
++     * 快到的考试只提醒一次，游标记课程名+日期。
++     */
++    private suspend fun upcomingExam(api: JwxtScheduleApi, term: String, account: String?) {
++        val exams = runCatching { api.examSchedule(term) }.getOrElse {
++            Log.w(TAG, "考试表拉取失败：${it.message}")
++            return
++        }
++        // 请求期间换了账号：旧账号的考试表不写进新账号的缓存
++        if (host.account != account) return
++        val cached = ScheduleCache.readExams(host.cache, term)
++        val changes = ExamCountdown.changes(cached, exams)
++        // 空表不覆盖已有的：教务偶尔返回空表，别把还没考的场次清掉
++        if (exams.isNotEmpty() || cached.isNullOrEmpty()) ScheduleCache.writeExams(host.cache, term, exams)
++        if (changes.isNotEmpty()) {
++            InboxStore.post(OwnInbox.examChange(changes.joinToString("\n")))
++            host.deliver(ReminderMessage(ReminderMessage.EXAM_CHANGE, "考试安排有变", changes.first(), AppRoute.Schedule, lines = changes))
++            host.examsChanged()
++        }
++        val next = ExamCountdown.next(exams) ?: return
+         if (next.daysLeft > ReminderRules.EXAM_AHEAD_DAYS) return
+         val id = ReminderRules.examId(next.exam)
+         if (state.hasSeen(ReminderKind.SCHEDULE, id)) return
+@@ -332,19 +310,25 @@ class ReminderChecks(
          val dailyRate = dailySpendRate(recentTransactions)
          val runway = runwayDays(balance, dailyRate)
          val key = ReminderRules.campusCardLowKey(account)
@@ -14894,6 +15221,319 @@ index 99376510..9aeb6502 100644
      private fun recentSpends(days: Int = 8, dailyAmount: Double = 20.0): List<Transaction> {
          val today = todayOnCampus()
          return (0 until days).map { offset ->
+diff --git a/data/src/jvmTest/kotlin/com/xjtu/toolbox/notification/ExamChangeTrackerTest.kt b/data/src/jvmTest/kotlin/com/xjtu/toolbox/notification/ExamChangeTrackerTest.kt
+deleted file mode 100644
+index 77f3443e..00000000
+--- a/data/src/jvmTest/kotlin/com/xjtu/toolbox/notification/ExamChangeTrackerTest.kt
++++ /dev/null
+@@ -1,307 +0,0 @@
+-package com.xjtu.toolbox.notification
+-
+-import com.xjtu.toolbox.inbox.InboxData
+-import com.xjtu.toolbox.inbox.InboxRules
+-import com.xjtu.toolbox.inbox.OwnInbox
+-import com.xjtu.toolbox.platform.KeyValueStore
+-import com.xjtu.toolbox.platform.keyValueStore
+-import com.xjtu.toolbox.schedule.ExamCountdown
+-import com.xjtu.toolbox.schedule.ExamItem
+-import kotlinx.coroutines.CompletableDeferred
+-import kotlinx.coroutines.launch
+-import kotlinx.coroutines.test.runCurrent
+-import kotlinx.coroutines.test.runTest
+-import kotlinx.coroutines.ExperimentalCoroutinesApi
+-import kotlinx.datetime.LocalDateTime
+-import kotlin.test.Test
+-import kotlin.test.assertEquals
+-import kotlin.test.assertFailsWith
+-import kotlin.test.assertFalse
+-import kotlin.test.assertNotEquals
+-import kotlin.test.assertTrue
+-import kotlin.time.Instant
+-
+-@OptIn(ExperimentalCoroutinesApi::class)
+-class ExamChangeTrackerTest {
+-    private val original = ExamItem("概率论", "MATH", "2026-12-20", "09:00-11:00", "A101", "12")
+-    private val updated = original.copy(location = "B201")
+-    private val start = Instant.parse("2026-12-04T02:00:00Z")
+-
+-    private class Harness(private val namespace: String) {
+-        // 每轮用一个新实例，验证去重依赖持久化状态。
+-        fun tracker(): ExamChangeTracker {
+-            val store = keyValueStore(namespace)
+-            return ExamChangeTracker(object : KeyValueStore by store {
+-                override fun keys(): Set<String> {
+-                    check(!rejectSnapshotRead) { "快照暂不可读" }
+-                    return store.keys()
+-                }
+-
+-                override fun putStringDurably(key: String, value: String?) {
+-                    if (failNextWrite) {
+-                        failNextWrite = false
+-                        error("快照暂不可写")
+-                    }
+-                    store.putStringDurably(key, value)
+-                }
+-            })
+-        }
+-
+-        var day = 4
+-        var inbox = InboxData()
+-        val notifications = mutableListOf<ExamChangeTracker.Change>()
+-        var rejectInbox = false
+-        var rejectAcknowledgment = false
+-        private var failNextWrite = false
+-        var rejectDisplayCache = false
+-        var rejectSnapshotRead = false
+-        var current = true
+-        var displayCache = emptyList<ExamItem>()
+-        var account = "account"
+-        var term = "term"
+-
+-        suspend fun check(exams: List<ExamItem>) = check { exams }
+-
+-        suspend fun check(fetch: suspend () -> List<ExamItem>?) {
+-            val instant = Instant.parse("2026-12-0${day}T02:00:00Z")
+-            tracker().check(
+-                account = account,
+-                term = term,
+-                isCurrent = { current },
+-                now = { LocalDateTime(2026, 12, day, 10, 0) },
+-                fetch = fetch,
+-                post = {
+-                    check(!rejectInbox) { "收纳暂不可写" }
+-                    inbox = InboxRules.merge(inbox, listOf(OwnInbox.examChange(it.id, it.lines.joinToString("\n"), instant)),
+-                        instant.toEpochMilliseconds())
+-                    if (rejectAcknowledgment) failNextWrite = true
+-                },
+-                deliver = { notifications += it },
+-                onExams = { if (!rejectDisplayCache && it.isNotEmpty()) displayCache = it },
+-            )
+-        }
+-    }
+-
+-    @Test
+-    fun persistedBaselineIgnoresDisplayCacheAndSurvivesAcrossDays() = runTest {
+-        val h = Harness("exam_display_cache")
+-        h.check(listOf(original))
+-        h.rejectDisplayCache = true
+-        h.check(listOf(updated))
+-        assertEquals(listOf(original), h.displayCache)
+-        h.day = 5
+-        h.check(emptyList())
+-        h.check(listOf(updated.copy(location = "", examTime = "", seatNumber = "")))
+-        h.rejectDisplayCache = false
+-        h.displayCache = listOf(original)
+-        h.check(listOf(updated))
+-        assertEquals(1, h.notifications.size)
+-        assertEquals(1, h.inbox.messages.size)
+-        assertEquals(start.toEpochMilliseconds(), h.inbox.messages.single().time)
+-
+-        h.check(listOf(original))
+-        h.check(listOf(updated))
+-        assertEquals(3, h.notifications.size)
+-        assertEquals(3, h.inbox.messages.size)
+-        assertNotEquals(h.notifications.first().id, h.notifications.last().id)
+-        assertEquals(h.notifications.first().lines, h.notifications.last().lines)
+-    }
+-
+-    @Test
+-    fun staleInFlightCheckCannotCompleteAfterNewerSnapshot() = runTest {
+-        val h = Harness("exam_request_order")
+-        h.check(listOf(original))
+-        val oldResponse = CompletableDeferred<List<ExamItem>>()
+-        var latestFetchStarted = false
+-        val oldCheck = launch { h.check { oldResponse.await() } }
+-        runCurrent()
+-        val latestCheck = launch {
+-            h.check {
+-                latestFetchStarted = true
+-                listOf(updated)
+-            }
+-        }
+-        runCurrent()
+-        assertFalse(latestFetchStarted)
+-        oldResponse.complete(listOf(original))
+-        oldCheck.join()
+-        latestCheck.join()
+-        assertTrue(latestFetchStarted)
+-        assertEquals(listOf(updated), h.displayCache)
+-        assertEquals(1, h.notifications.size)
+-    }
+-
+-    @Test
+-    fun inboxFailureRetriesPersistedChangeWithoutASecondNotification() = runTest {
+-        val h = Harness("exam_inbox_retry")
+-        h.check(listOf(original))
+-        h.rejectInbox = true
+-        assertFailsWith<IllegalStateException> { h.check(listOf(updated)) }
+-        assertTrue(h.notifications.isEmpty())
+-        h.day = 5
+-        h.rejectInbox = false
+-        h.check(listOf(updated))
+-        h.check(listOf(updated))
+-        assertEquals(1, h.inbox.messages.size)
+-        assertEquals(1, h.notifications.size)
+-        assertEquals("exam_change:${h.notifications.single().id}", h.inbox.messages.single().id)
+-    }
+-
+-    @Test
+-    fun ambiguousChangeCheckStillPassesUsableExamsToDisplayAndUpcomingReminder() = runTest {
+-        val h = Harness("exam_ambiguous_with_upcoming")
+-        val other = original.copy(examTime = "14:00-16:00", location = "C301")
+-        val upcoming = original.copy(courseName = "大学物理", courseCode = "PHYS", examDate = "2026-12-05")
+-        h.check(listOf(original, other, upcoming))
+-        val ambiguous = original.copy(examTime = "", location = "", seatNumber = "")
+-        val latestUpcoming = upcoming.copy(location = "D401")
+-        val usable = listOf(ambiguous, latestUpcoming)
+-        h.check(usable + ExamItem())
+-        assertEquals(usable, h.displayCache)
+-        assertTrue(h.notifications.isEmpty())
+-
+-        h.check(usable)
+-        assertEquals(usable, h.displayCache)
+-        assertTrue(h.notifications.isEmpty())
+-        h.check(listOf(original, other, latestUpcoming))
+-        assertEquals(listOf("大学物理：考场 A101 → D401"), h.notifications.single().lines)
+-    }
+-
+-    @Test
+-    fun unreadableSnapshotStillLetsUpcomingExamUpdate() = runTest {
+-        val h = Harness("exam_storage_unreadable")
+-        h.check(listOf(original))
+-        h.rejectSnapshotRead = true
+-        h.check(listOf(updated))
+-        assertEquals(listOf(updated), h.displayCache)
+-        assertTrue(h.notifications.isEmpty())
+-
+-        h.rejectSnapshotRead = false
+-        h.check(listOf(updated))
+-        assertEquals(1, h.notifications.size)
+-    }
+-
+-    @Test
+-    fun temporarilyMissingDateStillReachesTheUpcomingExamWindow() = runTest {
+-        val h = Harness("exam_upcoming_missing_date")
+-        val exam = original.copy(examDate = "2026-12-08")
+-        h.check(listOf(exam))
+-        h.day = 5
+-        h.check(listOf(exam.copy(examDate = "", location = "")))
+-
+-        assertEquals(listOf(exam), h.displayCache)
+-        assertEquals(3, ExamCountdown.next(h.displayCache, LocalDateTime(2026, 12, 5, 10, 0))?.daysLeft)
+-        assertTrue(h.notifications.isEmpty())
+-    }
+-
+-    @Test
+-    fun pendingChangeCanRetryAcrossTermsWhenCurrentFetchFails() = runTest {
+-        val h = Harness("exam_pending_after_rollover")
+-        h.check(listOf(original))
+-        h.rejectInbox = true
+-        assertFailsWith<IllegalStateException> { h.check(listOf(updated)) }
+-        h.term = "next"
+-        h.check(listOf(original))
+-        assertEquals(listOf(original), h.displayCache)
+-        assertTrue(h.notifications.isEmpty())
+-        h.rejectInbox = false
+-        h.check { null }
+-        h.check { null }
+-        assertEquals(1, h.notifications.size)
+-        assertEquals(1, h.inbox.messages.size)
+-    }
+-
+-    @Test
+-    fun clearingReminderCacheDropsPendingAndRebuildsBaselineSilently() = runTest {
+-        val h = Harness("exam_clear_account")
+-        h.check(listOf(original))
+-        h.rejectInbox = true
+-        assertFailsWith<IllegalStateException> { h.check(listOf(updated)) }
+-        h.tracker().withCacheCleared(h.account) {}
+-        h.rejectInbox = false
+-        h.check(listOf(updated))
+-        assertTrue(h.notifications.isEmpty())
+-        assertTrue(h.inbox.messages.isEmpty())
+-    }
+-
+-    @Test
+-    fun failedAcknowledgmentRetriesNotificationWithoutDuplicatingInbox() = runTest {
+-        val h = Harness("exam_ack_retry")
+-        h.check(listOf(original))
+-        h.rejectAcknowledgment = true
+-        assertFailsWith<IllegalStateException> { h.check(listOf(updated)) }
+-        assertTrue(h.notifications.isEmpty())
+-        assertEquals(1, h.inbox.messages.size)
+-        h.rejectAcknowledgment = false
+-        h.check(listOf(updated))
+-        h.check(listOf(updated))
+-        assertEquals(1, h.notifications.size)
+-        assertEquals(1, h.inbox.messages.size)
+-    }
+-
+-    @Test
+-    fun accountRemovalHoldsExamChecksUntilAccountIsInactive() = runTest {
+-        val h = Harness("exam_remove_fence")
+-        h.check(listOf(original))
+-        val removalCanFinish = CompletableDeferred<Unit>()
+-        val removing = launch {
+-            h.tracker().withCacheCleared(h.account) {
+-                removalCanFinish.await()
+-                h.current = false
+-            }
+-        }
+-        runCurrent()
+-        var fetched = false
+-        val checking = launch {
+-            h.check {
+-                fetched = true
+-                listOf(updated)
+-            }
+-        }
+-        runCurrent()
+-        assertFalse(fetched)
+-        removalCanFinish.complete(Unit)
+-        removing.join()
+-        checking.join()
+-        assertFalse(fetched)
+-        assertTrue(h.notifications.isEmpty())
+-    }
+-
+-    @Test
+-    fun deletingAccountDoesNotWaitForTheExamRequest() = runTest {
+-        val h = Harness("exam_delete_during_request")
+-        h.check(listOf(original))
+-        val response = CompletableDeferred<List<ExamItem>>()
+-        val checking = launch { h.check { response.await() } }
+-        runCurrent()
+-
+-        val removing = launch {
+-            h.tracker().withCacheCleared(h.account) { h.current = false }
+-        }
+-        runCurrent()
+-        assertTrue(removing.isCompleted)
+-        response.complete(listOf(updated))
+-        checking.join()
+-        assertTrue(h.notifications.isEmpty())
+-    }
+-
+-    @Test
+-    fun termsAndAccountsHaveSeparateBaselinesAndSwitchedResponseIsDiscarded() = runTest {
+-        val h = Harness("exam_scope")
+-        h.check(listOf(original))
+-        h.check {
+-            h.current = false
+-            listOf(updated)
+-        }
+-        h.current = true
+-        h.account = "another"
+-        h.check(listOf(updated))
+-        h.account = "account"
+-        h.term = "another"
+-        h.check(listOf(updated))
+-        assertTrue(h.notifications.isEmpty())
+-        h.term = "term"
+-        h.check(listOf(updated))
+-        assertEquals(1, h.notifications.size)
+-    }
+-}
 diff --git a/data/src/jvmTest/kotlin/com/xjtu/toolbox/zyxf/ZyxfLocalDownloadTest.kt b/data/src/jvmTest/kotlin/com/xjtu/toolbox/zyxf/ZyxfLocalDownloadTest.kt
 deleted file mode 100644
 index 724044c5..00000000
@@ -15006,6 +15646,51 @@ index 724044c5..00000000
 -        }
 -    }
 -}
+diff --git a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopAccounts.kt b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopAccounts.kt
+index 40de19b4..9c0a5096 100644
+--- a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopAccounts.kt
++++ b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopAccounts.kt
+@@ -9,11 +9,7 @@ import com.xjtu.toolbox.account.AccountsController
+ import com.xjtu.toolbox.auth.AccountType
+ import com.xjtu.toolbox.auth.SessionBackend
+ import com.xjtu.toolbox.auth.ensureSite
+-import com.xjtu.toolbox.inbox.InboxStore
+ import com.xjtu.toolbox.platform.keyValueStore
+-import com.xjtu.toolbox.platform.keyValueStoreRoot
+-import java.io.File
+-import java.nio.file.Files
+ import com.xjtu.toolbox.platform.secureKeyValueStore
+ import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
+ import com.xjtu.toolbox.desktop.media.DesktopDownloadTaskStore
+@@ -98,19 +94,7 @@ internal class DesktopAccounts(
+ 
+     override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean = switchLock.withLock {
+         if (store.get(accountId) == null) return@withLock false
+-        if (deleteCache) {
+-            com.xjtu.toolbox.notification.withExamReminderCacheCleared(accountId) { removeKnownAccount(accountId, true) }
+-        } else {
+-            removeKnownAccount(accountId, false)
+-        }
+-    }
+ 
+-    private suspend fun removeKnownAccount(accountId: String, deleteCache: Boolean): Boolean {
+-        if (deleteCache) {
+-            InboxStore.clearAccount(accountId)
+-            val quarantined = File(keyValueStoreRoot(), "${InboxStore.accountStoreName(accountId)}.properties.corrupt")
+-            Files.deleteIfExists(quarantined.toPath())
+-        }
+         // 当前账号要先把正在用的会话放掉，否则 debounce 写盘会把 TGC 写回刚清掉的文件
+         if (AccountContext.activeAccountId == accountId) {
+             auth.sessionManager.clearCredentials()
+@@ -132,7 +116,7 @@ internal class DesktopAccounts(
+                 store.clearActive()
+             }
+         }
+-        return true
++        true
+     }
+ 
+     /** 新增失败后回到原账号；没有原账号（或它已经不在了）就回匿名。 */
 diff --git a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopZyxf.kt b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopZyxf.kt
 index 08a26404..b77c3d69 100644
 --- a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/DesktopZyxf.kt
@@ -15107,6 +15792,49 @@ index 899148ef..616e11be 100644
          )
          // 设置：屏与手机同一份，这一端只给偏好存储与宿主槽位（声明真会照着办的行，见 DesktopSettingsHost）
          AppRoute.Settings -> SettingsScreen(
+diff --git a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/DesktopAccountsJvmTest.kt b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/DesktopAccountsJvmTest.kt
+index b62e092f..746d1066 100644
+--- a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/DesktopAccountsJvmTest.kt
++++ b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/DesktopAccountsJvmTest.kt
+@@ -6,10 +6,8 @@ import com.xjtu.toolbox.account.AccountStore
+ import com.xjtu.toolbox.auth.AccountType
+ import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
+ import com.xjtu.toolbox.desktop.media.DesktopDownloadTaskStore
+-import com.xjtu.toolbox.inbox.InboxStore
+ import com.xjtu.toolbox.platform.dataRootOverride
+ import com.xjtu.toolbox.platform.keyValueStore
+-import com.xjtu.toolbox.platform.keyValueStoreRootOverride
+ import com.xjtu.toolbox.platform.secureKeyValueStore
+ import com.xjtu.toolbox.platform.wipeSecureStore
+ import java.io.File
+@@ -160,27 +158,6 @@ class DesktopAccountsJvmTest {
+         assertTrue(AccountStore().list().isEmpty())
+     }
+ 
+-    @Test
+-    fun deletingAccountCacheRemovesOnlyItsQuarantinedInbox() = runBlocking {
+-        val oldRoot = keyValueStoreRootOverride
+-        keyValueStoreRootOverride = dataRoot
+-        try {
+-            val deleted = "2210000001"
+-            val retained = "2210000002"
+-            seed(account(deleted), account(retained))
+-            val corruptedInbox = File(dataRoot, "${InboxStore.accountStoreName(deleted)}.properties.corrupt")
+-            val retainedInbox = File(dataRoot, "${InboxStore.accountStoreName(retained)}.properties.corrupt")
+-            corruptedInbox.writeText("exam reminder")
+-            retainedInbox.writeText("other account")
+-
+-            assertTrue(DesktopAccounts(DesktopAuth()).removeAccount(deleted, deleteCache = true))
+-            assertFalse(corruptedInbox.exists())
+-            assertEquals("other account", retainedInbox.readText())
+-        } finally {
+-            keyValueStoreRootOverride = oldRoot
+-        }
+-    }
+-
+     @Test
+     fun `删账号会清掉它的会话文件，但不动别的账号`() = runBlocking {
+         seed(account("2210000001"), account("2210000002"))
 diff --git a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/DesktopRouteCoverageJvmTest.kt b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/DesktopRouteCoverageJvmTest.kt
 index eebe49f3..9863498a 100644
 --- a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/DesktopRouteCoverageJvmTest.kt
@@ -19595,7 +20323,7 @@ index f2e0c5c4..dadb2024 100644
  }
  
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
-index a4ebc1e2..d4e05ec9 100644
+index a4ebc1e2..5afb8d6e 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
 +++ b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
 @@ -85,7 +85,7 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
@@ -19607,15 +20335,59 @@ index a4ebc1e2..d4e05ec9 100644
  import kotlin.time.Clock
  import com.xjtu.toolbox.nav.AppRoute
  import com.xjtu.toolbox.util.campusDateTimeOf
-@@ -129,7 +129,7 @@ fun Jiaocai1LibraryScreen(
+@@ -128,25 +128,18 @@ fun Jiaocai1LibraryScreen(
+ 
      var selectedTab by rememberSaveable { mutableIntStateOf(1) }
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "教材全文",
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "教材全文",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-                bottomContent = {
++    PageScaffold(
++        title = "教材全文",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++        bottomContent = {
+                     com.xjtu.toolbox.ui.components.DockedPageTabs(
+                         tabs = listOf("书架", "全文库"),
+                         selectedTabIndex = selectedTab,
+                         onTabSelected = { selectedTab = it },
+                     )
+                 },
+-            )
+-        },
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    ) { page ->
+         // 书架 / 全文库
+         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
+             tabs = listOf("书架", "全文库"),
+@@ -156,10 +149,8 @@ fun Jiaocai1LibraryScreen(
+         ) {
+         Column(
+             Modifier
+-                .padding(padding.withoutTop(glass))
++                
+                 .fillMaxSize()
+-                .glassSource(glass)
+-                .nestedScroll(scrollBehavior.nestedScrollConnection)
+         ) {
+             AppTabPager(
+                 pageCount = 2,
+@@ -167,7 +158,7 @@ fun Jiaocai1LibraryScreen(
+                 onTabSelected = { selectedTab = it },
+                 modifier = Modifier.fillMaxSize(),
+             ) { page ->
+-                Box(Modifier.fillMaxSize().padding(top = glassTop)) {
++                Box(Modifier.fillMaxSize().padding(top = page.top)) {
+                     when (page) {
+                         0 -> Jiaocai1ShelfContent(vm, images, onOpenBook, onImportPdf)
+                         else -> Jiaocai1BrowseContent(vm, images, onOpenBook)
 diff --git a/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt b/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt
 index e1568de9..1e44782b 100644
 --- a/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt
@@ -21506,7 +22278,7 @@ index c73b33c0..b268a54c 100644
 +/** 甩动的速度门槛（px/s）。 */
 +private const val FLING_VELOCITY = 1500f
 diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/OwnInbox.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/OwnInbox.kt
-index 8c4d4c8f..576d7e6d 100644
+index e6a6e8be..576d7e6d 100644
 --- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/OwnInbox.kt
 +++ b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/inbox/OwnInbox.kt
 @@ -13,8 +13,6 @@ import com.xjtu.toolbox.notification.Notification
@@ -21536,6 +22308,19 @@ index 8c4d4c8f..576d7e6d 100644
          route = AppRoute.CampusCard.id,
      )
  
+@@ -49,9 +46,9 @@ object OwnInbox {
+         title = "课表有变动", body = text, time = Clock.System.now().toEpochMilliseconds(), route = "schedule",
+     )
+ 
+-    fun examChange(changeId: String, text: String, now: Instant = Clock.System.now()) = InboxItem(
+-        id = "exam_change:$changeId", category = InboxCategories.SCHEDULE, source = "考试",
+-        title = "考试安排有变", body = text, time = now.toEpochMilliseconds(), route = "schedule",
++    fun examChange(text: String) = InboxItem(
++        id = "exam_change:${todayOnCampus()}:${text.hashCode()}", category = InboxCategories.SCHEDULE, source = "考试",
++        title = "考试安排有变", body = text, time = Clock.System.now().toEpochMilliseconds(), route = "schedule",
+     )
+ 
+     fun notice(n: Notification) = InboxItem(
 diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NoticeBlockWordSheet.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NoticeBlockWordSheet.kt
 deleted file mode 100644
 index 4516bfb2..00000000
@@ -28197,6 +28982,33 @@ index 71ea7586..91f3a4cf 100644
      navigationIcon: @Composable () -> Unit,
      actions: @Composable RowScope.() -> Unit,
      bottomContent: @Composable () -> Unit,
+diff --git a/shared/model/src/androidMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.android.kt b/shared/model/src/androidMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.android.kt
+index f4ee4726..b21259a3 100644
+--- a/shared/model/src/androidMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.android.kt
++++ b/shared/model/src/androidMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.android.kt
+@@ -28,16 +28,6 @@ private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
+         if (value == null) prefs.edit().remove(key).apply() else prefs.edit().putString(key, value).apply()
+     }
+ 
+-    override fun putStringDurably(key: String, value: String?) {
+-        val preferences = prefs
+-        val previous = getString(key)
+-        if (!preferences.edit().putString(key, value).commit()) {
+-            // commit 先改进程内的值。即使回写磁盘也失败，下一轮仍应读到旧值。
+-            preferences.edit().putString(key, previous).commit()
+-            error("偏好存储写入失败")
+-        }
+-    }
+-
+     override fun getBoolean(key: String, default: Boolean): Boolean = prefs.getBoolean(key, default)
+     override fun putBoolean(key: String, value: Boolean) {
+         prefs.edit().putBoolean(key, value).apply()
+@@ -70,4 +60,4 @@ private class AndroidKeyValueStore(private val name: String) : KeyValueStore {
+     }
+ }
+ 
+-actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore = AndroidKeyValueStore(name)
++actual fun keyValueStore(name: String): KeyValueStore = AndroidKeyValueStore(name)
 diff --git a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/agent/StudentInfoMasking.kt b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/agent/StudentInfoMasking.kt
 deleted file mode 100644
 index cccf691c..00000000
@@ -28579,6 +29391,81 @@ index 07cde76b..00000000
 -            ),
 -        )
 -}
+diff --git a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxModels.kt b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxModels.kt
+index c89c360c..d4ae9e0d 100644
+--- a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxModels.kt
++++ b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/inbox/InboxModels.kt
+@@ -431,9 +431,7 @@ object InboxStore {
+         private set
+ 
+     /** 持久化：`keyValueStore("inbox<账号后缀>")`。 */
+-    fun accountStoreName(account: String?) = "inbox${AccountContext.suffixFor(account)}"
+-
+-    private fun prefs(account: String?) = keyValueStore(accountStoreName(account))
++    private fun prefs(account: String?) = keyValueStore("inbox${AccountContext.suffixFor(account)}")
+ 
+     // `@Synchronized` 是 JVM 专属（默认导入，import 判据抓不到）⇒ 换成 :core 的平台缝：
+     // Android/JVM 仍是 `synchronized`（逐字同义），Web 直跑（单线程）。
+@@ -453,24 +451,15 @@ object InboxStore {
+         return data
+     }
+ 
+-    private fun update(account: String?, durable: Boolean = false, block: (InboxData) -> InboxData) = synchronizedBlock(lock) {
++    private fun update(account: String?, block: (InboxData) -> InboxData) = synchronizedBlock(lock) {
+         val next = block(load(account))
+-        val data = AppJson.encodeToString(next)
+-        val store = prefs(account)
+-        if (durable) store.putStringDurably("data", data) else store.putString("data", data)
++        prefs(account).putString("data", AppJson.encodeToString(next))
+         cached = AccountContext.suffixFor(account) to next
+         version++
+         // 当前账号的待办变了就重画桌面小组件（宿主槽位见 [InboxWidgetHook]）
+         if (AccountContext.suffixFor(account) == AccountContext.safeSuffix()) runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
+     }
+ 
+-    /** 删除账号缓存时同时丢掉磁盘和进程内的收纳记录。 */
+-    fun clearAccount(account: String) = synchronizedBlock(lock) {
+-        prefs(account).putStringDurably("data", null)
+-        if (cached?.first == AccountContext.suffixFor(account)) cached = null
+-        version++
+-    }
+-
+     /** 当前账号的快照；在 Composable 里调用会随写入重组。 */
+     fun snapshot(): InboxData {
+         if (version < 0) return InboxData()
+@@ -484,10 +473,6 @@ object InboxStore {
+ 
+     fun post(item: InboxItem, account: String? = AccountContext.activeAccountId) = post(listOf(item), account)
+ 
+-    /** 后台提醒等到收纳真正写入后才推进自己的待投递记录。 */
+-    fun postDurably(item: InboxItem, account: String?) =
+-        update(account, durable = true) { InboxRules.merge(it, listOf(item), Clock.System.now().toEpochMilliseconds()) }
+-
+     /** 整类替换：[items] 里没有的该类旧消息删掉，其余照常合并。给公告这种「当前有效的全集」用。 */
+     fun replace(category: String, items: List<InboxItem>, account: String? = AccountContext.activeAccountId) {
+         val keep = items.mapTo(HashSet()) { it.id }
+diff --git a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.kt b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.kt
+index 8f62baa0..cbc9490f 100644
+--- a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.kt
++++ b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.kt
+@@ -4,9 +4,6 @@ package com.xjtu.toolbox.platform
+ interface KeyValueStore {
+     fun getString(key: String): String?
+     fun putString(key: String, value: String?)
+-
+-    /** 后续写入依赖这一笔成功时使用。异步平台必须等待实际写入，并把失败抛给调用者。 */
+-    fun putStringDurably(key: String, value: String?) = putString(key, value)
+     fun getBoolean(key: String, default: Boolean): Boolean
+     fun putBoolean(key: String, value: Boolean)
+     fun getInt(key: String, default: Int): Int
+@@ -35,5 +32,5 @@ interface KeyValueStore {
+     fun clear()
+ }
+ 
+-/** 建一个具名存储。同一 [name] 应始终使用相同的损坏文件处理策略。 */
+-expect fun keyValueStore(name: String, retainCorruptCopy: Boolean = true): KeyValueStore
++/** 建一个具名存储。同一 `name` 多次调用应得到同一份数据。 */
++expect fun keyValueStore(name: String): KeyValueStore
 diff --git a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/qr/QrDetector.kt b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/qr/QrDetector.kt
 index b5955b39..e8e9222e 100644
 --- a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/qr/QrDetector.kt
@@ -28683,6 +29570,172 @@ index b5955b39..e8e9222e 100644
                  if (state == 2) return QrMath.distance(x, y, fromX, fromY)
                  state++
              }
+diff --git a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ExamCountdown.kt b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ExamCountdown.kt
+index f4b81d3e..5d3fcbce 100644
+--- a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ExamCountdown.kt
++++ b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ExamCountdown.kt
+@@ -131,133 +131,37 @@ object ExamCountdown {
+         if (today == todayOnCampus()) next(exams, nowOnCampus())
+         else next(exams, LocalDateTime(today, LocalTime(0, 0)))
+ 
+-    /** 比较考试场次，并返回下一轮应使用的快照。空表和无法识别的行不推进快照。 */
+-    data class Comparison(val exams: List<ExamItem>, val changes: List<String>)
+-
+-    fun changes(old: List<ExamItem>?, new: List<ExamItem>, now: LocalDateTime = nowOnCampus()): List<String> =
+-        compare(old, new, now)?.changes.orEmpty()
+-
+-    fun compare(old: List<ExamItem>?, new: List<ExamItem>, now: LocalDateTime = nowOnCampus()): Comparison? {
+-        val incoming = new.map(::normalized).distinct()
+-        if (incoming.isEmpty() || incoming.any { it.courseCode.isEmpty() && it.courseName.isEmpty() }) return null
+-        val before = old.orEmpty().map(::normalized).distinct().toMutableList()
+-        if (before.isEmpty()) return Comparison(withoutPartialCopies(incoming, incoming), emptyList())
+-
+-        val remaining = incoming.toMutableList()
+-        val matched = mutableListOf<Pair<ExamItem, ExamItem>>()
+-        val exact = remaining.iterator()
+-        while (exact.hasNext()) {
+-            val exam = exact.next()
+-            val index = before.indices.singleOrNull {
+-                sameCourse(before[it], exam) && fields(before[it]) == fields(exam)
+-            }
+-            if (index != null) {
+-                matched += before.removeAt(index) to exam
+-                exact.remove()
+-            }
+-        }
+-
+-        // 完全相同的场次先消掉。余下的按日期、时间、考场、座位配对，双方都只有一个最佳候选才采用。
+-        while (true) {
+-            val pair = remaining.firstNotNullOfOrNull { exam ->
+-                val previous = bestMatch(exam, before) ?: return@firstNotNullOfOrNull null
+-                (previous to exam).takeIf { bestMatch(previous, remaining) == exam }
+-            } ?: break
+-            before.remove(pair.first)
+-            remaining.remove(pair.second)
+-            matched += pair
+-        }
+-
+-        // 缺字段且无法确认是哪一场时，等待一份完整响应，以免误报删除或换场。
+-        if (remaining.any { exam ->
+-                before.any { sameCourse(it, exam) && isIncompleteComparedWith(exam, it) }
+-            } || matched.any { (previous, exam) ->
+-                isIncompleteComparedWith(exam, previous) && before.any { sameCourse(it, exam) }
++    /**
++     * 新拉到的考试表和上次缓存的比，还没考完的场次里谁改了什么，一场一句。
++     * 老师改时间、换考场是常事，只按日期比会漏掉「日期没变、考场换了」。
++     * 上次没有缓存（第一次拉）不算变化；新表是空的也不报「取消」，教务偶尔会抽风返回空表。
++     */
++    fun changes(old: List<ExamItem>?, new: List<ExamItem>, now: LocalDateTime = nowOnCampus()): List<String> {
++        if (old.isNullOrEmpty()) return emptyList()
++        fun key(e: ExamItem) = e.courseCode.ifBlank { e.courseName }
++        fun name(e: ExamItem) = e.courseName.ifBlank { "考试" }
++        val before = old.associateBy(::key)
++        val out = mutableListOf<String>()
++        for (e in new) {
++            if (phaseOf(e, now) == ExamPhase.ENDED) continue
++            val o = before[key(e)]
++            if (o == null) {
++                out += "新增 ${name(e)}：" + listOf(e.examDate, e.examTime, e.location).filter { it.isNotBlank() }.joinToString(" ")
++                continue
+             }
+-        ) return null
+-
+-        // 已经和旧表匹配的残缺行可能是另一场考试，只有剩余的残缺副本能安全去掉。
+-        val additions = withoutPartialCopies(remaining, incoming)
+-        val resolved = matched.map { (previous, exam) ->
+-            previous to exam.copy(
+-                courseCode = exam.courseCode.ifEmpty { previous.courseCode },
+-                courseName = exam.courseName.takeUnless { it == exam.courseCode }.orEmpty().ifEmpty { previous.courseName },
+-                examDate = exam.examDate.ifEmpty { previous.examDate },
+-                examTime = if (startTimeOf(exam) == startTimeOf(previous) &&
+-                    endTimeOf(exam) == null && endTimeOf(previous) != null
+-                ) previous.examTime else exam.examTime.ifEmpty { previous.examTime },
+-                location = exam.location.ifEmpty { previous.location },
+-                seatNumber = exam.seatNumber.ifEmpty { previous.seatNumber },
++            val diffs = listOfNotNull(
++                "日期 ${o.examDate} → ${e.examDate}".takeIf { o.examDate != e.examDate },
++                "时间 ${o.examTime.ifBlank { "未定" }} → ${e.examTime.ifBlank { "未定" }}".takeIf { o.examTime != e.examTime },
++                "考场 ${o.location.ifBlank { "未定" }} → ${e.location.ifBlank { "未定" }}".takeIf { o.location != e.location },
++                "座位 ${o.seatNumber.ifBlank { "未定" }} → ${e.seatNumber.ifBlank { "未定" }}".takeIf { o.seatNumber != e.seatNumber },
+             )
++            if (diffs.isNotEmpty()) out += "${name(e)}：" + diffs.joinToString("，")
+         }
+-        val changes = resolved.mapNotNull { (previous, exam) ->
+-            if (phaseOf(exam, now) == ExamPhase.ENDED) return@mapNotNull null
+-            val differences = FIELD_NAMES.zip(fields(previous).zip(fields(exam))).mapNotNull { (label, values) ->
+-                val (a, b) = values
+-                if (a == b) null else "$label ${a.ifEmpty { "未定" }} → ${b.ifEmpty { "未定" }}"
+-            }
+-            differences.takeIf { it.isNotEmpty() }?.let { "${name(exam)}：${it.joinToString("，")}" }
+-        } + additions.filter { it.examDate.isNotEmpty() && phaseOf(it, now) != ExamPhase.ENDED }.map {
+-            "新增 ${name(it)}：" + listOf(it.examDate, it.examTime, it.location).filter(String::isNotEmpty).joinToString(" ")
+-        } + before.filter { phaseOf(it, now) != ExamPhase.ENDED }.map {
+-            "${name(it)}：考试表里没有这场了，去日程页确认一下"
+-        }
+-        return Comparison((resolved.map { it.second } + additions).distinct(), changes)
+-    }
+-
+-    private val FIELD_NAMES = listOf("日期", "时间", "考场", "座位")
+-    private val SPACE = Regex("""[\s\p{Z}]+""")
+-    private val UNSET = setOf("", "-", "--", "未定", "待定", "暂无", "无", "null")
+-
+-    private fun clean(raw: String): String = SPACE.replace(raw.map { ch ->
+-        if (ch in '\uFF01'..'\uFF5E') ch - 0xFEE0 else ch
+-    }.joinToString(""), " ").trim()
+-
+-    private fun value(raw: String): String = clean(raw).takeUnless { it.lowercase() in UNSET }.orEmpty()
+-
+-    private fun normalized(exam: ExamItem): ExamItem {
+-        val cleaned = exam.copy(examTime = value(exam.examTime))
+-        val start = startTimeOf(cleaned)
+-        val end = endTimeOf(cleaned)
+-        return exam.copy(
+-            courseName = clean(exam.courseName),
+-            courseCode = clean(exam.courseCode),
+-            examDate = parseDate(clean(exam.examDate).replace(" ", ""))?.toString().orEmpty(),
+-            examTime = if (start == null) "" else if (end == null) start.toString() else "$start-$end",
+-            location = value(exam.location).replace(" ", ""),
+-            seatNumber = value(exam.seatNumber).let { it.toIntOrNull()?.toString() ?: it },
+-        )
+-    }
+-
+-    private fun sameCourse(a: ExamItem, b: ExamItem): Boolean =
+-        if (a.courseCode.isNotEmpty() && b.courseCode.isNotEmpty()) a.courseCode == b.courseCode
+-        else a.courseName.isNotEmpty() && a.courseName == b.courseName
+-
+-    private fun fields(exam: ExamItem): List<String> =
+-        listOf(exam.examDate, exam.examTime, exam.location, exam.seatNumber)
+-
+-    private fun withoutPartialCopies(rows: List<ExamItem>, incoming: List<ExamItem>): List<ExamItem> =
+-        rows.filterNot { exam ->
+-            incoming.any { other ->
+-                fields(exam) != fields(other) && sameCourse(exam, other) &&
+-                    fields(exam).zip(fields(other)).all { (a, b) -> a.isEmpty() || a == b }
+-            }
+-        }
+-
+-    private fun isIncompleteComparedWith(exam: ExamItem, previous: ExamItem): Boolean =
+-        (exam.courseCode.isEmpty() && previous.courseCode.isNotEmpty()) ||
+-            fields(exam).zip(fields(previous)).any { (current, old) -> current.isEmpty() && old.isNotEmpty() }
+-
+-    private fun name(exam: ExamItem): String = exam.courseName.ifEmpty { exam.courseCode }
+-
+-    private fun bestMatch(exam: ExamItem, candidates: List<ExamItem>): ExamItem? {
+-        val scores = candidates.filter { sameCourse(exam, it) }.map { candidate ->
+-            val score = listOf(8, 4, 2, 1).zip(fields(exam).zip(fields(candidate))).sumOf { (weight, values) ->
+-                if (values.first.isNotEmpty() && values.first == values.second) weight else 0
+-            }
+-            candidate to score
++        if (new.isNotEmpty()) {
++            val now0 = new.map(::key).toSet()
++            old.filter { key(it) !in now0 && phaseOf(it, now) != ExamPhase.ENDED }
++                .forEach { out += "${name(it)}：考试表里没有这场了，去日程页确认一下" }
+         }
+-        val best = scores.maxOfOrNull { it.second } ?: return null
+-        return scores.singleOrNull { it.second == best }?.first
++        return out
+     }
+ }
 diff --git a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleCache.kt b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleCache.kt
 index db0de91d..fe89139e 100644
 --- a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleCache.kt
@@ -28971,6 +30024,204 @@ index 247f86a9..00000000
 -        assertEquals(SportsRunOutlook.IMPOSSIBLE, full.outlook)
 -    }
 -}
+diff --git a/shared/model/src/commonTest/kotlin/com/xjtu/toolbox/schedule/ExamChangesTest.kt b/shared/model/src/commonTest/kotlin/com/xjtu/toolbox/schedule/ExamChangesTest.kt
+index 7e74a079..91c176a7 100644
+--- a/shared/model/src/commonTest/kotlin/com/xjtu/toolbox/schedule/ExamChangesTest.kt
++++ b/shared/model/src/commonTest/kotlin/com/xjtu/toolbox/schedule/ExamChangesTest.kt
+@@ -30,64 +30,4 @@ class ExamChangesTest {
+         assertTrue(ExamCountdown.changes(null, listOf(math), now).isEmpty())
+         assertTrue(ExamCountdown.changes(listOf(math), emptyList(), now).isEmpty())
+     }
+-
+-    @Test
+-    fun sameCourseMultipleSessionsIgnoreOrderDuplicatesAndFormatting() {
+-        val other = math.copy(examTime = "14:00-16:00", location = "主楼C-201")
+-        val formatted = math.copy(
+-            examDate = " ２０２６年１月８日 ",
+-            examTime = "9：00 ～ 11：00",
+-            location = "主楼Ｂ－205　",
+-            seatNumber = "037",
+-        )
+-        assertTrue(ExamCountdown.changes(listOf(math, other), listOf(other, formatted, math), now).isEmpty())
+-        assertEquals(
+-            listOf("高等数学：考场 主楼C-201 → 主楼C-301，座位 37 → 38"),
+-            ExamCountdown.changes(listOf(math, other), listOf(other.copy(location = "主楼C-301", seatNumber = "38"), math), now),
+-        )
+-    }
+-
+-    @Test
+-    fun initialSnapshotDropsPartialCopiesButKeepsDistinctSessions() {
+-        val partial = math.copy(examTime = "", location = "", seatNumber = "")
+-        val other = math.copy(examTime = "14:00-16:00", location = "主楼C-201")
+-        val first = requireNotNull(ExamCountdown.compare(null, listOf(partial, other, math), now))
+-
+-        assertEquals(setOf(math, other), first.exams.toSet())
+-        assertTrue(ExamCountdown.changes(first.exams, listOf(math, other), now).isEmpty())
+-    }
+-
+-    @Test
+-    fun missingFieldsKeepKnownValuesUntilTheSourceRecovers() {
+-        val partial = math.copy(courseCode = "", examDate = "", examTime = "09:00", location = " 未定 ", seatNumber = " ")
+-        val observation = requireNotNull(ExamCountdown.compare(listOf(math), listOf(partial), now))
+-        assertEquals(listOf(math), observation.exams)
+-        assertTrue(observation.changes.isEmpty())
+-        assertTrue(ExamCountdown.changes(observation.exams, listOf(math), now).isEmpty())
+-
+-        val unassigned = math.copy(location = " ", seatNumber = "待定")
+-        assertTrue(ExamCountdown.changes(listOf(unassigned), listOf(unassigned.copy(location = "未定", seatNumber = "")), now).isEmpty())
+-        assertEquals(
+-            listOf("高等数学：考场 未定 → 主楼B-205，座位 未定 → 37"),
+-            ExamCountdown.changes(listOf(unassigned), listOf(math), now),
+-        )
+-    }
+-
+-    @Test
+-    fun incompleteRowCannotPickBetweenMultipleSessions() {
+-        val other = math.copy(examTime = "14:00-16:00", location = "主楼C-201")
+-        val partial = math.copy(examTime = "", location = "", seatNumber = "")
+-        assertEquals(null, ExamCountdown.compare(listOf(math, other), listOf(partial), now))
+-        assertEquals(null, ExamCountdown.compare(listOf(math), listOf(ExamItem()), now))
+-    }
+-
+-    @Test
+-    fun dateAndTimeChangesStillReportForOneOfSeveralSessions() {
+-        val other = math.copy(examDate = "2026-01-09", examTime = "14:00-16:00", location = "主楼C-201")
+-        val rescheduled = other.copy(examDate = "2026-01-10", examTime = "15:00-17:00")
+-        assertEquals(
+-            listOf("高等数学：日期 2026-01-09 → 2026-01-10，时间 14:00-16:00 → 15:00-17:00"),
+-            ExamCountdown.changes(listOf(math, other), listOf(rescheduled, math), now),
+-        )
+-    }
+-}
++}
+\ No newline at end of file
+diff --git a/shared/model/src/jvmMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.jvm.kt b/shared/model/src/jvmMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.jvm.kt
+index df30707f..a1cd8e7b 100644
+--- a/shared/model/src/jvmMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.jvm.kt
++++ b/shared/model/src/jvmMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.jvm.kt
+@@ -28,9 +28,9 @@ private const val REPLACE_ATTEMPTS = 5
+ /** 普通和安全存储工厂共用同一个文件实例；以实际路径为键，而非工厂名。 */
+ fun jvmFileKeyValueStore(file: File): KeyValueStore = storeFor(file)
+ 
+-private fun storeFor(file: File, retainCorruptCopy: Boolean = true): JvmFileKeyValueStore {
++private fun storeFor(file: File): JvmFileKeyValueStore {
+     val canonical = file.canonicalFile
+-    return stores.computeIfAbsent(canonical) { JvmFileKeyValueStore(it, retainCorruptCopy) }
++    return stores.computeIfAbsent(canonical) { JvmFileKeyValueStore(it) }
+ }
+ 
+ /** 保留现有句柄的同一把锁和内存状态，避免删除后重新打开产生第二个快照。 */
+@@ -48,10 +48,7 @@ fun wipeJvmFileKeyValueStore(file: File) {
+ }
+ 
+ /** Properties 文件格式不变。凭据保护由上层包装器负责。 */
+-internal class JvmFileKeyValueStore(
+-    private val file: File,
+-    private val retainCorruptCopy: Boolean = true,
+-) : KeyValueStore {
++internal class JvmFileKeyValueStore(private val file: File) : KeyValueStore {
+     private val lock = Any()
+     /** 原件读不出来又没能留底时为 false：宁可不写，也不拿空表盖掉原件。 */
+     private var writable = true
+@@ -65,21 +62,12 @@ internal class JvmFileKeyValueStore(
+             file.inputStream().use { loaded.load(it) }
+         } catch (e: Exception) {
+             loaded.clear()
+-            val recovered = StoreWriteGate.allowsWrites && runCatching {
+-                if (retainCorruptCopy) {
+-                    Files.move(file.toPath(), file.toPath().resolveSibling("${file.name}.corrupt"),
+-                        StandardCopyOption.REPLACE_EXISTING)
+-                } else {
+-                    Files.deleteIfExists(file.toPath())
+-                }
++            val kept = StoreWriteGate.allowsWrites && runCatching {
++                Files.move(file.toPath(), file.toPath().resolveSibling("${file.name}.corrupt"),
++                    StandardCopyOption.REPLACE_EXISTING)
+             }.isSuccess
+-            if (!recovered) writable = false
+-            val action = when {
+-                !recovered -> "本次不写入"
+-                retainCorruptCopy -> "已另存为 .corrupt"
+-                else -> "已清除损坏缓存"
+-            }
+-            Log.w("KeyValueStore", "${file.name} 读取失败，$action", e)
++            if (!kept) writable = false
++            Log.w("KeyValueStore", "${file.name} 读取失败，${if (kept) "已另存为 .corrupt" else "本次不写入"}", e)
+         }
+         return loaded
+     }
+@@ -137,11 +125,6 @@ internal class JvmFileKeyValueStore(
+         if (value == null) it.remove(key) else it.setProperty(key, value)
+     }
+ 
+-    override fun putStringDurably(key: String, value: String?) = synchronized(lock) {
+-        check(StoreWriteGate.allowsWrites && writable) { "偏好存储不可写" }
+-        putString(key, value)
+-    }
+-
+     override fun getBoolean(key: String, default: Boolean): Boolean =
+         getString(key)?.toBooleanStrictOrNull() ?: default
+ 
+@@ -162,14 +145,7 @@ internal class JvmFileKeyValueStore(
+ 
+     override fun contains(key: String): Boolean = synchronized(lock) { props.containsKey(key) }
+ 
+-    override fun keys(): Set<String> = synchronized(lock) {
+-        if (!retainCorruptCopy && !writable && StoreWriteGate.allowsWrites) {
+-            writable = true
+-            props = load()
+-        }
+-        check(retainCorruptCopy || writable) { "无法读取或清除损坏的缓存" }
+-        props.stringPropertyNames().toSet()
+-    }
++    override fun keys(): Set<String> = synchronized(lock) { props.stringPropertyNames().toSet() }
+ 
+     override fun clear() = mutate { it.clear() }
+ 
+@@ -182,8 +158,8 @@ internal class JvmFileKeyValueStore(
+     }
+ }
+ 
+-actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore =
+-    storeFor(File(keyValueStoreRoot(), "$name.properties"), retainCorruptCopy)
++actual fun keyValueStore(name: String): KeyValueStore =
++    jvmFileKeyValueStore(File(keyValueStoreRoot(), "$name.properties"))
+ 
+ /** 仅测试用：直接从磁盘读取，不经过生产实例缓存。 */
+ internal fun newJvmFileKeyValueStore(name: String): KeyValueStore =
+diff --git a/shared/model/src/jvmTest/kotlin/com/xjtu/toolbox/platform/KeyValueStoreJvmTest.kt b/shared/model/src/jvmTest/kotlin/com/xjtu/toolbox/platform/KeyValueStoreJvmTest.kt
+index 9e680d92..5610ee97 100644
+--- a/shared/model/src/jvmTest/kotlin/com/xjtu/toolbox/platform/KeyValueStoreJvmTest.kt
++++ b/shared/model/src/jvmTest/kotlin/com/xjtu/toolbox/platform/KeyValueStoreJvmTest.kt
+@@ -84,18 +84,6 @@ class KeyValueStoreJvmTest {
+         assertEquals("old", newJvmFileKeyValueStore("failed_write").getString("k"))
+     }
+ 
+-    @Test
+-    fun disposableCacheDiscardsUnreadableDataWithoutLeavingACopy() = withTempRoot { root ->
+-        val file = File(root, "broken_exam_cache.properties")
+-        file.writeText("k=\\uZZZZ\n")
+-
+-        val store = keyValueStore("broken_exam_cache", retainCorruptCopy = false)
+-        assertTrue(store.keys().isEmpty())
+-        assertTrue(root.listFiles().orEmpty().isEmpty())
+-        store.putStringDurably("k", "fresh")
+-        assertEquals("fresh", newJvmFileKeyValueStore("broken_exam_cache").getString("k"))
+-    }
+-
+     @Test
+     fun unreadableFileIsKeptAsideInsteadOfCrashing() = withTempRoot { root ->
+         val file = File(root, "broken.properties")
+diff --git a/shared/model/src/wasmJsMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.wasmJs.kt b/shared/model/src/wasmJsMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.wasmJs.kt
+index bfadd06d..c852e73b 100644
+--- a/shared/model/src/wasmJsMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.wasmJs.kt
++++ b/shared/model/src/wasmJsMain/kotlin/com/xjtu/toolbox/platform/KeyValueStore.wasmJs.kt
+@@ -66,4 +66,4 @@ private class WebKeyValueStore(private val name: String) : KeyValueStore {
+     }
+ }
+ 
+-actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore = WebKeyValueStore(name)
++actual fun keyValueStore(name: String): KeyValueStore = WebKeyValueStore(name)
 diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
 index a701c951..f1931cc2 100644
 --- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
