@@ -17725,7 +17725,7 @@ index 20bc203e..84ae0b8d 100644
                  horizontalSpacing = 0.dp,
              ) {
 diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt
-index e2cefb91..c1c8fe8d 100644
+index e2cefb91..e9323424 100644
 --- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt
 +++ b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt
 @@ -47,15 +47,14 @@ import coil3.request.ImageRequest
@@ -17776,7 +17776,7 @@ index e2cefb91..c1c8fe8d 100644
 +        scrollBehavior = scrollBehavior,
 +    ) { page ->
 +        val top = page.top
-+        val handled = page.scaffold.withoutTop(glass)
++        val handled = page.scaffold
          Box(
              Modifier
                  .fillMaxSize()
