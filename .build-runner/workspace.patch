@@ -16259,10 +16259,18 @@ index ab459da0..f875e7b8 100644
                  val runner = AgentRunner(registry, host.transport())
  
 diff --git a/feature/attendance/src/commonMain/kotlin/com/xjtu/toolbox/attendance/AttendanceScreen.kt b/feature/attendance/src/commonMain/kotlin/com/xjtu/toolbox/attendance/AttendanceScreen.kt
-index 583b7993..34108857 100644
+index 583b7993..fc289490 100644
 --- a/feature/attendance/src/commonMain/kotlin/com/xjtu/toolbox/attendance/AttendanceScreen.kt
 +++ b/feature/attendance/src/commonMain/kotlin/com/xjtu/toolbox/attendance/AttendanceScreen.kt
-@@ -62,7 +62,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
+@@ -1,5 +1,7 @@
+ package com.xjtu.toolbox.attendance
+ 
++import com.xjtu.toolbox.ui.glass.PageScaffold
++
+ import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+ import com.xjtu.toolbox.ui.glass.tabContentPadding
+ import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+@@ -62,7 +64,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
  import top.yukonga.miuix.kmp.basic.DropdownItem
  import top.yukonga.miuix.kmp.basic.HorizontalDivider
  import top.yukonga.miuix.kmp.basic.Icon
@@ -16271,15 +16279,158 @@ index 583b7993..34108857 100644
  import com.xjtu.toolbox.ui.components.AppSnackbarHost
  import top.yukonga.miuix.kmp.basic.SnackbarHostState
  import top.yukonga.miuix.kmp.basic.Text
-@@ -136,7 +136,7 @@ fun AttendanceScreen(
+@@ -135,74 +137,61 @@ fun AttendanceScreen(
+ 
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
 -    AppPageScaffold(
-+    Scaffold(
-         snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
-         topBar = {
-             GlassTopAppBar(
+-        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "考勤",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-                // 页面放在 App 底栏上时分栏回到顶栏下沿（不在底部叠两排胶囊）
+-                bottomContent = {
+-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
+-                        tabs = listOf("流水", "打卡流水", "统计", "请假"),
+-                        selectedTabIndex = selectedTab,
+-                        onTabSelected = { selectedTab = it },
+-                        visible = state.hasData || !(state.loading || state.error != null),
+-                    )
+-                },
+-                actions = {
+-                    Row(
+-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+-                        verticalAlignment = Alignment.CenterVertically,
++    PageScaffold(
++        title = "考勤",
++        onBack = onBack,
++        actions = {
++            Row(
++                horizontalArrangement = Arrangement.spacedBy(2.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                onOpenIclassface?.let { open ->
++                    CouiToolbarActionButton(onClick = open) {
++                        Icon(Icons.Default.Face, contentDescription = "快速考勤流水（电子班牌刷卡、人脸签到）")
++                    }
++                }
++                if (selectedTab == 3 && source.capabilities.leave) {
++                    CouiToolbarActionButton(onClick = { showForm = true }) {
++                        Icon(Icons.Default.Add, contentDescription = "新建请假")
++                    }
++                }
++                if (state.terms.size > 1 && selectedTab != 3) {
++                    var termMenuOpen by remember { mutableStateOf(false) }
++                    com.xjtu.toolbox.ui.glass.CouiIconMenu(
++                        expanded = termMenuOpen,
++                        onExpandedChange = { termMenuOpen = it },
++                        icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
+                     ) {
+-                        // 快速考勤流水（电子班牌刷卡、人脸签到）：另一个系统的打卡记录，
+-                        // 首页不再单独放入口，改从这里进去，做法照搬成绩页右上角的「成绩报表」。
+-                        // 少了这一档（`onOpenIclassface == null`）就不画这个图标：点了会落到降级页的
+-                        // 按钮不摆出来（见那个参数的 KDoc）。
+-                        onOpenIclassface?.let { open ->
+-                            CouiToolbarActionButton(onClick = open) {
+-                                Icon(Icons.Default.Face, contentDescription = "快速考勤流水（电子班牌刷卡、人脸签到）")
+-                            }
+-                        }
+-                        if (selectedTab == 3 && source.capabilities.leave) {
+-                            CouiToolbarActionButton(onClick = { showForm = true }) {
+-                                Icon(Icons.Default.Add, contentDescription = "新建请假")
+-                            }
+-                        }
+-                        // 学期在右上角切一次，四个分栏共用；请假不分学期，那一栏不摆
+-                        if (state.terms.size > 1 && selectedTab != 3) {
+-                            var termMenuOpen by remember { mutableStateOf(false) }
+-                            com.xjtu.toolbox.ui.glass.CouiIconMenu(
+-                                expanded = termMenuOpen,
+-                                onExpandedChange = { termMenuOpen = it },
+-                                icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
+-                            ) {
+-                                state.terms.forEach { term ->
+-                                    option(term.name, selected = term.bh == state.termBh) { vm.selectTerm(term.bh) }
+-                                }
+-                            }
++                        state.terms.forEach { term ->
++                            option(term.name, selected = term.bh == state.termBh) { vm.selectTerm(term.bh) }
+                         }
+                     }
+-                },
++                }
++            }
++        },
++        bottomContent = {
++            com.xjtu.toolbox.ui.components.DockedPageTabs(
++                tabs = listOf("流水", "打卡流水", "统计", "请假"),
++                selectedTabIndex = selectedTab,
++                onTabSelected = { selectedTab = it },
++                visible = state.hasData || !(state.loading || state.error != null),
+             )
+-        }
+-    ) { padding ->
+-        // 内容铺到顶栏下面；各列表自己把 glassTop 放进 contentPadding
+-        val glassTop = padding.glassTop(glass)
++        },
++        scrollBehavior = scrollBehavior,
++        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
++    ) { page ->
++        // 内容铺到顶栏下面；各列表自己把 page.top 放进 contentPadding
+         when {
+             state.loading && !state.hasData && state.error == null -> {
+                 FullPageState(
+-                    Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+-                    contentPadding = PaddingValues(top = glassTop)
++                    Modifier.fillMaxSize(),
++                    contentPadding = PaddingValues(top = page.top)
+                 ) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 6, rowHeight = 88.dp) }
+             }
+             state.error != null && !state.hasData -> {
+                 FullPageState(
+-                    Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+-                    contentPadding = PaddingValues(top = glassTop)
++                    Modifier.fillMaxSize(),
++                    contentPadding = PaddingValues(top = page.top)
+                 ) { ErrorState(message = state.error.orEmpty(), onRetry = { vm.load() }, modifier = Modifier.fillMaxSize()) }
+             }
+             else -> com.xjtu.toolbox.ui.components.PageBottomTabsHost(
+@@ -215,8 +204,8 @@ fun AttendanceScreen(
+                     isRefreshing = state.refreshing,
+                     onRefresh = { vm.load(fromPull = true) },
+                     scrollBehavior = scrollBehavior,
+-                    topPadding = glassTop,
+-                    modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
++                    topPadding = page.top,
++                    modifier = Modifier.fillMaxSize(),
+                 ) {
+                     // 宽屏记录分两三列铺开（见 AdaptiveCardGrid）
+                     AppTabPager(
+@@ -226,9 +215,9 @@ fun AttendanceScreen(
+                         modifier = Modifier.fillMaxSize(),
+                     ) { tab ->
+                         when (tab) {
+-                            0 -> RecordList(state.records, glassTop)
+-                            1 -> StreamList(state.streams, source.capabilities.streams, glassTop)
+-                            2 -> StatList(state.stats, source.capabilities.stats, glassTop)
++                            0 -> RecordList(state.records, page.top)
++                            1 -> StreamList(state.streams, source.capabilities.streams, page.top)
++                            2 -> StatList(state.stats, source.capabilities.stats, page.top)
+                             else -> LeaveList(
+                                 leaves = state.leaves,
+                                 error = state.leaveError,
+@@ -236,7 +225,7 @@ fun AttendanceScreen(
+                                 onOpen = { detail = it },
+                                 onWithdraw = { pendingAction = LeaveAction.WITHDRAW to it },
+                                 onCancel = { pendingAction = LeaveAction.CANCEL to it },
+-                                topPadding = glassTop,
++                                topPadding = page.top,
+                             )
+                         }
+                     }
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/bus/BusScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/bus/BusScreen.kt
 index 5e1e78e3..3ef5bd72 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/bus/BusScreen.kt
@@ -16343,7 +16494,7 @@ index 5e1e78e3..3ef5bd72 100644
                      ) {
                          if (!twoPane) {
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt
-index 559f2c36..eff22dbc 100644
+index 559f2c36..00bfbaf2 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt
 @@ -1,7 +1,6 @@
@@ -16354,6 +16505,15 @@ index 559f2c36..eff22dbc 100644
  import androidx.compose.material.icons.automirrored.filled.MenuBook
  import com.xjtu.toolbox.ui.glass.tabContentPadding
  import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+@@ -54,7 +53,7 @@ import com.xjtu.toolbox.ui.components.LoadingState
+ import com.xjtu.toolbox.ui.components.MeshBackground
+ import com.xjtu.toolbox.ui.components.appCardShadow
+ import com.xjtu.toolbox.ui.components.enterOnce
+-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.glass.followTopBar
+ import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
+ import com.xjtu.toolbox.util.todayOnCampus
 @@ -75,7 +74,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
  import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
  import top.yukonga.miuix.kmp.basic.ListPopupColumn
@@ -16363,7 +16523,7 @@ index 559f2c36..eff22dbc 100644
  import top.yukonga.miuix.kmp.basic.SnackbarDuration
  import com.xjtu.toolbox.ui.components.AppSnackbarHost
  import top.yukonga.miuix.kmp.basic.SnackbarHostState
-@@ -188,16 +187,16 @@ fun CampusCardScreen(
+@@ -188,84 +187,73 @@ fun CampusCardScreen(
      }
      // 这一页自己的采样源：顶栏的 COUI 渐变模糊采它，不用全局的 LocalAppBackdrop
      // （这是二级页，有自己的 Scaffold / 顶栏）。其它平台没有 COUI，返回 null。
@@ -16380,10 +16540,138 @@ index 559f2c36..eff22dbc 100644
      val isWideTop = com.xjtu.toolbox.ui.isWideLayout()
      var wideTab by rememberSaveable { mutableIntStateOf(0) }
 -    AppPageScaffold(
-+    Scaffold(
-         snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
-         topBar = {
-             CouiPageTopAppBar(
+-        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
+-        topBar = {
+-            CouiPageTopAppBar(
+-                title = "校园卡",
+-                color = if (glass) Color.Transparent else MiuixTheme.colorScheme.surface,
+-                largeTitle = "校园卡",
+-                scrollBehavior = scrollBehavior,
+-                pageBackdrop = if (glass) pageBackdrop else null,
+-                navigationIcon = {
+-                    BackButton(onBack)
+-                },
+-                actions = {
+-                    Row(
+-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+-                        verticalAlignment = Alignment.CenterVertically,
+-                    ) {
+-                        // 加餐券：右上角一颗按钮，点开从按钮长成页面（同首页右上角圆钮），气泡是待领 + 待用张数。
+-                        // 宿主没给状态（Web）⇒ 不画
+-                        if (couponStat != null) {
+-                            val stat by produceState<CouponEntryStat?>(null) { value = couponStat.invoke() }
+-                            CouponTopAction(badge = stat?.badge ?: 0, onOpen = onOpenCoupon)
+-                        }
+-                        // 时间范围收进顶栏菜单：它同时作用于概览、流水、分析三栏，是整页的设置，
+-                        // 不该在标签行下面单独占一排胶囊。当前范围由各栏里的小字标出（rangeLabel）。
+-                        Box {
+-                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
+-                            expanded = showRangeMenu,
+-                            onExpandedChange = { showRangeMenu = it },
+-                            icon = { Icon(Icons.Default.DateRange, contentDescription = "时间范围：$rangeLabel") },
+-                        ) {
+-                            TimeRange.entries.filter { it != TimeRange.CUSTOM }.forEach { range ->
+-                                option("近${range.label}", selected = range == vm.timeRange) { vm.selectRange(range) }
+-                            }
+-                            divider()
+-                            val custom = vm.timeRange == TimeRange.CUSTOM
+-                            submenu("自定义", summary = rangeLabel.takeIf { custom }) {
+-                                quickRanges(todayOnCampus()).forEach { (label, dates) ->
+-                                    option(label, selected = custom && vm.range == dates) {
+-                                        vm.selectCustomRange(dates.first, dates.second)
+-                                    }
+-                                }
+-                                divider()
+-                                option("选择日期…") { showCustomRange = true }
++    PageScaffold(
++        title = "校园卡",
++        largeTitle = "校园卡",
++        navigationIcon = {
++            BackButton(onBack)
++        },
++        actions = {
++            Row(
++                horizontalArrangement = Arrangement.spacedBy(2.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                if (couponStat != null) {
++                    val stat by produceState<CouponEntryStat?>(null) { value = couponStat.invoke() }
++                    CouponTopAction(badge = stat?.badge ?: 0, onOpen = onOpenCoupon)
++                }
++                Box {
++                com.xjtu.toolbox.ui.glass.CouiIconMenu(
++                    expanded = showRangeMenu,
++                    onExpandedChange = { showRangeMenu = it },
++                    icon = { Icon(Icons.Default.DateRange, contentDescription = "时间范围：$rangeLabel") },
++                ) {
++                    TimeRange.entries.filter { it != TimeRange.CUSTOM }.forEach { range ->
++                        option("近${range.label}", selected = range == vm.timeRange) { vm.selectRange(range) }
++                    }
++                    divider()
++                    val custom = vm.timeRange == TimeRange.CUSTOM
++                    submenu("自定义", summary = rangeLabel.takeIf { custom }) {
++                        quickRanges(todayOnCampus()).forEach { (label, dates) ->
++                            option(label, selected = custom && vm.range == dates) {
++                                vm.selectCustomRange(dates.first, dates.second)
+                             }
+                         }
++                        divider()
++                        option("选择日期…") { showCustomRange = true }
+                     }
+-                    }
+-                },
+-                // 换时间范围时的进度条留在顶栏下沿；页面放在 App 底栏上时分栏标签也回到这里
+-                bottomContent = {
+-                    val showTabs = !(cardInfo == null && transactions.isEmpty() &&
+-                        (vm.isLoading || vm.errorMessage != null))
+-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
+-                        tabs = if (isWideTop) listOf("流水", "分析") else listOf("概览", "流水", "分析"),
+-                        selectedTabIndex = if (isWideTop) wideTab else selectedTab,
+-                        onTabSelected = { if (isWideTop) wideTab = it else selectedTab = it },
+-                        visible = showTabs,
+-                    )
+-                    if (vm.isReloadingRange) {
+-                        LinearProgressIndicator(
+-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+-                            height = 2.dp,
+-                        )
+-                    }
+-                },
++                }
++            }
++            }
++        },
++        bottomContent = {
++            val showTabs = !(cardInfo == null && transactions.isEmpty() &&
++                (vm.isLoading || vm.errorMessage != null))
++            com.xjtu.toolbox.ui.components.DockedPageTabs(
++                tabs = if (isWideTop) listOf("流水", "分析") else listOf("概览", "流水", "分析"),
++                selectedTabIndex = if (isWideTop) wideTab else selectedTab,
++                onTabSelected = { if (isWideTop) wideTab = it else selectedTab = it },
++                visible = showTabs,
+             )
++            if (vm.isReloadingRange) {
++                LinearProgressIndicator(
++                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
++                    height = 2.dp,
++                )
++            }
+         },
+-    ) { padding ->
++        scrollBehavior = scrollBehavior,
++        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
++    ) { page ->
+         val rangeDates = vm.range
+         CustomRangeDialog(
+             show = showCustomRange,
+@@ -314,7 +302,6 @@ fun CampusCardScreen(
+                     Modifier
+                         .fillMaxSize()
+                         .then(if (isWide) Modifier else Modifier.readableWidth())
+-                        .nestedScroll(scrollBehavior.nestedScrollConnection)
+                 ) {
+                     AppPullToRefresh(
+                         isRefreshing = isPullRefreshing,
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/coupon/CouponScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/coupon/CouponScreen.kt
 index 4a14257c..767f0d56 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/coupon/CouponScreen.kt
@@ -16565,7 +16853,7 @@ index 5c6a9776..9201ce9f 100644
                  minColumnWidth = 320.dp,
              ) {
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/faculty/FacultyScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/faculty/FacultyScreen.kt
-index 1b4f6da0..d82a47d9 100644
+index 1b4f6da0..c0eedba0 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/faculty/FacultyScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/faculty/FacultyScreen.kt
 @@ -3,8 +3,6 @@
@@ -16586,10 +16874,11 @@ index 1b4f6da0..d82a47d9 100644
  import top.yukonga.miuix.kmp.basic.Surface
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-@@ -124,13 +122,8 @@ fun FacultyScreen(
+@@ -123,34 +121,22 @@ fun FacultyScreen(
+     }
  
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
 -    val narrowDetail = vm.detail.takeIf { !com.xjtu.toolbox.ui.isWideLayout() }
 -    val listAlpha by androidx.compose.animation.core.animateFloatAsState(
 -        if (narrowDetail == null) 1f else 0f, label = "facultyListAlpha",
@@ -16597,11 +16886,64 @@ index 1b4f6da0..d82a47d9 100644
      Box(Modifier.fillMaxSize()) {
 -    AppPageScaffold(
 -        modifier = Modifier.coveredPage(narrowDetail != null).graphicsLayer { alpha = listAlpha },
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "教师主页",
-@@ -327,6 +320,7 @@ fun FacultyScreen(
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "教师主页",
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-            )
+-        }
+-    ) { padding ->
++    PageScaffold(
++        title = "教师主页",
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         // 宽屏：左栏检索 + 列表，右栏常驻详情（点左边的老师直接换右边的内容，不再弹底部弹窗）。
+         // 以前宽屏只是把整页限宽 720dp 居中，列表窄窄一条，两边空着。
+         val isWide = com.xjtu.toolbox.ui.isWideLayout()
+         Row(
+             Modifier
+-                .padding(padding.withoutTop(glass))
+-                .glassSource(glass)
++                
++                
+                 .fillMaxSize()
+                 // 少了这一句 largeTitle 不会随滚动折叠——scrollBehavior 只是被创建、
+                 // 没有任何滚动源喂给它。项目里其他页面都是挂在内容顶层 Column 上。
+-                .nestedScroll(scrollBehavior.nestedScrollConnection)
+         ) {
+         Column(
+             Modifier
+@@ -219,7 +205,7 @@ fun FacultyScreen(
+             LazyColumn(
+                 state = listState,
+                 modifier = Modifier.fillMaxSize().overScrollVertical(),
+-                contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = padding.glassTop(glass), bottom = 24.dp)),
++                contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = padding.page.top, bottom = 24.dp)),
+                 verticalArrangement = Arrangement.spacedBy(8.dp),
+             ) {
+                 item(key = "search") { searchBar() }
+@@ -274,7 +260,7 @@ fun FacultyScreen(
+                             vm = vm,
+                             onOpenUrl = onOpenUrl,
+                             avatar = avatar,
+-                            topPadding = padding.glassTop(glass),
++                            topPadding = padding.page.top,
+                         )
+                     }
+                 } else {
+@@ -283,7 +269,7 @@ fun FacultyScreen(
+                         title = "选一位老师",
+                         subtitle = "点左边任一位老师查看详情",
+                         icon = Icons.Outlined.PersonSearch,
+-                        modifier = Modifier.padding(top = padding.glassTop(glass)),
++                        modifier = Modifier.padding(top = padding.page.top),
+                     )
+                 }
+             }
+@@ -327,6 +313,7 @@ fun FacultyScreen(
  
      // 窄屏的详情是一层子页面：从右侧滑入，返回回到列表原位——列表一直留在下面，滚动位置不动（#550）。
      // 宽屏详情在右栏，不走这里。
@@ -16609,17 +16951,40 @@ index 1b4f6da0..d82a47d9 100644
      var lastDetail by remember { mutableStateOf<FacultyMember?>(null) }
      if (narrowDetail != null) lastDetail = narrowDetail
      com.xjtu.toolbox.platform.BackHandler(enabled = narrowDetail != null) { vm.detail = null }
-@@ -426,7 +420,7 @@ private fun FacultyDetailPage(
-     val glass = rememberPageGlass()
+@@ -423,12 +410,13 @@ private fun FacultyDetailPage(
+ ) {
+     var homepage by remember(member.teacherId) { mutableStateOf(vm.cachedHomepage(member)) }
+     LaunchedEffect(member.teacherId) { homepage = vm.homepage(member) }
+-    val glass = rememberPageGlass()
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      val scroll = rememberScrollState()
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = { GlassTopAppBar(title = member.name, glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
-     ) { padding ->
+-        topBar = { GlassTopAppBar(title = member.name, glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
+-    ) { padding ->
++    PageScaffold(
++        title = member.name,
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
          FacultyDetailBody(
+             shown = member,
+             homepage = homepage,
+@@ -439,10 +427,10 @@ private fun FacultyDetailPage(
+                 .reportScrollToTopBar(scroll, scrollBehavior)
+                 .verticalScroll(scroll)
+                 .overScrollVertical()
+-                .padding(padding.withoutTop(glass))
+-                .glassSource(glass)
++                
++                
+                 .padding(horizontal = 16.dp)
+-                .padding(top = padding.glassTop(glass) + 8.dp, bottom = 24.dp)
++                .padding(top = padding.page.top + 8.dp, bottom = 24.dp)
+                 .navigationBarsPadding(),
+         )
+     }
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/fitness/FitnessScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/fitness/FitnessScreen.kt
-index 3696146a..06ae4b1b 100644
+index 3696146a..2cd9b890 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/fitness/FitnessScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/fitness/FitnessScreen.kt
 @@ -28,12 +28,12 @@ import androidx.compose.runtime.mutableStateOf
@@ -16636,15 +17001,22 @@ index 3696146a..06ae4b1b 100644
  import androidx.compose.ui.unit.dp
  import com.xjtu.toolbox.ui.glass.tabContentPadding
  import com.xjtu.toolbox.auth.LocalAuthExpiry
-@@ -44,6 +44,7 @@ import com.xjtu.toolbox.ui.components.EmptyState
+@@ -44,12 +44,12 @@ import com.xjtu.toolbox.ui.components.EmptyState
  import com.xjtu.toolbox.ui.components.ErrorState
  import com.xjtu.toolbox.ui.components.FullPageState
  import com.xjtu.toolbox.ui.components.LoadingState
 +import com.xjtu.toolbox.ui.components.MeshBackground
  import com.xjtu.toolbox.ui.components.RollingNumberText
  import com.xjtu.toolbox.ui.components.enterOnce
- import com.xjtu.toolbox.ui.glass.GlassTopAppBar
-@@ -60,7 +61,7 @@ import top.yukonga.miuix.kmp.basic.Card
+-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.glass.glassSource
+ import com.xjtu.toolbox.ui.glass.glassTop
+-import com.xjtu.toolbox.ui.glass.rememberPageGlass
+ import com.xjtu.toolbox.ui.glass.withoutTop
+ import com.xjtu.toolbox.ui.isWideLayout
+ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+@@ -60,7 +60,7 @@ import top.yukonga.miuix.kmp.basic.Card
  import top.yukonga.miuix.kmp.basic.CardDefaults
  import top.yukonga.miuix.kmp.basic.HorizontalDivider
  import top.yukonga.miuix.kmp.basic.Icon
@@ -16653,7 +17025,7 @@ index 3696146a..06ae4b1b 100644
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.theme.MiuixTheme
  import top.yukonga.miuix.kmp.utils.overScrollVertical
-@@ -71,15 +72,13 @@ fun FitnessScreen(
+@@ -71,15 +71,13 @@ fun FitnessScreen(
      source: FitnessSource,
      onBack: () -> Unit,
      onScoreLoaded: (FitnessYear, FitnessScore) -> Unit = { _, _ -> },
@@ -16671,7 +17043,7 @@ index 3696146a..06ae4b1b 100644
      var loading by remember { mutableStateOf(true) }
      var isRefreshing by remember { mutableStateOf(false) }
      var error by remember { mutableStateOf<String?>(null) }
-@@ -89,21 +88,13 @@ fun FitnessScreen(
+@@ -89,21 +87,13 @@ fun FitnessScreen(
          error = null
          try {
              years = source.years()
@@ -16694,7 +17066,7 @@ index 3696146a..06ae4b1b 100644
                  val s = result.getOrNull()
                  if (s == null) {
                      lastError = result.exceptionOrNull()?.let { FriendlyError.of(it, "查询体测") }
-@@ -118,17 +109,16 @@ fun FitnessScreen(
+@@ -118,17 +108,16 @@ fun FitnessScreen(
              }
              val chosen = picked ?: fallback
              if (chosen != null) {
@@ -16714,7 +17086,7 @@ index 3696146a..06ae4b1b 100644
          } catch (e: Exception) {
              if (e.isAuthExpiry()) {
                  authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
-@@ -141,13 +131,12 @@ fun FitnessScreen(
+@@ -141,13 +130,12 @@ fun FitnessScreen(
      }
  
      suspend fun selectYear(year: FitnessYear) {
@@ -16729,7 +17101,7 @@ index 3696146a..06ae4b1b 100644
          } catch (e: Exception) {
              if (e.isAuthExpiry()) {
                  authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
-@@ -168,7 +157,6 @@ fun FitnessScreen(
+@@ -168,7 +156,6 @@ fun FitnessScreen(
                  try {
                      score = source.score(year.yearNum)
                      if (year.yearNum == latestYear) score?.let { onScoreLoaded(year, it) }
@@ -16737,25 +17109,71 @@ index 3696146a..06ae4b1b 100644
                  } catch (e: Exception) {
                      if (e.isAuthExpiry()) {
                          authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
-@@ -198,7 +186,7 @@ fun FitnessScreen(
+@@ -196,52 +183,28 @@ fun FitnessScreen(
+ 
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
  
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             GlassTopAppBar(
-                 title = "体测查询",
-@@ -217,7 +205,7 @@ fun FitnessScreen(
-                         ) {
-                             years.forEach { year ->
-                                 option(year.name, selected = year == selectedYear) {
+-        topBar = {
+-            GlassTopAppBar(
+-                title = "体测查询",
+-                // 学年切换收在右上角，当前是哪个学年写在这里
+-                subtitle = selectedYear?.name,
+-                glass = glass,
+-                scrollBehavior = scrollBehavior,
+-                onBack = onBack,
+-                actions = {
+-                    if (years.size > 1) {
+-                        var yearMenuOpen by remember { mutableStateOf(false) }
+-                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
+-                            expanded = yearMenuOpen,
+-                            onExpandedChange = { yearMenuOpen = it },
+-                            icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学年") },
+-                        ) {
+-                            years.forEach { year ->
+-                                option(year.name, selected = year == selectedYear) {
 -                                    if (!loading && !isRefreshing && year != selectedYear) scope.launch { selectYear(year) }
-+                                    scope.launch { selectYear(year) }
-                                 }
-                             }
-                         }
-@@ -251,27 +239,22 @@ fun FitnessScreen(
+-                                }
+-                            }
+-                        }
+-                    }
+-                },
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
++    PageScaffold(
++        title = "体测查询",
++        subtitle = selectedYear?.name,
++        onBack = onBack,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         AppPullToRefresh(
+             isRefreshing = isRefreshing,
+             onRefresh = { scope.launch { refreshCurrent() } },
+             scrollBehavior = scrollBehavior,
+-            topPadding = glassTop,
+-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
++            topPadding = page.top,
++            modifier = Modifier.fillMaxSize(),
+         ) {
+             when {
+-                loading && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
++                loading && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
+                     LoadingState("正在读取体测成绩…", Modifier.fillMaxSize())
+                 }
+-                years.isEmpty() && error != null && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
++                years.isEmpty() && error != null && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
+                     ErrorState("查询失败：$error", onRetry = { scope.launch { loadYears() } }, modifier = Modifier.fillMaxSize())
+                 }
+-                years.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
++                years.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
+                     EmptyState("暂无可查询的体测学年", modifier = Modifier.fillMaxSize())
+                 }
+                 else -> {
+@@ -251,27 +214,22 @@ fun FitnessScreen(
                              if (result.items.isNotEmpty()) {
                                  item {
                                      Card(
@@ -16789,7 +17207,25 @@ index 3696146a..06ae4b1b 100644
                                              }
                                          }
                                      }
-@@ -325,42 +308,104 @@ private fun Throwable.isAuthExpiry(): Boolean =
+@@ -286,7 +244,7 @@ fun FitnessScreen(
+                                 .then(if (wide) Modifier.width(460.dp) else Modifier.weight(1f))
+                                 .fillMaxHeight()
+                                 .overScrollVertical(),
+-                            contentPadding = tabContentPadding(PaddingValues(top = glassTop + 16.dp, bottom = 28.dp)),
++                            contentPadding = tabContentPadding(PaddingValues(top = page.top + 16.dp, bottom = 28.dp)),
+                             verticalArrangement = Arrangement.spacedBy(12.dp)
+                         ) {
+                             score?.let { result ->
+@@ -306,7 +264,7 @@ fun FitnessScreen(
+                         if (wide) {
+                             LazyColumn(
+                                 modifier = Modifier.weight(1f).fillMaxHeight().overScrollVertical(),
+-                                contentPadding = tabContentPadding(PaddingValues(top = glassTop + 16.dp, bottom = 28.dp)),
++                                contentPadding = tabContentPadding(PaddingValues(top = page.top + 16.dp, bottom = 28.dp)),
+                                 verticalArrangement = Arrangement.spacedBy(12.dp)
+                             ) {
+                                 itemsCard()
+@@ -325,42 +283,104 @@ private fun Throwable.isAuthExpiry(): Boolean =
  
  @Composable
  private fun ScoreHero(score: FitnessScore) {
@@ -16920,7 +17356,7 @@ index 3696146a..06ae4b1b 100644
  @Composable
  private fun FitnessItemRow(item: FitnessItem) {
      val accent = when (item.tone.lowercase()) {
-@@ -369,7 +414,7 @@ private fun FitnessItemRow(item: FitnessItem) {
+@@ -369,7 +389,7 @@ private fun FitnessItemRow(item: FitnessItem) {
          else -> MiuixTheme.colorScheme.primary
      }
      Row(
@@ -16929,7 +17365,7 @@ index 3696146a..06ae4b1b 100644
          verticalAlignment = Alignment.CenterVertically
      ) {
          Box(
-@@ -379,19 +424,19 @@ private fun FitnessItemRow(item: FitnessItem) {
+@@ -379,19 +399,19 @@ private fun FitnessItemRow(item: FitnessItem) {
          Text(
              item.name,
              modifier = Modifier.weight(1f),
@@ -17259,10 +17695,19 @@ index 20bc203e..84ae0b8d 100644
                  horizontalSpacing = 0.dp,
              ) {
 diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt
-index e2cefb91..4826f3bb 100644
+index e2cefb91..a4a673e7 100644
 --- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt
 +++ b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt
-@@ -55,7 +55,7 @@ import com.xjtu.toolbox.ui.glass.rememberPageGlass
+@@ -47,15 +47,14 @@ import coil3.request.ImageRequest
+ import coil3.request.crossfade
+ import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.ui.input.nestedscroll.nestedScroll
+-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.glass.LocalTabRoot
+ import com.xjtu.toolbox.ui.glass.glassSource
+ import com.xjtu.toolbox.ui.glass.glassTop
+-import com.xjtu.toolbox.ui.glass.rememberPageGlass
  import com.xjtu.toolbox.ui.glass.withoutTop
  import com.xjtu.toolbox.ui.markdown.IssueRefs
  import top.yukonga.miuix.kmp.basic.Icon
@@ -17271,16 +17716,48 @@ index e2cefb91..4826f3bb 100644
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.theme.MiuixTheme
  import kotlin.time.Clock
-@@ -84,7 +84,7 @@ fun CommunityPage(
+@@ -82,24 +81,14 @@ fun CommunityPage(
+     bottomBar: @Composable () -> Unit = {},
+     content: @Composable (top: Dp) -> Unit,
  ) {
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             CompositionLocalProvider(LocalTabRoot provides (root && LocalTabRoot.current)) {
-                 GlassTopAppBar(
-@@ -271,13 +271,6 @@ fun CommunityTag(text: String, color: Color = MiuixTheme.colorScheme.primary) {
+-        topBar = {
+-            CompositionLocalProvider(LocalTabRoot provides (root && LocalTabRoot.current)) {
+-                GlassTopAppBar(
+-                    title = title,
+-                    glass = glass,
+-                    scrollBehavior = scrollBehavior,
+-                    onBack = onBack,
+-                    actions = actions,
+-                )
+-            }
+-        },
+-        bottomBar = bottomBar,
+-        floatingActionButton = floatingActionButton,
+-    ) { padding ->
+-        val top = padding.glassTop(glass)
++    PageScaffold(
++        title = title,
++        onBack = onBack,
++        actions = actions,
++        scrollBehavior = scrollBehavior,
++    ) { page ->
++        val top = padding.page.top
+         val handled = padding.withoutTop(glass)
+         Box(
+             Modifier
+@@ -107,8 +96,6 @@ fun CommunityPage(
+                 .padding(handled)
+                 // 垫过的声明消费：页里的 imePadding 才不会把底栏 / 导航条再算一遍
+                 .consumeWindowInsets(handled)
+-                .glassSource(glass)
+-                .nestedScroll(scrollBehavior.nestedScrollConnection)
+         ) {
+             CompositionLocalProvider(
+                 LocalCommunityBarScroll provides scrollBehavior,
+@@ -271,13 +258,6 @@ fun CommunityTag(text: String, color: Color = MiuixTheme.colorScheme.primary) {
  @Composable
  fun AdminTag() = CommunityTag("管理员", Color(0xFFE5484D))
  
@@ -18844,6 +19321,44 @@ index dc5ce30f..b75ced8f 100644
                      0 -> JiaocaiSearchContent(
                          source = source,
                          termTextbooks = termTextbooks,
+diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt
+index f2e0c5c4..7fcd0bf1 100644
+--- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt
++++ b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt
+@@ -1,7 +1,7 @@
+ package com.xjtu.toolbox.jiaocai1
+ 
+ 
+-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+ import com.xjtu.toolbox.ui.glass.tabContentPadding
+ import com.xjtu.toolbox.ui.components.BackButton
+@@ -126,19 +126,11 @@ fun Jiaocai1ReaderScreen(
+ 
+ @Composable
+ private fun ReaderShell(title: String, onBack: () -> Unit, body: @Composable () -> Unit) {
+-    Scaffold(
+-        topBar = {
+-            CouiPageTopAppBar(
+-                title = title,
+-                color = MiuixTheme.colorScheme.surface,
+-                pinned = true,
+-                navigationIcon = {
+-                    BackButton(onBack)
+-                }
+-            )
+-        }
+-    ) { padding ->
+-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { body() }
++    PageScaffold(
++        title = title,
++        onBack = onBack,
++    ) { page ->
++        Box(Modifier.fillMaxSize().padding(page.scaffold), contentAlignment = Alignment.Center) { body() }
+     }
+ }
+ 
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
 index a4ebc1e2..d4e05ec9 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
@@ -19456,7 +19971,7 @@ index 17240ef3..b844b787 100644
              val forward = when {
                  targetState is LmsPage.ActivityList && initialState is LmsPage.CourseList -> true
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt
-index 1fe6bd0f..d261769c 100644
+index 1fe6bd0f..acd57bb8 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt
 +++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManagerScreen.kt
 @@ -23,8 +23,6 @@ import androidx.compose.foundation.verticalScroll
@@ -19493,7 +20008,7 @@ index 1fe6bd0f..d261769c 100644
  import androidx.compose.ui.input.nestedscroll.nestedScroll
  import androidx.compose.ui.state.ToggleableState
  import androidx.compose.ui.text.font.FontWeight
-@@ -68,13 +61,6 @@ import com.xjtu.toolbox.ui.glass.tabContentPadding
+@@ -68,21 +61,13 @@ import com.xjtu.toolbox.ui.glass.tabContentPadding
  import com.xjtu.toolbox.platform.BackHandler
  import com.xjtu.toolbox.ui.adaptive.readableWidth
  import com.xjtu.toolbox.ui.components.EmptyState
@@ -19504,10 +20019,20 @@ index 1fe6bd0f..d261769c 100644
 -import kotlinx.coroutines.channels.Channel
 -import kotlinx.coroutines.ensureActive
 -import kotlinx.coroutines.flow.receiveAsFlow
- import com.xjtu.toolbox.ui.glass.GlassTopAppBar
- import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
++import com.xjtu.toolbox.ui.glass.PageScaffold
  import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
-@@ -94,7 +80,7 @@ import top.yukonga.miuix.kmp.basic.Checkbox
+ import com.xjtu.toolbox.ui.glass.glassBarColor
+ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+ import com.xjtu.toolbox.ui.glass.glassSource
+ import com.xjtu.toolbox.ui.glass.glassTop
+-import com.xjtu.toolbox.ui.glass.rememberPageGlass
+ import com.xjtu.toolbox.ui.glass.withoutTop
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.launch
+@@ -94,7 +79,7 @@ import top.yukonga.miuix.kmp.basic.Checkbox
  import top.yukonga.miuix.kmp.basic.Icon
  import top.yukonga.miuix.kmp.basic.IconButton
  import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -19516,7 +20041,7 @@ index 1fe6bd0f..d261769c 100644
  import top.yukonga.miuix.kmp.basic.Surface
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.basic.TextButton
-@@ -121,43 +107,20 @@ fun DownloadManagerScreen(
+@@ -121,43 +106,20 @@ fun DownloadManagerScreen(
      dirInfo: DownloadDirInfo,
      files: DownloadedFilesHost? = null,
      onPlayTask: ((DownloadTask) -> Unit)? = null,
@@ -19570,9 +20095,11 @@ index 1fe6bd0f..d261769c 100644
  
      // 显示下载目录信息弹窗
      val showDirInfo = remember { mutableStateOf(false) }
-@@ -169,63 +132,47 @@ fun DownloadManagerScreen(
+@@ -167,188 +129,71 @@ fun DownloadManagerScreen(
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt。
      // 批量管理模式下换成 COUI 钉死的小标题顶栏，同样要玻璃化。
-     val glass = rememberPageGlass()
+-    val glass = rememberPageGlass()
  
 -    // 两个来源独立发布，单个来源内部合并高频刷新，避免旧快照覆盖新结果。
 -    val taskRefreshes = remember(host, accountId) { Channel<Unit>(Channel.CONFLATED) }
@@ -19655,49 +20182,154 @@ index 1fe6bd0f..d261769c 100644
      }
  
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             if (isCleanupMode) {
-                 // 批量模式和普通模式同一种 COUI 大标题折叠顶栏，共用一份滚动行为
-@@ -235,7 +182,7 @@ fun DownloadManagerScreen(
-                     pageBackdrop = couiPageBackdropFor(glass),
-                     scrollBehavior = scrollBehavior,
-                     navigationIcon = {
+-        topBar = {
+-            if (isCleanupMode) {
+-                // 批量模式和普通模式同一种 COUI 大标题折叠顶栏，共用一份滚动行为
+-                CouiPageTopAppBar(
+-                    title = "批量管理",
+-                    color = glassBarColor(glass),
+-                    pageBackdrop = couiPageBackdropFor(glass),
+-                    scrollBehavior = scrollBehavior,
+-                    navigationIcon = {
 -                        CouiToolbarActionButton(onClick = ::leaveCleanupMode) {
-+                        CouiToolbarActionButton(onClick = { isCleanupMode = false }) {
-                             Icon(Icons.Default.Close, contentDescription = "取消清理")
-                         }
-                     },
-@@ -328,17 +275,21 @@ fun DownloadManagerScreen(
-                         Spacer(Modifier.height(10.dp))
-                         Button(
-                             onClick = {
+-                            Icon(Icons.Default.Close, contentDescription = "取消清理")
+-                        }
+-                    },
+-                    actions = {
+-                        // 全选覆盖两类数据源：回放任务（存储）+ 文件类下载（宿主登记表）
+-                        CouiToolbarActionButton(onClick = {
+-                            val allSelected = selectedTaskIds.size == allTasks.size &&
+-                                selectedFileUris.size == fileDownloads.size &&
+-                                (allTasks.isNotEmpty() || fileDownloads.isNotEmpty())
+-                            selectedTaskIds.clear()
+-                            selectedFileUris.clear()
+-                            if (!allSelected) {
+-                                selectedTaskIds.addAll(allTasks.map { it.id })
+-                                selectedFileUris.addAll(fileDownloads.map { it.uri })
+-                            }
+-                        }) {
+-                            Icon(Icons.Default.SelectAll, contentDescription = "全选/取消")
+-                        }
+-                    }
+-                )
+-            } else {
+-                GlassTopAppBar(
+-                    title = "下载管理",
+-                    glass = glass,
+-                    scrollBehavior = scrollBehavior,
+-                    onBack = onBack,
+-                    actions = {
+-                        Row(
+-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+-                            verticalAlignment = Alignment.CenterVertically,
+-                        ) {
+-                            // 信息按钮 - 显示下载目录
+-                            CouiToolbarActionButton(onClick = { showDirInfo.value = true }) {
+-                                Icon(Icons.Default.Info, contentDescription = "下载目录信息")
+-                            }
+-                            // 有任何可管理的条目就显示入口。条件不能只看回放任务，
+-                            // 否则只下载过文件的用户进不去批量模式。
+-                            if (allTasks.isNotEmpty() || fileDownloads.isNotEmpty()) {
+-                                CouiToolbarActionButton(onClick = { isCleanupMode = true }) {
+-                                    Icon(Icons.Default.DeleteSweep, contentDescription = "批量管理")
+-                                }
+-                            }
+-                        }
+-                    },
+-                )
+-            }
+-        },
+-        bottomBar = {
+-            val selectedTotal = selectedTaskIds.size + selectedFileUris.size
+-            if (isCleanupMode && selectedTotal > 0) {
+-                var deleteFiles by remember { mutableStateOf(true) }
+-                Surface(
+-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
+-                    color = MiuixTheme.colorScheme.surface,
+-                ) {
+-                    Column(
+-                        Modifier
+-                            .fillMaxWidth()
+-                            .padding(horizontal = 16.dp, vertical = 12.dp)
+-                    ) {
+-                        Row(
+-                            Modifier.fillMaxWidth(),
+-                            verticalAlignment = Alignment.CenterVertically,
+-                        ) {
+-                            Text(
+-                                "已选 $selectedTotal 项",
+-                                style = MiuixTheme.textStyles.body2,
+-                                fontWeight = FontWeight.Medium,
+-                                modifier = Modifier.weight(1f),
+-                            )
+-                            if (selectedTaskIds.isNotEmpty()) {
+-                                Row(
+-                                    modifier = Modifier.clickable { deleteFiles = !deleteFiles },
+-                                    verticalAlignment = Alignment.CenterVertically,
+-                                ) {
+-                                    Checkbox(
+-                                        state = if (deleteFiles) ToggleableState.On else ToggleableState.Off,
+-                                        onClick = { deleteFiles = !deleteFiles },
+-                                        modifier = Modifier.size(20.dp),
+-                                    )
+-                                    Spacer(Modifier.width(6.dp))
+-                                    Text(
+-                                        "同时删除文件",
+-                                        style = MiuixTheme.textStyles.footnote1,
+-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+-                                    )
+-                                }
+-                            }
+-                        }
+-                        Spacer(Modifier.height(10.dp))
+-                        Button(
+-                            onClick = {
 -                                val tasks = selectedTaskIds.toList()
 -                                val records = fileDownloads.filter { it.uri in selectedFileUris }
 -                                val removeFiles = deleteFiles
 -                                deleteDownloads {
 -                                    tasks.forEach { id -> host.deleteTask(id, deleteFile = removeFiles) }
 -                                    records.forEach { files?.delete(it) }
-+                                scope.launch {
-+                                    selectedTaskIds.toList().forEach { id ->
-+                                        host.deleteTask(id, deleteFile = deleteFiles)
-+                                    }
-+                                    // 文件类下载的删除是宿主的事（Android = 删 MediaStore 那条 + 撤销登记）
-+                                    selectedFileUris.toList().forEach { uri ->
-+                                        fileDownloads.firstOrNull { it.uri == uri }?.let { files?.delete(it) }
-+                                    }
-+                                    selectedTaskIds.clear()
-+                                    selectedFileUris.clear()
-+                                    loadTasks()
-                                 }
-                             },
-                             colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
-                             modifier = Modifier.fillMaxWidth(),
+-                                }
+-                            },
+-                            colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
+-                            modifier = Modifier.fillMaxWidth(),
 -                            enabled = !isDeleting,
-                         ) {
-                             Text("删除选中")
-                         }
-@@ -356,51 +307,20 @@ fun DownloadManagerScreen(
+-                        ) {
+-                            Text("删除选中")
+-                        }
++    PageScaffold(
++        title = "下载管理",
++        onBack = onBack,
++        actions = {
++            Row(
++                horizontalArrangement = Arrangement.spacedBy(2.dp),
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                // 信息按钮 - 显示下载目录
++                CouiToolbarActionButton(onClick = { showDirInfo.value = true }) {
++                    Icon(Icons.Default.Info, contentDescription = "下载目录信息")
++                }
++                // 有任何可管理的条目就显示入口。条件不能只看回放任务，
++                // 否则只下载过文件的用户进不去批量模式。
++                if (allTasks.isNotEmpty() || fileDownloads.isNotEmpty()) {
++                    CouiToolbarActionButton(onClick = { isCleanupMode = true }) {
++                        Icon(Icons.Default.DeleteSweep, contentDescription = "批量管理")
+                     }
+                 }
+             }
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
+-        Box(Modifier.padding(padding.withoutTop(glass)).readableWidth().fillMaxSize().glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
++        },
++        scrollBehavior = scrollBehavior,
++    ) { page ->
++        Box(Modifier.readableWidth().fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
+             if (allTasks.isEmpty() && fileDownloads.isEmpty()) {
+                 EmptyState(
+                     title = "还没下载过东西",
+@@ -356,51 +201,20 @@ fun DownloadManagerScreen(
                      modifier = Modifier.align(Alignment.Center),
                  )
              } else {
@@ -19743,8 +20375,9 @@ index 1fe6bd0f..d261769c 100644
                  LazyColumn(
                      Modifier.fillMaxSize().overScrollVertical(),
 -                    state = listState,
+-                    contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = glassTop, bottom = 24.dp)),
 +                    state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior),
-                     contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = glassTop, bottom = 24.dp)),
++                    contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = page.top, bottom = 24.dp)),
                      verticalArrangement = Arrangement.spacedBy(8.dp),
                  ) {
 -                    if (showGlobalControls) {
@@ -19752,7 +20385,7 @@ index 1fe6bd0f..d261769c 100644
                          item(key = "global_controls") {
                              GlobalControls(
                                  stats = stats!!,
-@@ -412,57 +332,40 @@ fun DownloadManagerScreen(
+@@ -412,57 +226,40 @@ fun DownloadManagerScreen(
  
                      if (allTasks.isNotEmpty()) {
                          item(key = "replay_title") {
@@ -19841,7 +20474,7 @@ index 1fe6bd0f..d261769c 100644
                          }
                      }
  
-@@ -470,34 +373,28 @@ fun DownloadManagerScreen(
+@@ -470,34 +267,28 @@ fun DownloadManagerScreen(
                          val records = groupedDownloads[category].orEmpty()
                          if (records.isEmpty()) return@forEach
                          item(key = "${category}_title") {
@@ -19897,7 +20530,7 @@ index 1fe6bd0f..d261769c 100644
                          }
                      }
                  }
-@@ -510,109 +407,30 @@ fun DownloadManagerScreen(
+@@ -510,109 +301,30 @@ fun DownloadManagerScreen(
  
              // 「没做成」那一句（见 [DownloadsHost.notices]）
              DownloadNoticeDialog(message = notice, onDismiss = { notice = null })
@@ -21757,10 +22390,24 @@ index 0372c27c..6ab929d3 100644
      }
  }
 diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/calendar/SchoolCalendarScreen.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/calendar/SchoolCalendarScreen.kt
-index 43744b9a..33ba3e0f 100644
+index 43744b9a..a682cd7f 100644
 --- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/calendar/SchoolCalendarScreen.kt
 +++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/calendar/SchoolCalendarScreen.kt
-@@ -70,7 +70,7 @@ import kotlin.math.roundToInt
+@@ -55,12 +55,11 @@ import com.xjtu.toolbox.ui.components.BackButton
+ import com.xjtu.toolbox.ui.components.HeroMesh
+ import com.xjtu.toolbox.ui.components.RollingNumberText
+ import com.xjtu.toolbox.ui.components.enterOnce
+-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
+ import com.xjtu.toolbox.ui.glass.glassBarColor
+ import com.xjtu.toolbox.ui.glass.glassSource
+ import com.xjtu.toolbox.ui.glass.glassTop
+-import com.xjtu.toolbox.ui.glass.rememberPageGlass
+ import com.xjtu.toolbox.ui.glass.withoutTop
+ import com.xjtu.toolbox.ui.isWideLayout
+ import com.xjtu.toolbox.util.todayOnCampus
+@@ -70,7 +69,7 @@ import kotlin.math.roundToInt
  import kotlinx.datetime.LocalDate
  import top.yukonga.miuix.kmp.basic.Card
  import top.yukonga.miuix.kmp.basic.Icon
@@ -21769,15 +22416,107 @@ index 43744b9a..33ba3e0f 100644
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.theme.MiuixTheme
  
-@@ -127,7 +127,7 @@ fun SchoolCalendarScreen(
+@@ -111,7 +110,6 @@ fun SchoolCalendarScreen(
+     val scrollState = rememberLazyListState()
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
+-    val glass = rememberPageGlass()
+ 
+     LaunchedEffect(source) {
+         isLoading = true
+@@ -127,49 +125,40 @@ fun SchoolCalendarScreen(
          isLoading = false
      }
  
 -    AppPageScaffold(
-+    Scaffold(
-         topBar = {
-             CouiPageTopAppBar(
-                 title = "校历",
+-        topBar = {
+-            CouiPageTopAppBar(
+-                title = "校历",
+-                // 学期切换收进右上角了，当前是哪个学期写在这里
+-                subtitle = terms.getOrNull(selectedTermIndex)?.termName.orEmpty(),
+-                color = glassBarColor(glass),
+-                pageBackdrop = couiPageBackdropFor(glass),
+-                actions = {
+-                    if (terms.size > 1) {
+-                        var termMenuOpen by remember { mutableStateOf(false) }
+-                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
+-                            expanded = termMenuOpen,
+-                            onExpandedChange = { termMenuOpen = it },
+-                            icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
+-                        ) {
+-                            terms.forEachIndexed { index, term ->
+-                                option(term.termName, selected = index == selectedTermIndex) {
+-                                    selectedTermIndex = index
+-                                }
+-                            }
++    PageScaffold(
++        title = "校历",
++        subtitle = terms.getOrNull(selectedTermIndex)?.termName.orEmpty(),
++        navigationIcon = {
++            BackButton(onBack)
++        },
++        actions = {
++            if (terms.size > 1) {
++                var termMenuOpen by remember { mutableStateOf(false) }
++                com.xjtu.toolbox.ui.glass.CouiIconMenu(
++                    expanded = termMenuOpen,
++                    onExpandedChange = { termMenuOpen = it },
++                    icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
++                ) {
++                    terms.forEachIndexed { index, term ->
++                        option(term.termName, selected = index == selectedTermIndex) {
++                            selectedTermIndex = index
+                         }
+                     }
+-                },
+-                navigationIcon = {
+-                    // COUI 顶栏自己按 12dp 排导航槽，圆钮视觉边正好落在内容的 16dp 上，不用再补 padding
+-                    BackButton(onBack)
+-                },
+-                scrollBehavior = scrollBehavior
+-            )
+-        }
+-    ) { padding ->
+-        val glassTop = padding.glassTop(glass)
+-        Box(Modifier.padding(padding.withoutTop(glass)).glassSource(glass).fillMaxSize()) {
++                }
++            }
++        },
++        scrollBehavior = scrollBehavior,
++    ) { page ->
++        Box(Modifier.fillMaxSize()) {
+             when {
+                 isLoading -> SkeletonList(
+-                    Modifier.fillMaxSize().padding(top = glassTop)
++                    Modifier.fillMaxSize().padding(top = page.top)
+                         .semantics { contentDescription = "正在加载校历" },
+                     rowHeight = 80.dp,
+                 )
+                 errorMessage != null -> {
+                     Column(
+-                        Modifier.fillMaxSize().padding(top = glassTop).padding(32.dp),
++                        Modifier.fillMaxSize().padding(top = page.top).padding(32.dp),
+                         horizontalAlignment = Alignment.CenterHorizontally,
+                         verticalArrangement = Arrangement.Center,
+                     ) {
+@@ -187,7 +176,7 @@ fun SchoolCalendarScreen(
+                     }
+                 }
+                 terms.isEmpty() -> {
+-                    Box(Modifier.fillMaxSize().padding(top = glassTop), contentAlignment = Alignment.Center) {
++                    Box(Modifier.fillMaxSize().padding(top = page.top), contentAlignment = Alignment.Center) {
+                         Text("暂无校历数据", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                     }
+                 }
+@@ -198,7 +187,7 @@ fun SchoolCalendarScreen(
+                         today = today,
+                         listState = scrollState,
+                         scrollBehavior = scrollBehavior,
+-                        glassTop = glassTop,
++                        page.top = page.top,
+                         calendarImage = calendarImage,
+                     )
+                 }
 diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt
 index 77de46b0..1276d762 100644
 --- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleComponents.kt
