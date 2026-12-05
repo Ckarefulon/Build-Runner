@@ -22420,7 +22420,7 @@ index 0372c27c..6ab929d3 100644
      }
  }
 diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/calendar/SchoolCalendarScreen.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/calendar/SchoolCalendarScreen.kt
-index 43744b9a..a682cd7f 100644
+index 43744b9a..02885a1f 100644
 --- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/calendar/SchoolCalendarScreen.kt
 +++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/calendar/SchoolCalendarScreen.kt
 @@ -55,12 +55,11 @@ import com.xjtu.toolbox.ui.components.BackButton
@@ -22543,7 +22543,7 @@ index 43744b9a..a682cd7f 100644
                          listState = scrollState,
                          scrollBehavior = scrollBehavior,
 -                        glassTop = glassTop,
-+                        page.top = page.top,
++                        topPadding = page.top,
                          calendarImage = calendarImage,
                      )
                  }
