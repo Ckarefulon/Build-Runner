@@ -3624,19 +3624,10 @@ index a90581ad..bc37e230 100644
              author = o.str("author"),
              versionCode = o.int("versionCode") ?: 0,
 diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginOverlay.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginOverlay.kt
-index b93c7a3b..03dc31dd 100644
+index b93c7a3b..4e8f7b39 100644
 --- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginOverlay.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginOverlay.kt
-@@ -71,15 +71,14 @@ import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
- import com.xjtu.toolbox.plugin.api.UiEmptyNode
- import com.xjtu.toolbox.plugin.api.UiLoadingNode
- import com.xjtu.toolbox.plugin.api.UiNode
--import com.xjtu.toolbox.ui.glass.GlassTopAppBar
-+import com.xjtu.toolbox.ui.glass.PageScaffold
- import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
- import com.xjtu.toolbox.ui.glass.glassSource
--import com.xjtu.toolbox.ui.glass.rememberPageGlass
- import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
+@@ -79,7 +79,7 @@ import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
  import com.xjtu.toolbox.ui.glass.tabContentPadding
  import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.withContext
@@ -3645,166 +3636,15 @@ index b93c7a3b..03dc31dd 100644
  import top.yukonga.miuix.kmp.theme.MiuixTheme
  import top.yukonga.miuix.kmp.utils.overScrollVertical
  
-@@ -171,7 +170,6 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
-     val context = LocalContext.current
-     val manager = remember { PluginManager.get(context) }
-     val uriHandler = LocalUriHandler.current
--    val glass = rememberPageGlass()
-     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-     val mainHandler = remember { Handler(Looper.getMainLooper()) }
-     val scroll = rememberScrollState()
-@@ -237,14 +235,14 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
-         if (page == null) {
-             onDispose { }
-         } else {
--            page.page.attachInvalidator { mainHandler.post { tick++ } }
--            page.page.onStart()
--            page.page.onResume()
-+            page.attachInvalidator { mainHandler.post { tick++ } }
-+            page.onStart()
-+            page.onResume()
-             onDispose {
--                page.page.attachInvalidator(null)
--                page.page.onPause()
--                page.page.onStop()
--                page.page.onDestroy()
-+                page.attachInvalidator(null)
-+                page.onPause()
-+                page.onStop()
-+                page.onDestroy()
-             }
-         }
-     }
-@@ -271,66 +269,58 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
+@@ -271,7 +271,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
      }
  
      Box(Modifier.fillMaxSize()) {
 -        AppPageScaffold(
--            topBar = {
--                GlassTopAppBar(
--                    title = title,
--                    glass = glass,
--                    scrollBehavior = scrollBehavior,
--                    onBack = onBack,
--                    actions = {
--                        // 「加到主页 / 已在主页」：这一页在清单里允许当快捷方式（默认允许）才出现。
--                        // 加过就是对号，点一下问要不要移除；没加是加号，点一下问要不要加。
--                        val pageMeta = pages.firstOrNull { it.id == currentPageId }
--                        if (record != null && pageMeta != null && pageMeta.shortcut) {
--                            val service = remember(record, pageMeta) { pluginPageService(record, pageMeta) }
--                            val onHome = rememberOnHome(service.route.id)
--                            var askAdd by remember { mutableStateOf(false) }
--                            var askRemove by remember { mutableStateOf(false) }
--                            CouiToolbarActionButton(
--                                onClick = { if (onHome) askRemove = true else askAdd = true },
--                            ) {
--                                Icon(
--                                    if (onHome) Icons.Default.Check else Icons.Default.Add,
--                                    contentDescription = if (onHome) "已在主页" else "加到主页",
--                                )
--                            }
--                            if (askAdd) {
--                                ConfirmDialog(
--                                    title = "加到主页？",
--                                    summary = "首页的「插件」组里会放一个「${service.title}」的快捷方式。",
--                                    confirm = "添加",
--                                    onConfirm = {
--                                        askAdd = false
--                                        HomeShortcuts.add(context, service)
--                                    },
--                                    onDismiss = { askAdd = false },
--                                )
--                            }
--                            if (askRemove) {
--                                ConfirmDialog(
--                                    title = "从主页移除？",
--                                    summary = "只是去掉首页那一格，插件本身和它的数据都不动。",
--                                    confirm = "移除",
--                                    onConfirm = {
--                                        askRemove = false
--                                        HomeShortcuts.remove(context, service.route.id)
--                                    },
--                                    onDismiss = { askRemove = false },
--                                    danger = true,
--                                )
--                            }
--                        }
--                        // 只有一个页面的插件没什么可导航的，不显示目录按钮
--                        if (pages.size > 1) {
--                            CouiToolbarActionButton(onClick = { navOpen = true }) {
--                                Icon(Icons.Default.Menu, contentDescription = "目录")
--                            }
--                        }
--                    },
--                )
-+        PageScaffold(
-+            title = title,
-+            onBack = onBack,
-+            actions = {
-+                val pageMeta = pages.firstOrNull { it.id == currentPageId }
-+                if (record != null && pageMeta != null && pageMeta.shortcut) {
-+                    val service = remember(record, pageMeta) { pluginPageService(record, pageMeta) }
-+                    val onHome = rememberOnHome(service.route.id)
-+                    var askAdd by remember { mutableStateOf(false) }
-+                    var askRemove by remember { mutableStateOf(false) }
-+                    CouiToolbarActionButton(
-+                        onClick = { if (onHome) askRemove = true else askAdd = true },
-+                    ) {
-+                        Icon(
-+                            if (onHome) Icons.Default.Check else Icons.Default.Add,
-+                            contentDescription = if (onHome) "已在主页" else "加到主页",
-+                        )
-+                    }
-+                    if (askAdd) {
-+                        ConfirmDialog(
-+                            title = "加到主页？",
-+                            summary = "首页的「插件」组里会放一个「${service.title}」的快捷方式。",
-+                            confirm = "添加",
-+                            onConfirm = {
-+                                askAdd = false
-+                                HomeShortcuts.add(context, service)
-+                            },
-+                            onDismiss = { askAdd = false },
-+                        )
-+                    }
-+                    if (askRemove) {
-+                        ConfirmDialog(
-+                            title = "从主页移除？",
-+                            summary = "只是去掉首页那一格，插件本身和它的数据都不动。",
-+                            confirm = "移除",
-+                            onConfirm = {
-+                                askRemove = false
-+                                HomeShortcuts.remove(context, service.route.id)
-+                            },
-+                            onDismiss = { askRemove = false },
-+                            danger = true,
-+                        )
-+                    }
-+                }
-+                if (pages.size > 1) {
-+                    CouiToolbarActionButton(onClick = { navOpen = true }) {
-+                        Icon(Icons.Default.Menu, contentDescription = "目录")
-+                    }
-+                }
-             },
--        ) { padding ->
-+            scrollBehavior = scrollBehavior,
-+        ) { page ->
-             // 只在「加载 → 内容」「内容 → 错误」这种状态切换时淡入淡出。
-             // 插件 invalidate 只是树变了、状态没变，直接更新，不会整页闪一下。
-             val state = when {
-@@ -348,9 +338,9 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
-                     .reportScrollToTopBar(scroll, scrollBehavior)
-                     .verticalScroll(scroll)
-                     .overScrollVertical()
--                    .padding(tabContentPadding(padding))
-+                    .padding(tabContentPadding(page.scaffold))
-                     // 顶栏毛玻璃采样正文
--                    .glassSource(glass)
-+                    
-                     .padding(horizontal = 16.dp, vertical = 8.dp),
-                 verticalArrangement = Arrangement.spacedBy(12.dp),
-             ) {
++        Scaffold(
+             topBar = {
+                 GlassTopAppBar(
+                     title = title,
 diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginRuntime.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginRuntime.kt
 index 3498e8a2..28d47aa9 100644
 --- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginRuntime.kt
