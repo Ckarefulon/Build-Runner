@@ -20323,7 +20323,7 @@ index f2e0c5c4..dadb2024 100644
  }
  
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
-index a4ebc1e2..5afb8d6e 100644
+index a4ebc1e2..c482b87b 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
 +++ b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
 @@ -85,7 +85,7 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
@@ -20367,7 +20367,7 @@ index a4ebc1e2..5afb8d6e 100644
          // 书架 / 全文库
          com.xjtu.toolbox.ui.components.PageBottomTabsHost(
              tabs = listOf("书架", "全文库"),
-@@ -156,10 +149,8 @@ fun Jiaocai1LibraryScreen(
+@@ -156,19 +149,17 @@ fun Jiaocai1LibraryScreen(
          ) {
          Column(
              Modifier
@@ -20379,15 +20379,18 @@ index a4ebc1e2..5afb8d6e 100644
          ) {
              AppTabPager(
                  pageCount = 2,
-@@ -167,7 +158,7 @@ fun Jiaocai1LibraryScreen(
+                 selectedTabIndex = selectedTab,
                  onTabSelected = { selectedTab = it },
                  modifier = Modifier.fillMaxSize(),
-             ) { page ->
+-            ) { page ->
 -                Box(Modifier.fillMaxSize().padding(top = glassTop)) {
+-                    when (page) {
++            ) { tabIndex ->
 +                Box(Modifier.fillMaxSize().padding(top = page.top)) {
-                     when (page) {
++                    when (tabIndex) {
                          0 -> Jiaocai1ShelfContent(vm, images, onOpenBook, onImportPdf)
                          else -> Jiaocai1BrowseContent(vm, images, onOpenBook)
+                     }
 diff --git a/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt b/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt
 index e1568de9..1e44782b 100644
 --- a/feature/jiaocai/src/jvmTest/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1LocalPdfAndDedupTest.kt
