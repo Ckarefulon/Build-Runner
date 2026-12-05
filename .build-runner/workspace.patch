@@ -24311,7 +24311,7 @@ index 8d9751c5..6cd89e19 100644
      fun `最新学期看不到成绩的那行用报表填上，旧学期不动、不加新行`() {
          val older = TermScore("2025-2026-2", "2025-2026学年 第二学期", listOf(
 diff --git a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/EulaScreen.kt b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/EulaScreen.kt
-index 108983db..b262da94 100644
+index 108983db..2efca868 100644
 --- a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/EulaScreen.kt
 +++ b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/EulaScreen.kt
 @@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.*
@@ -24359,7 +24359,7 @@ index 108983db..b262da94 100644
                  .padding(horizontal = 16.dp)
          ) {
 -            Spacer(Modifier.height(8.dp + padding.glassTop(glass)))
-+            Spacer(Modifier.height(8.dp + padding.page.top))
++            Spacer(Modifier.height(8.dp + page.top))
              Text(
                  "请仔细阅读以下条款。继续使用本应用即表示您同意以下全部内容。",
                  style = MiuixTheme.textStyles.body2,
