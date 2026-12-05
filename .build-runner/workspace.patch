@@ -299,16 +299,20 @@ index d03212db..420dcd8f 100644
        - name: 装 Android SDK 37
          run: |
 diff --git a/.gitignore b/.gitignore
-index 61808a23..0316f108 100644
+index 61808a23..205d5227 100644
 --- a/.gitignore
 +++ b/.gitignore
-@@ -65,3 +65,6 @@ plan.md
+@@ -65,3 +65,10 @@ plan.md
  
  # 示例插件的签名私钥（演示用，不进仓库）
  plugin/sample/signing/
 +
-+# ��ʱǨ�ƽű���ֻ�ڱ����ã�
++# 临时迁移脚本（只在本地用）
 +/.migrate/
++
++# SearchDeadCode 的缓存（可达 170MB，只在本机用）
++/.searchdeadcode-cache.json
++
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
 index 96834ee6..f56a4862 100644
 --- a/app/build.gradle.kts
