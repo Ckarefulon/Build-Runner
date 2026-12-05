@@ -5610,10 +5610,10 @@ index 9cae5047..0e06b8ea 100644
  fun Modifier.titleSwipeToSwitch(): Modifier {
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
 new file mode 100644
-index 00000000..cb908d9c
+index 00000000..f94455e6
 --- /dev/null
 +++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/PageScaffold.kt
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,249 @@
 +package com.xjtu.toolbox.ui.glass
 +
 +import androidx.compose.foundation.layout.Box
@@ -5622,8 +5622,10 @@ index 00000000..cb908d9c
 +import androidx.compose.foundation.layout.WindowInsets
 +import androidx.compose.foundation.layout.calculateEndPadding
 +import androidx.compose.foundation.layout.calculateStartPadding
++import androidx.compose.foundation.layout.displayCutout
 +import androidx.compose.foundation.layout.fillMaxSize
 +import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.systemBars
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.CompositionLocalProvider
 +import androidx.compose.runtime.staticCompositionLocalOf
