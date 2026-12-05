@@ -16494,7 +16494,7 @@ index 5e1e78e3..3ef5bd72 100644
                      ) {
                          if (!twoPane) {
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt
-index 559f2c36..00bfbaf2 100644
+index 559f2c36..6cfcff46 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt
 @@ -1,7 +1,6 @@
@@ -16664,6 +16664,27 @@ index 559f2c36..00bfbaf2 100644
          val rangeDates = vm.range
          CustomRangeDialog(
              show = showCustomRange,
+@@ -279,9 +267,9 @@ fun CampusCardScreen(
+         )
+         when {
+             vm.isLoading && cardInfo == null && transactions.isEmpty() ->
+-                LoadingState("正在加载校园卡数据…", Modifier.fillMaxSize().padding(padding))
++                LoadingState("正在加载校园卡数据…", Modifier.fillMaxSize().padding(page.scaffold))
+             vm.errorMessage != null && transactions.isEmpty() && cardInfo == null ->
+-                ErrorState(vm.errorMessage.orEmpty(), { vm.load() }, Modifier.fillMaxSize().padding(padding))
++                ErrorState(vm.errorMessage.orEmpty(), { vm.load() }, Modifier.fillMaxSize().padding(page.scaffold))
+             else -> {
+                 // 内容改成从顶栏下面穿过：不再用 Scaffold 的 padding 把整页
+                 // 往下推，而是让横滑翻页器铺满整个 Box（从 y=0 开始），列表用
+@@ -290,7 +278,7 @@ fun CampusCardScreen(
+                 // 标签行挂在顶栏里（bottomContent），和顶栏一起是一整块玻璃，
+                 // 所以 Scaffold 的 padding 顶部已经连标签行一起算进去了。
+                 // 稳定值：顶栏折叠时不跟着每帧变，否则整页每帧重组；差额由下面的 followTopBar 补位移
+-                val stableTop = com.xjtu.toolbox.ui.glass.rememberStableTopPadding(padding)
++                val stableTop = com.xjtu.toolbox.ui.glass.rememberStableTopPadding(page.scaffold)
+                 val topInset = stableTop.value
+                 val topContentPadding = topInset
+ 
 @@ -314,7 +302,6 @@ fun CampusCardScreen(
                      Modifier
                          .fillMaxSize()
@@ -16672,6 +16693,15 @@ index 559f2c36..00bfbaf2 100644
                  ) {
                      AppPullToRefresh(
                          isRefreshing = isPullRefreshing,
+@@ -328,7 +315,7 @@ fun CampusCardScreen(
+                         topPadding = topContentPadding,
+                         // 采样层和页面底色挂在刷新层外面：挂在内容上的话，内容排在刷新头后面、
+                         // 底色会把刷新头盖住，只从顶栏下沿露出一截。
+-                        modifier = Modifier.fillMaxSize().then(pageSource).followTopBar({ stableTop.value }, padding),
++                        modifier = Modifier.fillMaxSize().then(pageSource).followTopBar({ stableTop.value }, page.scaffold),
+                     ) {
+                         // 横滑切栏（概览/流水/分析），用契约组件 AppTabPager；标签行仍由下面的
+                         // AppSegmentedTabs 负责点击切换，两者共用同一个 selectedTab。
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/coupon/CouponScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/coupon/CouponScreen.kt
 index 4a14257c..767f0d56 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/coupon/CouponScreen.kt
@@ -16853,7 +16883,7 @@ index 5c6a9776..9201ce9f 100644
                  minColumnWidth = 320.dp,
              ) {
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/faculty/FacultyScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/faculty/FacultyScreen.kt
-index 1b4f6da0..c0eedba0 100644
+index 1b4f6da0..6f0a4d61 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/faculty/FacultyScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/faculty/FacultyScreen.kt
 @@ -3,8 +3,6 @@
@@ -16921,7 +16951,7 @@ index 1b4f6da0..c0eedba0 100644
                  state = listState,
                  modifier = Modifier.fillMaxSize().overScrollVertical(),
 -                contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = padding.glassTop(glass), bottom = 24.dp)),
-+                contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = padding.page.top, bottom = 24.dp)),
++                contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = page.top, bottom = 24.dp)),
                  verticalArrangement = Arrangement.spacedBy(8.dp),
              ) {
                  item(key = "search") { searchBar() }
@@ -16930,7 +16960,7 @@ index 1b4f6da0..c0eedba0 100644
                              onOpenUrl = onOpenUrl,
                              avatar = avatar,
 -                            topPadding = padding.glassTop(glass),
-+                            topPadding = padding.page.top,
++                            topPadding = page.top,
                          )
                      }
                  } else {
@@ -16939,7 +16969,7 @@ index 1b4f6da0..c0eedba0 100644
                          subtitle = "点左边任一位老师查看详情",
                          icon = Icons.Outlined.PersonSearch,
 -                        modifier = Modifier.padding(top = padding.glassTop(glass)),
-+                        modifier = Modifier.padding(top = padding.page.top),
++                        modifier = Modifier.padding(top = page.top),
                      )
                  }
              }
@@ -16979,7 +17009,7 @@ index 1b4f6da0..c0eedba0 100644
 +                
                  .padding(horizontal = 16.dp)
 -                .padding(top = padding.glassTop(glass) + 8.dp, bottom = 24.dp)
-+                .padding(top = padding.page.top + 8.dp, bottom = 24.dp)
++                .padding(top = page.top + 8.dp, bottom = 24.dp)
                  .navigationBarsPadding(),
          )
      }
@@ -17695,7 +17725,7 @@ index 20bc203e..84ae0b8d 100644
                  horizontalSpacing = 0.dp,
              ) {
 diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt
-index e2cefb91..a4a673e7 100644
+index e2cefb91..c1c8fe8d 100644
 --- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt
 +++ b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityChrome.kt
 @@ -47,15 +47,14 @@ import coil3.request.ImageRequest
@@ -17716,7 +17746,7 @@ index e2cefb91..a4a673e7 100644
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.theme.MiuixTheme
  import kotlin.time.Clock
-@@ -82,24 +81,14 @@ fun CommunityPage(
+@@ -82,33 +81,21 @@ fun CommunityPage(
      bottomBar: @Composable () -> Unit = {},
      content: @Composable (top: Dp) -> Unit,
  ) {
@@ -17738,17 +17768,18 @@ index e2cefb91..a4a673e7 100644
 -        floatingActionButton = floatingActionButton,
 -    ) { padding ->
 -        val top = padding.glassTop(glass)
+-        val handled = padding.withoutTop(glass)
 +    PageScaffold(
 +        title = title,
 +        onBack = onBack,
 +        actions = actions,
 +        scrollBehavior = scrollBehavior,
 +    ) { page ->
-+        val top = padding.page.top
-         val handled = padding.withoutTop(glass)
++        val top = page.top
++        val handled = page.scaffold.withoutTop(glass)
          Box(
              Modifier
-@@ -107,8 +96,6 @@ fun CommunityPage(
+                 .fillMaxSize()
                  .padding(handled)
                  // 垫过的声明消费：页里的 imePadding 才不会把底栏 / 导航条再算一遍
                  .consumeWindowInsets(handled)
@@ -19322,7 +19353,7 @@ index dc5ce30f..b75ced8f 100644
                          source = source,
                          termTextbooks = termTextbooks,
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt
-index f2e0c5c4..7fcd0bf1 100644
+index f2e0c5c4..17e3c2db 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt
 +++ b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt
 @@ -1,7 +1,7 @@
@@ -19359,6 +19390,15 @@ index f2e0c5c4..7fcd0bf1 100644
      }
  }
  
+@@ -248,7 +240,7 @@ private fun ReaderContent(
+         Box(
+             Modifier
+                 .fillMaxSize()
+-                .padding(padding.withoutTop(glass))
++                .padding(page.scaffold.withoutTop(glass))
+                 .glassSource(glass)
+                 .background(MiuixTheme.colorScheme.surfaceVariant)
+         ) {
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
 index a4ebc1e2..d4e05ec9 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1Screen.kt
