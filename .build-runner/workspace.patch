@@ -14264,7 +14264,7 @@ index 9805de04..032900d4 100644
      fun markSeen(kind: ReminderKind, ids: Collection<String>) = synchronized(LOCK) {
          if (ids.isEmpty()) return@synchronized
 diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
-index a803e6bc..a3745b78 100644
+index a803e6bc..c294a889 100644
 --- a/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
 +++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
 @@ -71,11 +71,10 @@ import com.xjtu.toolbox.ui.components.FullPageState
@@ -14348,24 +14348,6 @@ index a803e6bc..a3745b78 100644
                      }
                  }
              }
-@@ -179,7 +173,7 @@ fun SsActivityScreen(
- @Composable
- private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: androidx.compose.ui.unit.Dp) {
-     val listState = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState()
--    LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = listState, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-+    LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = listState, contentPadding = page.scaffold, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-         item(key = "search") {
-             Column {
-                 TextField(
-@@ -246,7 +240,7 @@ private fun MineList(vm: SsActivityViewModel, padding: PaddingValues, glassTop:
-             LazyColumn(
-                 Modifier.fillMaxSize().overScrollVertical(),
-                 state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
--                contentPadding = padding,
-+                contentPadding = page.scaffold,
-                 verticalArrangement = Arrangement.spacedBy(10.dp),
-             ) {
-                 itemsIndexed(mine, key = { index, _ -> keys[index] }) { _, m ->
 diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/ProjectStory.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/ProjectStory.kt
 index b70bfd48..711bf724 100644
 --- a/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/ProjectStory.kt
