@@ -3624,7 +3624,7 @@ index a90581ad..bc37e230 100644
              author = o.str("author"),
              versionCode = o.int("versionCode") ?: 0,
 diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginOverlay.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginOverlay.kt
-index b93c7a3b..68944d49 100644
+index b93c7a3b..03dc31dd 100644
 --- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginOverlay.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginOverlay.kt
 @@ -71,15 +71,14 @@ import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
@@ -3653,6 +3653,28 @@ index b93c7a3b..68944d49 100644
      val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
      val mainHandler = remember { Handler(Looper.getMainLooper()) }
      val scroll = rememberScrollState()
+@@ -237,14 +235,14 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
+         if (page == null) {
+             onDispose { }
+         } else {
+-            page.page.attachInvalidator { mainHandler.post { tick++ } }
+-            page.page.onStart()
+-            page.page.onResume()
++            page.attachInvalidator { mainHandler.post { tick++ } }
++            page.onStart()
++            page.onResume()
+             onDispose {
+-                page.page.attachInvalidator(null)
+-                page.page.onPause()
+-                page.page.onStop()
+-                page.page.onDestroy()
++                page.attachInvalidator(null)
++                page.onPause()
++                page.onStop()
++                page.onDestroy()
+             }
+         }
+     }
 @@ -271,66 +269,58 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
      }
  
@@ -3771,9 +3793,12 @@ index b93c7a3b..68944d49 100644
              // 只在「加载 → 内容」「内容 → 错误」这种状态切换时淡入淡出。
              // 插件 invalidate 只是树变了、状态没变，直接更新，不会整页闪一下。
              val state = when {
-@@ -350,7 +340,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
+@@ -348,9 +338,9 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
+                     .reportScrollToTopBar(scroll, scrollBehavior)
+                     .verticalScroll(scroll)
                      .overScrollVertical()
-                     .padding(tabContentPadding(padding))
+-                    .padding(tabContentPadding(padding))
++                    .padding(tabContentPadding(page.scaffold))
                      // 顶栏毛玻璃采样正文
 -                    .glassSource(glass)
 +                    
@@ -3961,7 +3986,7 @@ index 2bcb7db8..00000000
 -    put("error", reason)
 -}.toString()
 diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginWebScreen.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginWebScreen.kt
-index f508c4a3..700426e1 100644
+index f508c4a3..b273015f 100644
 --- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginWebScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginWebScreen.kt
 @@ -16,9 +16,8 @@ import com.xjtu.toolbox.auth.AppLoginState
@@ -3975,7 +4000,7 @@ index f508c4a3..700426e1 100644
  import com.xjtu.toolbox.webvpn.WebVpnUtil
  import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.withContext
-@@ -96,18 +95,12 @@ internal fun PluginWebScreen(
+@@ -96,19 +95,13 @@ internal fun PluginWebScreen(
      when (val current = state) {
          // 加载与出错都带顶栏：WebVPN 探活慢的时候也能返回
          WebState.Loading, is WebState.Error -> {
@@ -3991,14 +4016,16 @@ index f508c4a3..700426e1 100644
 -                    )
 -                },
 -            ) { padding ->
+-                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
 +            PageScaffold(
 +                title = pluginName,
 +                onBack = onBack,
 +                scrollBehavior = scrollBehavior,
 +            ) { page ->
-                 Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
++                Box(Modifier.fillMaxSize().padding(page.scaffold), contentAlignment = Alignment.Center) {
                      if (current is WebState.Error) {
                          EmptyState(title = "打不开这个网页", subtitle = current.message)
+                     } else {
 diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginWebUi.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginWebUi.kt
 deleted file mode 100644
 index 51ac2527..00000000
@@ -4083,7 +4110,7 @@ index 51ac2527..00000000
 -    }
 -}
 diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt
-index 179997e1..1ac8a75c 100644
+index 179997e1..a96d32de 100644
 --- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt
 @@ -73,19 +73,17 @@ import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
@@ -4201,7 +4228,7 @@ index 179997e1..1ac8a75c 100644
                  },
                  modifier = Modifier.fillMaxSize(),
 -                glassTop = glassTop,
-+                page.top = page.top,
++                glassTop = page.top,
                  scrollBehavior = scrollBehavior,
              )
          }
@@ -14237,7 +14264,7 @@ index 9805de04..032900d4 100644
      fun markSeen(kind: ReminderKind, ids: Collection<String>) = synchronized(LOCK) {
          if (ids.isEmpty()) return@synchronized
 diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
-index a803e6bc..c294a889 100644
+index a803e6bc..a3745b78 100644
 --- a/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
 +++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
 @@ -71,11 +71,10 @@ import com.xjtu.toolbox.ui.components.FullPageState
@@ -14321,6 +14348,24 @@ index a803e6bc..c294a889 100644
                      }
                  }
              }
+@@ -179,7 +173,7 @@ fun SsActivityScreen(
+ @Composable
+ private fun ActivityList(vm: SsActivityViewModel, padding: PaddingValues, glassTop: androidx.compose.ui.unit.Dp) {
+     val listState = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState()
+-    LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = listState, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
++    LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = listState, contentPadding = page.scaffold, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+         item(key = "search") {
+             Column {
+                 TextField(
+@@ -246,7 +240,7 @@ private fun MineList(vm: SsActivityViewModel, padding: PaddingValues, glassTop:
+             LazyColumn(
+                 Modifier.fillMaxSize().overScrollVertical(),
+                 state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
+-                contentPadding = padding,
++                contentPadding = page.scaffold,
+                 verticalArrangement = Arrangement.spacedBy(10.dp),
+             ) {
+                 itemsIndexed(mine, key = { index, _ -> keys[index] }) { _, m ->
 diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/ProjectStory.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/ProjectStory.kt
 index b70bfd48..711bf724 100644
 --- a/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/ProjectStory.kt
