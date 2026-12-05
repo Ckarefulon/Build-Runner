@@ -1802,7 +1802,7 @@ index 48c284fe..da2155a8 100644
              LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = state,
                  contentPadding = PaddingValues(top = top + 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 diff --git a/app/src/main/java/com/xjtu/toolbox/growth/GrowthSpaceScreen.kt b/app/src/main/java/com/xjtu/toolbox/growth/GrowthSpaceScreen.kt
-index 16aeeb08..1482142b 100644
+index 16aeeb08..6c73d3d6 100644
 --- a/app/src/main/java/com/xjtu/toolbox/growth/GrowthSpaceScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/growth/GrowthSpaceScreen.kt
 @@ -1,6 +1,5 @@
@@ -1812,15 +1812,31 @@ index 16aeeb08..1482142b 100644
  import android.app.DatePickerDialog
  import android.app.TimePickerDialog
  import android.text.Html
-@@ -168,7 +167,7 @@ fun GrowthSpaceScreen(manager: SessionManager, accountKey: String, onBack: () ->
+@@ -163,17 +162,19 @@ fun GrowthSpaceScreen(manager: SessionManager, accountKey: String, onBack: () ->
+     var cancel by remember { mutableStateOf<GrowthSpaceReservation?>(null) }
+     var confirm by remember { mutableStateOf(false) }
+     var accepted by remember(vm.draft?.resource, vm.draft?.id) { mutableStateOf(false) }
+-    val glass = rememberPageGlass()
+     val scroll = rememberCouiTopAppBarScrollBehavior()
      fun pickDate(value: LocalDate, apply: (LocalDate) -> Unit) {
          DatePickerDialog(context, { _, y, m, d -> apply(LocalDate.of(y, m + 1, d)) }, value.year, value.monthValue - 1, value.dayOfMonth).show()
      }
 -    AppPageScaffold(topBar = { GlassTopAppBar("公共空间申请", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
-+    Scaffold(topBar = { GlassTopAppBar("公共空间申请", glass = glass, scrollBehavior = scroll, onBack = onBack) }) { padding ->
-         val top = padding.glassTop(glass)
+-        val top = padding.glassTop(glass)
++    PageScaffold(
++        title = "公共空间申请",
++        onBack = onBack,
++        scrollBehavior = scroll,
++    ) { page ->
          AppPullToRefresh(vm.loading && vm.resources.isNotEmpty(), vm::refresh, scrollBehavior = scroll, topPadding = top,
-             modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
+-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass)) {
++            modifier = Modifier.fillMaxSize()) {
+             LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = rememberReportedLazyListState(),
+-                contentPadding = PaddingValues(16.dp, top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
++                contentPadding = PaddingValues(16.dp, page.top + 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                 item { AppChipTabRow(listOf("场地", "物资", "我的申请"), tab, { tab = it }, label = { it }) }
+                 vm.error?.let { item { GrowthErrorCard(it, vm::refresh) } }
+                 vm.notice?.let { item { DismissibleTipBanner(true, it, { vm.notice = null }) } }
 diff --git a/app/src/main/java/com/xjtu/toolbox/hello/HelloProfileStore.kt b/app/src/main/java/com/xjtu/toolbox/hello/HelloProfileStore.kt
 index d958ea53..829fda55 100644
 --- a/app/src/main/java/com/xjtu/toolbox/hello/HelloProfileStore.kt
@@ -24294,6 +24310,59 @@ index 8d9751c5..6cd89e19 100644
      @Test
      fun `最新学期看不到成绩的那行用报表填上，旧学期不动、不加新行`() {
          val older = TermScore("2025-2026-2", "2025-2026学年 第二学期", listOf(
+diff --git a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/EulaScreen.kt b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/EulaScreen.kt
+index 108983db..b262da94 100644
+--- a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/EulaScreen.kt
++++ b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/EulaScreen.kt
+@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.*
+ import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.verticalScroll
+ import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
++import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.glass.glassSource
+ import com.xjtu.toolbox.ui.glass.glassTop
+ import com.xjtu.toolbox.ui.glass.withoutTop
+@@ -50,24 +50,16 @@ fun EulaScreen(onAccept: () -> Unit) {
+ 
+ 
+     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
+-    val glass = com.xjtu.toolbox.ui.glass.rememberPageGlass()
+-    Scaffold(
+-        topBar = {
+-            CouiPageTopAppBar(
+-                title = "用户协议与免责声明",
+-                largeTitle = "用户协议与免责声明",
+-                color = com.xjtu.toolbox.ui.glass.glassBarColor(glass),
+-                pageBackdrop = com.xjtu.toolbox.ui.glass.couiPageBackdropFor(glass),
+-                scrollBehavior = scrollBehavior,
+-            )
+-        }
+-    ) { padding ->
++    PageScaffold(
++        title = "用户协议与免责声明",
++        scrollBehavior = scrollBehavior,
++    ) { page ->
+         // 宽屏上一行正文横跨整个平板宽度没法读，限宽居中；手机窄于 720dp，布局不变。
+         Box(
+             Modifier
+                 .fillMaxSize()
+-                .padding(padding.withoutTop(glass))
+-                .glassSource(glass),
++                
++                ,
+             contentAlignment = Alignment.TopCenter,
+         ) {
+         Column(
+@@ -79,7 +71,7 @@ fun EulaScreen(onAccept: () -> Unit) {
+                 .verticalScroll(scrollState).tabContentBottomPadding()
+                 .padding(horizontal = 16.dp)
+         ) {
+-            Spacer(Modifier.height(8.dp + padding.glassTop(glass)))
++            Spacer(Modifier.height(8.dp + padding.page.top))
+             Text(
+                 "请仔细阅读以下条款。继续使用本应用即表示您同意以下全部内容。",
+                 style = MiuixTheme.textStyles.body2,
 diff --git a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/HomeBackgroundPreference.kt b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/HomeBackgroundPreference.kt
 index b0f487bb..a02ba0ed 100644
 --- a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/HomeBackgroundPreference.kt
