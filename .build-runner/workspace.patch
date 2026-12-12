@@ -217,10 +217,10 @@ index 000000000..38fbb2f96
 \ No newline at end of file
 diff --git a/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesScreen.kt b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesScreen.kt
 new file mode 100644
-index 000000000..dc158852c
+index 000000000..f1cc8efa7
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesScreen.kt
-@@ -0,0 +1,399 @@
+@@ -0,0 +1,402 @@
 +package com.xjtu.toolbox.officialservices
 +
 +import androidx.compose.foundation.ExperimentalFoundationApi
@@ -367,13 +367,15 @@ index 000000000..dc158852c
 +        topBar = { GlassTopAppBar(title = "官方服务", glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
 +    ) { padding ->
 +        val glassTop = padding.glassTop(glass)
-+        AppPullToRefresh(
-+            isRefreshing = vm.refreshing,
-+            onRefresh = vm::refresh,
-+            scrollBehavior = scrollBehavior,
-+            topPadding = glassTop,
-+            modifier = Modifier.padding(padding.withoutTop(glass)).glassSource(glass).fillMaxSize(),
-+        ) {
++        // Scaffold 内容区没有 BoxScope：浮在底部的续期提示和两个 Overlay 都放在这一层 Box 里
++        Box(Modifier.fillMaxSize()) {
++            AppPullToRefresh(
++                isRefreshing = vm.refreshing,
++                onRefresh = vm::refresh,
++                scrollBehavior = scrollBehavior,
++                topPadding = glassTop,
++                modifier = Modifier.padding(padding.withoutTop(glass)).glassSource(glass).fillMaxSize(),
++            ) {
 +            LazyColumn(
 +                Modifier.fillMaxSize().overScrollVertical(),
 +                contentPadding = PaddingValues(top = glassTop + 8.dp, bottom = 24.dp),
@@ -463,6 +465,7 @@ index 000000000..dc158852c
 +                    onOpenAlt = { detail = null; onOpen(target(s, !autoVpn)) },
 +                )
 +            }
++        }
 +        }
 +    }
 +}
