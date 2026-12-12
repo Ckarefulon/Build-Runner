@@ -103,7 +103,7 @@ index 438e502a9..ac66e2ba9 100644
   * 返回要退几步：从当前往前找第一个不是登录中转页的历史项。统一认证、WebVPN 登录前页、带
   * CAS ticket 的回调这类页面一打开就自动跳走，退到它们身上等于马上又被送回来，所以一并跳过。
 diff --git a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
-index 73b8a5213..ce2062c1e 100644
+index 73b8a5213..76fb68ad5 100644
 --- a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
 @@ -204,6 +204,7 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
@@ -127,7 +127,7 @@ index 73b8a5213..ce2062c1e 100644
              )
          }
 +        // 官方服务：学校官方服务入口宫格。点服务走 Browser——内置浏览器注入统一认证的 TGC，
-+        // 接入统一认证的服务免密直达；TGC 过期时打开前先探一次 CAS、静默续期（ensureWebSso）。
++        // 接入统一认证的服务免密直达；站点登录页默认停在自家账号时由 autoSso 自动走统一身份认证。
 +        page<AppRoute.OfficialServices>(transition = expand(AppRoute.OfficialServices::class)) {
 +            com.xjtu.toolbox.officialservices.OfficialServicesScreen(
 +                site = loginState.sessionManager?.getSiteOrNull("ywtb"),
@@ -331,10 +331,10 @@ index 000000000..38fbb2f96
 \ No newline at end of file
 diff --git a/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesScreen.kt b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesScreen.kt
 new file mode 100644
-index 000000000..f1cc8efa7
+index 000000000..5f7db24b5
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesScreen.kt
-@@ -0,0 +1,402 @@
+@@ -0,0 +1,368 @@
 +package com.xjtu.toolbox.officialservices
 +
 +import androidx.compose.foundation.ExperimentalFoundationApi
@@ -367,7 +367,6 @@ index 000000000..f1cc8efa7
 +import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
-+import androidx.compose.runtime.rememberCoroutineScope
 +import androidx.compose.runtime.saveable.rememberSaveable
 +import androidx.compose.runtime.setValue
 +import androidx.compose.ui.Alignment
@@ -404,12 +403,9 @@ index 000000000..f1cc8efa7
 +import com.xjtu.toolbox.ui.glass.withoutTop
 +import com.xjtu.toolbox.util.withXianAreaCode
 +import com.xjtu.toolbox.webvpn.WebVpnUtil
-+import kotlinx.coroutines.launch
-+import kotlinx.coroutines.withTimeoutOrNull
 +import top.yukonga.miuix.kmp.basic.Button
 +import top.yukonga.miuix.kmp.basic.ButtonDefaults
 +import top.yukonga.miuix.kmp.basic.Scaffold
-+import top.yukonga.miuix.kmp.basic.Surface
 +import top.yukonga.miuix.kmp.basic.Text
 +import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 +import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -422,9 +418,10 @@ index 000000000..f1cc8efa7
 + * 登录态**（TGC 由 BrowserScreen 注入 WebView）：接入统一认证的服务 CAS 直接放行，
 + * 全程不输密码、零逐站代码。
 + *
-+ * 打开前探一次统一认证、过期就静默续期，但**有界**：快路径几百毫秒，最坏 [PREPARE_TIMEOUT_MS]
-+ * 封顶后照常打开——网页自己会走登录，绝不让「点一下」看起来像卡死。清单见
-+ * [OfficialServicesViewModel]：缓存/内置清单先出，在线清单后台静默拉。
++ * 点开即走：这里**不探活、不续期、不重登**，不碰任何共享登录态——其他页面怎么登录，这里
++ * 一点都不会影响。站点登录页默认停在自家「内部认证」时，由 BrowserScreen 的 `autoSso`
++ * 自动点「统一身份认证」入口带到学校 CAS；TGC 过期则交给网页自己登录。
++ * 清单见 [OfficialServicesViewModel]：缓存/内置清单先出，在线清单后台静默拉。
 + */
 +@Composable
 +fun OfficialServicesScreen(
@@ -440,8 +437,6 @@ index 000000000..f1cc8efa7
 +    var selected by rememberSaveable { mutableStateOf(ALL) }
 +    var zone by remember { mutableStateOf<OfficialService?>(null) }
 +    var detail by remember { mutableStateOf<OfficialService?>(null) }
-+    /** 正在为某个服务续登录态（点开前那几百毫秒~几秒）：只需要一行轻提示，不拦着别的操作。 */
-+    var preparing by remember { mutableStateOf(false) }
 +
 +    // 在线清单（接口或缓存）还没到手时先出内置清单：页面永远有内容可看
 +    val online = vm.categories?.takeIf { it.isNotEmpty() }
@@ -456,22 +451,10 @@ index 000000000..f1cc8efa7
 +    // 只能校内访问的服务：App 判定在校外（全局走 WebVPN）时换成网关地址，点的那一刻再判
 +    val offCampus = { manager?.currentAccessMode?.value == AccessMode.WEBVPN }
 +    val target = { s: OfficialService, viaVpn: Boolean -> if (viaVpn) WebVpnUtil.toVpnUrl(s.url) else s.url }
-+    val scope = rememberCoroutineScope()
++    // 点开即走：这里**不碰任何共享登录态**（不探活、不续期、不重登）。TGC 还活着浏览器自然免密；
++    // 停在站点自带登录页时由 autoSso 点「统一身份认证」入口带到学校 CAS；TGC 过期就交给网页自己登录。
 +    val open: (OfficialService) -> Unit = { s ->
-+        if (s.isZone) zone = s
-+        else {
-+            val url = target(s, s.campusOnly && offCampus())
-+            if (manager == null) onOpen(url) else scope.launch {
-+                // 命门是 TGC 过期时网页停在登录页。快路径探活（几百毫秒）→ 过期静默续期；
-+                // 这一段有硬上限，超时/出错都照常打开：网页自己走登录，页面绝不能卡在这
-+                preparing = true
-+                withTimeoutOrNull(PREPARE_TIMEOUT_MS) {
-+                    runCatching { manager.ensureWebSso(userInitiated = true, silent = true) }
-+                }
-+                preparing = false
-+                onOpen(url)
-+            }
-+        }
++        if (s.isZone) zone = s else onOpen(target(s, s.campusOnly && offCampus()))
 +    }
 +    val showDetail: (OfficialService) -> Unit = { s -> zone = null; detail = s }
 +
@@ -538,27 +521,12 @@ index 000000000..f1cc8efa7
 +                }
 +                item(key = "note-login") {
 +                    Text(
-+                        "服务在内置浏览器里打开，带着统一认证的登录态免密直达；登录态过期会在打开前自动续期。校内服务在校外自动走 WebVPN。",
++                        "服务在内置浏览器里打开，带着统一认证的登录态免密直达；站点登录页默认停在自家账号时，会自动走统一身份认证入口。校内服务在校外自动走 WebVPN。",
 +                        style = MiuixTheme.textStyles.footnote2,
 +                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
 +                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
 +                    )
 +                }
-+            }
-+        }
-+
-+        // 点服务那几秒的轻提示：贴在底部，别让点按看起来没反应
-+        if (preparing) {
-+            Surface(
-+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp),
-+                shape = RoundedCornerShape(999.dp),
-+                color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
-+            ) {
-+                Text(
-+                    "正在准备登录态…",
-+                    style = MiuixTheme.textStyles.footnote1,
-+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-+                )
 +            }
 +        }
 +
@@ -584,8 +552,6 @@ index 000000000..f1cc8efa7
 +    }
 +}
 +
-+/** 点开前的准备最多等多久：超过就直接开，网页自己会走登录（绝不让点按看起来卡死）。 */
-+private const val PREPARE_TIMEOUT_MS = 8_000L
 +
 +/** 一个分类：标题、数量和服务宫格，装在一张圆角卡片里。 */
 +@Composable
@@ -771,10 +737,10 @@ index 000000000..4bf6e0c1b
 +)
 diff --git a/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesViewModel.kt b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesViewModel.kt
 new file mode 100644
-index 000000000..ef056ddc1
+index 000000000..77cb59385
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesViewModel.kt
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,82 @@
 +package com.xjtu.toolbox.officialservices
 +
 +import androidx.compose.runtime.getValue
@@ -782,7 +748,6 @@ index 000000000..ef056ddc1
 +import androidx.compose.runtime.setValue
 +import androidx.lifecycle.ViewModel
 +import androidx.lifecycle.viewModelScope
-+import com.xjtu.toolbox.auth.SessionManager
 +import com.xjtu.toolbox.auth.SiteSession
 +import com.xjtu.toolbox.data.DataCache
 +import kotlinx.coroutines.Dispatchers
@@ -1002,104 +967,6 @@ index a3d41d888..c54c875dc 100644
              "DesktopPage 的顶层分支数不是 58 了（现在 ${branches.size}）：$criterion；" +
                  "分支是这些：$branches",
          )
-diff --git a/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SessionManager.kt b/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SessionManager.kt
-index 75a44e002..dcf8ddbd3 100644
---- a/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SessionManager.kt
-+++ b/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SessionManager.kt
-@@ -391,6 +391,76 @@ class SessionManager {
-         }
-     }
- 
-+    // ── 打开统一认证网页前的通用续期 ──────────────────────
-+
-+    /**
-+     * 打开任一接入统一认证的学校网页之前调一次（「官方服务」宫格点服务前就走它）：
-+     * 内置浏览器会把共享的 TGC 注进 WebView，CAS 看到 TGC 直接放行——全程不输密码、
-+     * 零逐站代码。但 TGC 在服务端过期时 App 并不知情，网页会停在登录页，所以先探一次
-+     * 统一认证：还活着就直接用（顺带续期）；停在登录页就用存的密码借任一已注册站点
-+     * 强制重登一次，把 TGC 补新。一处搞定所有服务，不给任何服务单独写登录。
-+     *
-+     * 全程**有界**：探活用短超时（[PROBE_TIMEOUT_MS]），失败或不过期判定一律不硬登——交给
-+     * 网页自己走登录（与 [LmsSession.ensureWebSso] 同一口径）。没有存凭据时直接返回，不抛错：
-+     * 「官方服务」这类页面不该因为没登录而被踢走。
-+     *
-+     * [silent] 为 true 时补登按静默走：撞短信验证直接放弃，不弹窗——点服务这种前台入口
-+     * 不该让用户先停在一个验证码弹窗上（网页里自己走登录更顺）。
-+     *
-+     * 校外（WEBVPN）时网关那一边也补一次：内置浏览器按站点会话同步 cookie，网关会话里的
-+     * TGC 同样可能过期，那一边过期了这边补新也白补。
-+     */
-+    @Throws(IOException::class)
-+    suspend fun ensureWebSso(userInitiated: Boolean = true, silent: Boolean = false) {
-+        // 校外先说网关那一边：内置浏览器同步的是这条会话的 cookie 罐（WEBVPN 罐），
-+        // 直连罐的 TGC 还活着不代表它活着——只探直连罐会漏掉「网页里停在登录页」。
-+        // 强制把网关标记为待验，健康时只是多一次 GET（带票直接回来），掉了会重走
-+        // cas_login 把 WEBVPN 罐里的 TGC 补新。失败不挡路，交给网页自己走。
-+        if (_currentAccessMode.value == AccessMode.WEBVPN) {
-+            runCatching {
-+                backend(AccessMode.WEBVPN).markWebVpnStale()
-+                ensureWebVpnLogin(foreground = userInitiated && !silent)
-+            }
-+        }
-+        val creds = credentials ?: return
-+        if (webSsoAlive()) return
-+        Log.d(TAG, "web SSO expired, re-login to refresh TGC")
-+        val site = sites.values.firstOrNull { !it.mustUseWebVpn } ?: sites.values.firstOrNull()
-+            ?: throw IOException("没有可用的站点会话")
-+        site.ensureLogin(creds.first, creds.second, force = true, userInitiated = userInitiated, silent = silent)
-+    }
-+
-+    /**
-+     * 统一认证还活着吗：借一个直连站点的客户端探一次 CAS 入口——TGC 还在就带票跳走，
-+     * 停在登录页就是过期了。探活用独立的短超时客户端（默认那套超时是给登录跳链留的，
-+     * 探一次能等十几秒，页面会看起来像卡死）。没直连站点可借、或探活网络出错时按
-+     * 「活着」返回：交给网页与各站的 executeWithReAuth 自愈兜底，不为一次探活多登一次。
-+     */
-+    private suspend fun webSsoAlive(): Boolean {
-+        val site = sites.values.firstOrNull { !it.mustUseWebVpn } ?: return true
-+        val client = runCatching { site.client }.getOrNull() ?: return true
-+        val probeClient = client.newBuilder()
-+            .callTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-+            .connectTimeout(PROBE_TIMEOUT_MS / 2, TimeUnit.MILLISECONDS)
-+            .readTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-+            .build()
-+        return try {
-+            withContext(Dispatchers.IO) {
-+                val response = probeClient.newCall(okhttp3.Request.Builder().url(CAS_PROBE_URL).get().build()).execute()
-+                try {
-+                    // 落在登录页（login.xjtu.edu.cn/cas/login）或旧 CAS 入口 = 过期
-+                    val finalUrl = response.request.url
-+                    !XJTULogin.isCasLoginUrl(finalUrl) && finalUrl.host != "cas.xjtu.edu.cn"
-+                } finally {
-+                    response.close()
-+                }
-+            }
-+        } catch (e: IOException) {
-+            Log.w(TAG, "web SSO probe failed: ${e.message}")
-+            true
-+        }
-+    }
-+
-     // ── 会话预热 ─────────────────────────────────────────
- 
-     /**
-@@ -617,6 +687,16 @@ class SessionManager {
-         /** 每轮预热几个常用站点（[warmUp]）。 */
-         const val WARM_SITES = 4
- 
-+        /**
-+         * 探通用认证存活的入口：TGC 还在就 302 带票跳到 service（ywtb），
-+         * 服务端过期就停在登录页——判据就是最终 URL 还认不认 [XJTULogin.isCasLoginUrl]。
-+         */
-+        private const val CAS_PROBE_URL =
-+            "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fywtb.xjtu.edu.cn%2F"
-+
-+        /** 探活一次统一认证最多等多久：探活是快路径，慢成这样不如先让网页自己走。 */
-+        private const val PROBE_TIMEOUT_MS = 3_000L
-+
-         /** 等校内外判定的上限。判定一般 1 秒内落定；卡住时按当前模式继续，交给失败自愈。 */
-         private const val ACCESS_MODE_WAIT_MS = 15_000L
- 
 diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
 index 82080b37c..324468357 100644
 --- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
