@@ -1,5 +1,99 @@
+diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
+index 438e502a9..2173dd495 100644
+--- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
++++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
+@@ -174,6 +174,12 @@ internal fun syncCookiesToWebView(
+ fun BrowserScreen(
+     initialUrl: String = "",
+     thenUrl: String = "",
++    /**
++     * 「官方服务」宫格开的浏览器：站点自带登录页（有密码框）且页面上有「统一身份认证」入口时，
++     * 自动点一下那个入口，从站点的「内部认证」带到学校 CAS——之后注入的 TGC 直接放行。
++     * 不填密码、只点导航链接；对其他入口保持关闭。
++     */
++    autoSso: Boolean = false,
+     site: SiteSession? = null,
+     cookieClient: OkHttpClient? = null,
+     /** 额外的 cookie 仓库（不同访问方式各一份）；与 [cookieClient] 一起逐个同步，按仓库去重。 */
+@@ -566,6 +572,9 @@ fun BrowserScreen(
+                         /** 自动跳过 WebVPN 登录前页的次数上限：统一认证失败时网关会再把人送回来，别来回兜圈。 */
+                         private var webVpnAutoLogins = 0
+ 
++                        /** [autoSso] 已经试过的地址：同一页只试一次，别和页面自己的跳转来回打架。 */
++                        private val autoSsoTried = HashSet<String>()
++
+                         /** 还没跳去 [thenUrl]：等首个页面加载完、且已经离开登录页（登录页上要用户自己输）。 */
+                         private var thenPending = thenUrl.isNotBlank()
+ 
+@@ -577,6 +586,9 @@ fun BrowserScreen(
+                             super.doUpdateVisitedHistory(view, url, isReload)
+                             // 单页应用换路由不触发 onPageFinished，这里补一次
+                             if (policy != null && url != null) { currentUrl = url; injectPage(view, url) }
++                            if (autoSso && url != null && !isAuthHop(url) && autoSsoTried.add(url)) {
++                                view.evaluateJavascript(AUTO_SSO_JS, null)
++                            }
+                         }
+ 
+                         override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean =
+@@ -613,6 +625,9 @@ fun BrowserScreen(
+                             url?.let { currentUrl = it }
+                             view?.let { WebViewNightMode.apply(it, darkState.value) }
+                             if (desktopState.value && url != null && !isAuthHop(url)) view?.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
++                            if (autoSso && url != null && !isAuthHop(url) && view != null && autoSsoTried.add(url)) {
++                                view.evaluateJavascript(AUTO_SSO_JS, null)
++                            }
+                             if (thenPending && url != null && !isAuthHop(url)) {
+                                 thenPending = false
+                                 view?.loadUrl(normalizeUrl(thenUrl))
+@@ -831,6 +846,46 @@ private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelec
+ if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
+ m.content='width=1280';})()"""
+ 
++/**
++ * 「官方服务」的通用免登桥（[BrowserScreen] 的 `autoSso`）：不少学校站点的登录页默认停在自家的
++ * 「内部认证」表单，旁边才有「统一身份认证」入口——点它才走 `…/authorize → org.xjtu.edu.cn →
++ * login.xjtu.edu.cn/cas`，TGC 在那条链上才会被用上。这里替用户点一下那个入口：
++ *
++ * - 只认 `*.xjtu.edu.cn`，且**跳过学校 CAS 本尊**（login.xjtu.edu.cn / cas.xjtu.edu.cn 由 TGC 直接过，
++ *   在那两页上再点只会兜圈）；
++ * - 页面必须有密码框（确实是登录页），入口文字含「统一身份认证 / 统一登录」，且链接像认证跳转
++ *   （`javascript:`，或 href 里带 authorize/sso/cas/oauth/auth）——不点无关链接；
++ * - 一个文档只点一次，最多试 4 次（页面可能异步渲染），点过就置 `window.__dzhzAutoSso` 防兜圈；
++ * - **不填任何密码**，只做导航。
++ */
++private const val AUTO_SSO_JS = """(function(){
++if (window.__dzhzAutoSso) return;
++try {
++  var host = location.hostname || "";
++  if (!/(^|\.)xjtu\.edu\.cn$/i.test(host)) return;
++  if (host === "login.xjtu.edu.cn" || host === "cas.xjtu.edu.cn") return;
++  if (!document.querySelector("input[type=password]")) return;
++  var tries = 0;
++  function attempt() {
++    tries++;
++    if (window.__dzhzAutoSso) return;
++    var links = document.querySelectorAll("a[href]");
++    for (var i = 0; i < links.length; i++) {
++      var a = links[i];
++      var text = (a.textContent || "").replace(/\s+/g, "");
++      var href = a.getAttribute("href") || "";
++      if (text.indexOf("统一身份认证") < 0 && text.indexOf("统一登录") < 0) continue;
++      if (!/^(javascript:|https?:\/\/[^"'\s]*(authorize|sso|cas|oauth|auth))/i.test(href)) continue;
++      window.__dzhzAutoSso = true;
++      a.click();
++      return;
++    }
++    if (tries < 4) setTimeout(attempt, 700);
++  }
++  setTimeout(attempt, 600);
++} catch (e) {}
++})()"""
++
+ /**
+  * 返回要退几步：从当前往前找第一个不是登录中转页的历史项。统一认证、WebVPN 登录前页、带
+  * CAS ticket 的回调这类页面一打开就自动跳走，退到它们身上等于马上又被送回来，所以一并跳过。
 diff --git a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
-index 73b8a5213..e907d9e8d 100644
+index 73b8a5213..ce2062c1e 100644
 --- a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
 @@ -204,6 +204,7 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
@@ -10,7 +104,15 @@ index 73b8a5213..e907d9e8d 100644
      AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks,
      AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
      AppRoute.Match,
-@@ -1069,6 +1070,16 @@ private class PageEnv(
+@@ -1061,6 +1062,7 @@ private class PageEnv(
+             BrowserScreen(
+                 initialUrl = url,
+                 thenUrl = browser.then,
++                autoSso = browser.autoSso,
+                 site = loginState.sessionManager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
+                     ?: loginState.sessionManager?.getSiteOrNull("jwxt"),
+                 cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
+@@ -1069,6 +1071,18 @@ private class PageEnv(
                  onBack = back,
              )
          }
@@ -21,7 +123,9 @@ index 73b8a5213..e907d9e8d 100644
 +                site = loginState.sessionManager?.getSiteOrNull("ywtb"),
 +                manager = loginState.sessionManager,
 +                onBack = back,
-+                onOpen = { url -> router.open(AppRoute.Browser(url)) },
++                // autoSso：登录页默认停在站点自家「内部认证」时，自动点「统一身份认证」入口，
++                // 带到学校 CAS 让 TGC 放行（不填密码，只点导航）
++                onOpen = { url -> router.open(AppRoute.Browser(url, autoSso = true)) },
 +            )
 +        }
          page<AppRoute.Settings>(transition = expand(AppRoute.Settings::class)) {
@@ -889,10 +993,10 @@ index a3d41d888..c54c875dc 100644
                  "分支是这些：$branches",
          )
 diff --git a/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SessionManager.kt b/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SessionManager.kt
-index 75a44e002..c361f21fb 100644
+index 75a44e002..dcf8ddbd3 100644
 --- a/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SessionManager.kt
 +++ b/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SessionManager.kt
-@@ -391,6 +391,69 @@ class SessionManager {
+@@ -391,6 +391,76 @@ class SessionManager {
          }
      }
  
@@ -917,12 +1021,19 @@ index 75a44e002..c361f21fb 100644
 +     */
 +    @Throws(IOException::class)
 +    suspend fun ensureWebSso(userInitiated: Boolean = true, silent: Boolean = false) {
++        // 校外先说网关那一边：内置浏览器同步的是这条会话的 cookie 罐（WEBVPN 罐），
++        // 直连罐的 TGC 还活着不代表它活着——只探直连罐会漏掉「网页里停在登录页」。
++        // 强制把网关标记为待验，健康时只是多一次 GET（带票直接回来），掉了会重走
++        // cas_login 把 WEBVPN 罐里的 TGC 补新。失败不挡路，交给网页自己走。
++        if (_currentAccessMode.value == AccessMode.WEBVPN) {
++            runCatching {
++                backend(AccessMode.WEBVPN).markWebVpnStale()
++                ensureWebVpnLogin(foreground = userInitiated && !silent)
++            }
++        }
 +        val creds = credentials ?: return
 +        if (webSsoAlive()) return
 +        Log.d(TAG, "web SSO expired, re-login to refresh TGC")
-+        if (_currentAccessMode.value == AccessMode.WEBVPN) {
-+            runCatching { ensureWebVpnLogin(foreground = userInitiated) }
-+        }
 +        val site = sites.values.firstOrNull { !it.mustUseWebVpn } ?: sites.values.firstOrNull()
 +            ?: throw IOException("没有可用的站点会话")
 +        site.ensureLogin(creds.first, creds.second, force = true, userInitiated = userInitiated, silent = silent)
@@ -962,7 +1073,7 @@ index 75a44e002..c361f21fb 100644
      // ── 会话预热 ─────────────────────────────────────────
  
      /**
-@@ -617,6 +680,16 @@ class SessionManager {
+@@ -617,6 +687,16 @@ class SessionManager {
          /** 每轮预热几个常用站点（[warmUp]）。 */
          const val WARM_SITES = 4
  
@@ -998,10 +1109,30 @@ index 82080b37c..324468357 100644
          AppService(AppRoute.Community, "社区", "提建议、报问题", ServiceCategory.TOOL, listOf("社区讨论", "讨论", "论坛", "交流", "建议", "github")),
          AppService(AppRoute.Feedback, "反馈中心", "报问题、提建议、看回复、参与投票", ServiceCategory.TOOL, listOf("反馈", "建议", "投票", "bug", "issue", "闪退"), showOnHome = false),
 diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
-index d90e5f0e9..9cc7f9bee 100644
+index d90e5f0e9..fab3cc6e0 100644
 --- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
 +++ b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
-@@ -264,6 +264,14 @@ sealed interface AppRoute : NavKey {
+@@ -175,9 +175,16 @@ sealed interface AppRoute : NavKey {
+         override val id get() = "iclassface"
+         override val loginType get() = LoginType.ICLASSFACE
+     }
+-    /** [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。 */
+-    @Serializable data class Browser(val url: String = "", val then: String = "") : AppRoute {
+-        override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}")
++    /**
++     * [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。
++     *
++     * [autoSso] 为 true 时（只有「官方服务」宫格这么开）：网页落在自带登录页（有密码框）且页面上
++     * 有「统一身份认证」入口时，自动点一下那个入口，把用户从站点的「内部认证」带到学校 CAS——
++     * 之后内置浏览器注入的 TGC 会直接放行。**不填任何密码**，只点导航链接。
++     */
++    @Serializable data class Browser(val url: String = "", val then: String = "", val autoSso: Boolean = false) : AppRoute {
++        override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}") +
++            (if (autoSso) "&autoSso=1" else "")
+         override val loginType get() = LoginType.DZPZ.takeIf { url.startsWith("https://dzpz.xjtu.edu.cn/") }
+     }
+     /**
+@@ -264,6 +271,14 @@ sealed interface AppRoute : NavKey {
      @Serializable data object Accounts : AppRoute { override val id get() = "accounts" }
      @Serializable data object WebVpnConverter : AppRoute { override val id get() = "webvpn_converter" }
  
@@ -1016,7 +1147,7 @@ index d90e5f0e9..9cc7f9bee 100644
      // ── 小游戏：各游戏单独一条路由，全局搜索能直达 ──
      @Serializable data object Games : AppRoute { override val id get() = "games" }
      @Serializable data object Game2048 : AppRoute { override val id get() = "game_2048" }
-@@ -287,7 +295,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
+@@ -287,7 +302,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
      AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
      AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
      AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,
@@ -1025,11 +1156,20 @@ index d90e5f0e9..9cc7f9bee 100644
      AppRoute.GameBlocks, AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi, AppRoute.Match,
      AppRoute.Tips,
  ).associateBy { it.id }
+@@ -310,7 +325,7 @@ fun appRouteOf(id: String): AppRoute? {
+             val activityId = param("activityId")?.toIntOrNull()?.takeIf { it > 0 }
+             if (path == "lms") AppRoute.Lms(courseId, activityId) else AppRoute.LmsNew(courseId, activityId)
+         }
+-        path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty())
++        path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty(), param("autoSso") == "1")
+         path == "plugins" -> AppRoute.Plugins
+         path.startsWith("plugin-web/") -> path.removePrefix("plugin-web/")
+             .takeIf { it.isNotBlank() }
 diff --git a/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt b/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt
-index d10e4c84b..35f355826 100644
+index d10e4c84b..459893498 100644
 --- a/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt
 +++ b/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt
-@@ -29,7 +29,7 @@ class AppRouteTest {
+@@ -29,11 +29,19 @@ class AppRouteTest {
  
      @Test
      fun `无参数路由来回一致`() {
@@ -1038,6 +1178,18 @@ index d10e4c84b..35f355826 100644
              assertEquals(route, appRouteOf(route.id))
          }
      }
+ 
++    @Test
++    fun `官方服务浏览器带 autoSso 标记来回一致，老链接不受影响`() {
++        val route = AppRoute.Browser("https://jdbx.xjtu.edu.cn/", autoSso = true)
++        assertEquals(route, appRouteOf(route.id))
++        // 老链接没有 autoSso：解析回来仍是 false（既有深链行为不变）
++        assertEquals(false, (appRouteOf(AppRoute.Browser("https://a.b/").id) as AppRoute.Browser).autoSso)
++    }
++
+     @Test
+     fun `社区帖子编号来回一致`() {
+         assertEquals(AppRoute.CommunityPost(42), appRouteOf(AppRoute.CommunityPost(42).id))
 diff --git a/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebSupport.kt b/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebSupport.kt
 index 9e11fa431..aece13389 100644
 --- a/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebSupport.kt
