@@ -2251,15 +2251,15 @@ index e850c1d67..f2534655d 100644
  
 diff --git a/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesApi.kt b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesApi.kt
 new file mode 100644
-index 000000000..504da2e6b
+index 000000000..0a25833f1
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesApi.kt
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,148 @@
 +package com.xjtu.toolbox.officialservices
 +
-+import com.xjtu.toolbox.auth.Jwt
 +import com.xjtu.toolbox.auth.SiteSession
 +import com.xjtu.toolbox.util.AppJson
++import com.xjtu.toolbox.util.safeParseJsonObject
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.withContext
 +import kotlinx.serialization.json.JsonArray
@@ -2273,6 +2273,7 @@ index 000000000..504da2e6b
 +import okhttp3.Request
 +import okhttp3.RequestBody.Companion.toRequestBody
 +import java.io.IOException
++import java.util.Base64
 +
 +/**
 + * 官方服务的一项服务。[url] 为空的是「专区」，点开看 [children]。
@@ -2282,7 +2283,7 @@ index 000000000..504da2e6b
 +    val id: String,
 +    val name: String,
 +    val url: String,
-+    val icon: String?,
++    val icon: String? = null,
 +    val department: String = "",
 +    val description: String = "",
 +    val contact: String = "",
@@ -2317,8 +2318,8 @@ index 000000000..504da2e6b
 +            .header("Referer", "$ORIGIN/")
 +            .header("x-terminal-info", "h5")
 +            .apply {
-+                // 官方 H5 带学号；就是 token 里的 sub
-+                site.localToken["id_token"]?.let { Jwt.claim(it, "sub") }?.let { header("x-user-name", it) }
++                // 官方 H5 带学号；就是 id_token 里的 sub
++                site.localToken["id_token"]?.let { idTokenSub(it) }?.let { header("x-user-name", it) }
 +            }
 +            .post("{}".toRequestBody("application/json".toMediaType()))
 +            .build()
@@ -2335,6 +2336,13 @@ index 000000000..504da2e6b
 +    companion object {
 +        /** DataCache 里原始响应的键。 */
 +        const val CACHE_KEY = "official_services"
++
++        /** id_token 的 sub claim（学号）；解不出来返回 null——不带学号也能拉，只是官方 H5 少一栏。 */
++        private fun idTokenSub(token: String): String? = runCatching {
++            val payload = token.split(".").getOrNull(1) ?: return@runCatching null
++            val json = String(Base64.getUrlDecoder().decode(payload.padEnd((payload.length + 3) / 4 * 4, '=')))
++            (json.safeParseJsonObject()["sub"] as? JsonPrimitive)?.content
++        }.getOrNull()
 +        private const val ORIGIN = "https://superapp.xjtu.edu.cn"
 +        private const val LIST_URL = "https://ywtb.xjtu.edu.cn/portal-api/v1/service/list"
 +
@@ -18952,7 +18960,7 @@ index 0fe3a0bc9..f6f6822c9 100644
  }
  
 diff --git a/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SessionManager.kt b/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SessionManager.kt
-index 75a44e002..2bcf28f58 100644
+index 75a44e002..12c713c76 100644
 --- a/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SessionManager.kt
 +++ b/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SessionManager.kt
 @@ -196,17 +196,12 @@ class SessionManager {
@@ -19061,7 +19069,7 @@ index 75a44e002..2bcf28f58 100644
 +     * 停在登录页就是过期了。没直连站点可借、或探活网络出错时按「活着」返回：交给网页
 +     * 与各站的 executeWithReAuth 自愈兜底，不为一次探活多登一次。
 +     */
-+    private fun webSsoAlive(): Boolean {
++    private suspend fun webSsoAlive(): Boolean {
 +        val site = sites.values.firstOrNull { !it.mustUseWebVpn } ?: return true
 +        val client = runCatching { site.client }.getOrNull() ?: return true
 +        return try {
@@ -19082,6 +19090,20 @@ index 75a44e002..2bcf28f58 100644
      // ── 会话预热 ─────────────────────────────────────────
  
      /**
+@@ -617,6 +652,13 @@ class SessionManager {
+         /** 每轮预热几个常用站点（[warmUp]）。 */
+         const val WARM_SITES = 4
+ 
++        /**
++         * 探通用认证存活的入口：TGC 还在就 302 带票跳到 service（ywtb），
++         * 服务端过期就停在登录页——判据就是最终 URL 还认不认 [XJTULogin.isCasLoginUrl]。
++         */
++        private const val CAS_PROBE_URL =
++            "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fywtb.xjtu.edu.cn%2F"
++
+         /** 等校内外判定的上限。判定一般 1 秒内落定；卡住时按当前模式继续，交给失败自愈。 */
+         private const val ACCESS_MODE_WAIT_MS = 15_000L
+ 
 diff --git a/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SiteSession.kt b/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SiteSession.kt
 index 5704f0f43..9fcafe4a6 100644
 --- a/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SiteSession.kt
