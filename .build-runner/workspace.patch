@@ -1,5 +1,5 @@
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index 438e502a9..ac66e2ba9 100644
+index 438e502a9..bf39560ba 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 @@ -174,6 +174,12 @@ internal fun syncCookiesToWebView(
@@ -19,7 +19,7 @@ index 438e502a9..ac66e2ba9 100644
                          /** 自动跳过 WebVPN 登录前页的次数上限：统一认证失败时网关会再把人送回来，别来回兜圈。 */
                          private var webVpnAutoLogins = 0
  
-+                        /** [autoSso] 已经试过的地址：同一页只试一次，别和页面自己的跳转来回打架。 */
++                        /** [autoSso] 当前文档已经试过的地址：onPageStarted 开新文档时清空（刷新/换页可重试），同一文档只试一次。 */
 +                        private val autoSsoTried = HashSet<String>()
 +
                          /** 还没跳去 [thenUrl]：等首个页面加载完、且已经离开登录页（登录页上要用户自己输）。 */
@@ -29,23 +29,32 @@ index 438e502a9..ac66e2ba9 100644
                              super.doUpdateVisitedHistory(view, url, isReload)
                              // 单页应用换路由不触发 onPageFinished，这里补一次
                              if (policy != null && url != null) { currentUrl = url; injectPage(view, url) }
-+                            if (autoSso && url != null && !isAuthHop(url) && autoSsoTried.add(url)) {
++                            if (autoSso && url != null && autoSsoTried.add(url)) {
 +                                view.evaluateJavascript(AUTO_SSO_JS, null)
 +                            }
                          }
  
                          override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean =
-@@ -613,6 +625,9 @@ fun BrowserScreen(
+@@ -589,6 +601,8 @@ fun BrowserScreen(
+                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                             super.onPageStarted(view, url, favicon)
+                             isLoading = true
++                            // 新的文档：清掉 autoSso 的去重记录，刷新同一地址时能重新尝试
++                            if (autoSso) autoSsoTried.clear()
+                             url?.let {
+                                 // 微信小程序入口页 servicewechat.com 在 WebView 里无法真正打开，提示用户去外部浏览器
+                                 if (it.contains("servicewechat.com")) {
+@@ -613,6 +627,9 @@ fun BrowserScreen(
                              url?.let { currentUrl = it }
                              view?.let { WebViewNightMode.apply(it, darkState.value) }
                              if (desktopState.value && url != null && !isAuthHop(url)) view?.evaluateJavascript(DESKTOP_VIEWPORT_JS, null)
-+                            if (autoSso && url != null && !isAuthHop(url) && view != null && autoSsoTried.add(url)) {
++                            if (autoSso && url != null && view != null && autoSsoTried.add(url)) {
 +                                view.evaluateJavascript(AUTO_SSO_JS, null)
 +                            }
                              if (thenPending && url != null && !isAuthHop(url)) {
                                  thenPending = false
                                  view?.loadUrl(normalizeUrl(thenUrl))
-@@ -831,6 +846,56 @@ private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelec
+@@ -831,6 +848,60 @@ private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelec
  if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
  m.content='width=1280';})()"""
  
@@ -67,11 +76,15 @@ index 438e502a9..ac66e2ba9 100644
 +  var host = location.hostname || "";
 +  if (!/(^|\.)xjtu\.edu\.cn$/i.test(host)) return;
 +  if (host === "login.xjtu.edu.cn" || host === "cas.xjtu.edu.cn") return;
-+  if (!document.querySelector("input[type=password]")) return;
 +  var tries = 0;
 +  function attempt() {
 +    tries++;
 +    if (window.__dzhzAutoSso) return;
++    // 登录表单可能是异步渲染的：密码框还没出现就继续有界重试，出现之前绝不点链接
++    if (!document.querySelector("input[type=password]")) {
++      if (tries < 5) setTimeout(attempt, 600);
++      return;
++    }
 +    var links = document.querySelectorAll("a[href]");
 +    var jsClick = null;
 +    for (var i = 0; i < links.length; i++) {
@@ -143,10 +156,10 @@ index 73b8a5213..76fb68ad5 100644
              val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesApi.kt b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesApi.kt
 new file mode 100644
-index 000000000..38fbb2f96
+index 000000000..3facda433
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesApi.kt
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,202 @@
 +package com.xjtu.toolbox.officialservices
 +
 +import com.xjtu.toolbox.auth.SiteSession
@@ -218,14 +231,29 @@ index 000000000..38fbb2f96
 +     */
 +    suspend fun fetchOrNull(): OnlineCatalog? = withContext(Dispatchers.IO) {
 +        val client = shortClient(site.client)
-+        requestOnce(client, site.localToken["id_token"])?.let { return@withContext it }
-+        // token 缺或失效：静默补登一次（撞短信验证直接放弃，不弹窗），再试一次
++        // 有 token 先直接用；只有服务端**明确拒绝身份**（-1001/401）才值得补登一次，
++        // 网络失败不重登（重登也没用，还会白等一次登录）
++        site.localToken["id_token"]?.let { token ->
++            when (val first = requestOnce(client, token)) {
++                is Attempt.Ok -> return@withContext first.catalog
++                Attempt.Failed -> return@withContext null
++                Attempt.AuthRejected -> Unit
++            }
++        }
 +        val creds = site.manager?.credentials ?: return@withContext null
++        // force = true：会话对象还是「已登录」时非强制 ensureLogin 会直接复用，拿不到新 token
 +        val loggedIn = runCatching {
-+            site.ensureLogin(creds.first, creds.second, silent = true, userInitiated = true)
++            site.ensureLogin(creds.first, creds.second, force = true, silent = true, userInitiated = true)
 +        }.isSuccess
 +        if (!loggedIn) return@withContext null
-+        requestOnce(client, site.localToken["id_token"])
++        (requestOnce(client, site.localToken["id_token"]) as? Attempt.Ok)?.catalog
++    }
++
++    /** 一次请求的结果：区分「身份被拒」（值得补登）和「网络/服务异常」（重登没用）。 */
++    private sealed interface Attempt {
++        data class Ok(val catalog: OnlineCatalog) : Attempt
++        data object AuthRejected : Attempt
++        data object Failed : Attempt
 +    }
 +
 +    /** 覆盖站点客户端的超时：目录接口就该几秒内出结果，慢成那样不如先用内置清单。 */
@@ -235,8 +263,8 @@ index 000000000..38fbb2f96
 +        .readTimeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
 +        .build()
 +
-+    /** 一次请求：非 2xx / 空清单 / 解析失败都算没拿到（null）。 */
-+    private fun requestOnce(client: OkHttpClient, token: String?): OnlineCatalog? = runCatching {
++    /** 一次请求：401/-1001 算身份被拒；其余非 2xx、空清单、解析失败都算没拿到。 */
++    private fun requestOnce(client: OkHttpClient, token: String?): Attempt = runCatching {
 +        val builder = Request.Builder()
 +            .url(LIST_URL)
 +            .header("Accept", "application/json")
@@ -248,12 +276,18 @@ index 000000000..38fbb2f96
 +        token?.let { idTokenSub(it) }?.let { builder.header("x-user-name", it) }
 +        val request = builder.post("{}".toRequestBody(JSON_TYPE)).build()
 +        client.newCall(request).execute().use { response ->
-+            if (!response.isSuccessful) return@runCatching null
++            if (!response.isSuccessful) {
++                return@runCatching if (response.code == 401 || response.code == 403) Attempt.AuthRejected else Attempt.Failed
++            }
 +            val raw = response.body?.string().orEmpty()
-+            val categories = parse(raw).takeIf { it.isNotEmpty() } ?: return@runCatching null
-+            OnlineCatalog(raw, categories)
++            val code = runCatching {
++                (AppJson.parseToJsonElement(raw).jsonObject["code"] as? JsonPrimitive)?.intOrNull
++            }.getOrNull()
++            if (code == -1001 || code == 401) return@runCatching Attempt.AuthRejected
++            val categories = runCatching { parse(raw) }.getOrNull()
++            if (categories.isNullOrEmpty()) Attempt.Failed else Attempt.Ok(OnlineCatalog(raw, categories))
 +        }
-+    }.getOrNull()
++    }.getOrElse { Attempt.Failed }
 +
 +    companion object {
 +        /** DataCache 里原始响应的键。 */
@@ -331,10 +365,10 @@ index 000000000..38fbb2f96
 \ No newline at end of file
 diff --git a/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesScreen.kt b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesScreen.kt
 new file mode 100644
-index 000000000..5f7db24b5
+index 000000000..3a21b334e
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesScreen.kt
-@@ -0,0 +1,368 @@
+@@ -0,0 +1,373 @@
 +package com.xjtu.toolbox.officialservices
 +
 +import androidx.compose.foundation.ExperimentalFoundationApi
@@ -364,6 +398,7 @@ index 000000000..5f7db24b5
 +import androidx.compose.foundation.shape.RoundedCornerShape
 +import androidx.compose.foundation.verticalScroll
 +import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
 +import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
@@ -431,7 +466,7 @@ index 000000000..5f7db24b5
 +    onOpen: (String) -> Unit,
 +) {
 +    val context = LocalContext.current
-+    val vm: OfficialServicesViewModel = viewModel { OfficialServicesViewModel(site, DataCache(context)) }
++    val vm: OfficialServicesViewModel = viewModel { OfficialServicesViewModel(site) { DataCache(context) } }
 +
 +    var query by rememberSaveable { mutableStateOf("") }
 +    var selected by rememberSaveable { mutableStateOf(ALL) }
@@ -446,8 +481,11 @@ index 000000000..5f7db24b5
 +        categories.flatMap { c -> c.services.flatMap { listOf(it) + it.children } }.distinctBy { it.url.ifEmpty { it.id } }
 +    }
 +    val results = remember(everything, query) { if (query.isBlank()) emptyList() else everything.filter { it.matches(query) } }
-+    // 分类胶囊按当前展示的清单来（在线清单到手后自动切成它的分类）
-+    val shown = categories
++    // 分类胶囊：选中某一类只画这一类；在线清单替换后原选择不在了就回到「全部」
++    val shown = if (selected == ALL) categories else categories.filter { it.name == selected }.ifEmpty { categories }
++    LaunchedEffect(categories.map { it.name }) {
++        if (selected != ALL && categories.none { it.name == selected }) selected = ALL
++    }
 +    // 只能校内访问的服务：App 判定在校外（全局走 WebVPN）时换成网关地址，点的那一刻再判
 +    val offCampus = { manager?.currentAccessMode?.value == AccessMode.WEBVPN }
 +    val target = { s: OfficialService, viaVpn: Boolean -> if (viaVpn) WebVpnUtil.toVpnUrl(s.url) else s.url }
@@ -533,7 +571,8 @@ index 000000000..5f7db24b5
 +        // miuix 的 Overlay 只有 Scaffold 提供宿主，必须放在内容里
 +        OverlayBottomSheet(show = zone != null, title = zone?.name.orEmpty(), onDismissRequest = { zone = null }) {
 +            val current = zone
-+            Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
++            // 子服务多时（如 40 个四列排十行）会超出弹层高度，必须能滚到底
++            Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp).verticalScroll(rememberScrollState())) {
 +                if (current != null) ServiceGrid(current.children, { zone = null; open(it) }, showDetail)
 +            }
 +        }
@@ -737,10 +776,10 @@ index 000000000..4bf6e0c1b
 +)
 diff --git a/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesViewModel.kt b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesViewModel.kt
 new file mode 100644
-index 000000000..77cb59385
+index 000000000..0402fd957
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesViewModel.kt
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,91 @@
 +package com.xjtu.toolbox.officialservices
 +
 +import androidx.compose.runtime.getValue
@@ -750,6 +789,7 @@ index 000000000..77cb59385
 +import androidx.lifecycle.viewModelScope
 +import com.xjtu.toolbox.auth.SiteSession
 +import com.xjtu.toolbox.data.DataCache
++import com.xjtu.toolbox.network.cancellingCalls
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.launch
@@ -769,7 +809,8 @@ index 000000000..77cb59385
 + */
 +internal class OfficialServicesViewModel(
 +    private val site: SiteSession?,
-+    private val cache: DataCache,
++    /** 每次取用现建一个：DataCache 的目录在构造时绑定当前账号，独立宿主里切号后也不会写错账号的缓存。 */
++    private val cache: () -> DataCache,
 +) : ViewModel() {
 +
 +    /** 在线清单（接口或缓存）；null = 还没拿到。 */
@@ -785,7 +826,7 @@ index 000000000..77cb59385
 +        viewModelScope.launch {
 +            // 先出缓存：没有网也能马上看到上次拉到的清单
 +            val cached = withContext(Dispatchers.IO) {
-+                cache.getStale(OfficialServicesApi.CACHE_KEY)?.let {
++                cache().getStale(OfficialServicesApi.CACHE_KEY)?.let {
 +                    runCatching { OfficialServicesApi.parse(it) }.getOrNull()
 +                }
 +            }?.takeIf { it.isNotEmpty() }
@@ -802,19 +843,26 @@ index 000000000..77cb59385
 +        if (job?.isActive == true) return
 +        job = viewModelScope.launch {
 +            refreshing = true
-+            val online = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
-+                site?.let { OfficialServicesApi(it).fetchOrNull() }
-+            }
-+            if (online != null && online.categories.isNotEmpty()) {
-+                categories = online.categories
-+                note = null
-+                withContext(Dispatchers.IO) {
-+                    runCatching { cache.put(OfficialServicesApi.CACHE_KEY, online.raw) }
++            try {
++                // cancellingCalls：20 秒到点要能真的掐断底层同步请求（含补登那条，
++                // 它用的是站点 client 的 30 秒读超时）；否则上限只是表面数字
++                val online = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
++                    cancellingCalls {
++                        site?.let { OfficialServicesApi(it).fetchOrNull() }
++                    }
 +                }
-+            } else if (categories == null) {
-+                note = "在线清单暂不可用，先显示内置清单；联网后下拉可更新"
++                if (online != null && online.categories.isNotEmpty()) {
++                    categories = online.categories
++                    note = null
++                    withContext(Dispatchers.IO) {
++                        runCatching { cache().put(OfficialServicesApi.CACHE_KEY, online.raw) }
++                    }
++                } else if (categories == null) {
++                    note = "在线清单暂不可用，先显示内置清单；联网后下拉可更新"
++                }
++            } finally {
++                refreshing = false
 +            }
-+            refreshing = false
 +        }
 +    }
 +
@@ -825,14 +873,14 @@ index 000000000..77cb59385
 +}
 \ No newline at end of file
 diff --git a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-index 7ab9b9902..43a0a2279 100644
+index 7ab9b9902..de59acc11 100644
 --- a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
 @@ -55,6 +55,7 @@ object AppChangelog {
                  "💬" to "社区帖子显示编号，代码块着色，公式按整块渲染",
                  "🔄" to "预览版分成 beta、dev 两条渠道，底部横幅标明当前渠道（可在设置里隐藏）",
                  "📱" to "去掉「移动交大」入口，学校网上服务请用学校官方 App 或一网通办",
-+                "🏛️" to "新增「官方服务」：学校官方服务集中一页，点开即以内置浏览器带着统一认证的登录态免密直达；登录态过期会自动续期",
++                "🏛️" to "新增「官方服务」：学校官方服务集中一页，点开即以内置浏览器带着统一认证的登录态免密直达（登录态有效时；过期后需在网页里登录）",
              )
          ),
          "6.3.0" to VersionChangelog(
@@ -968,7 +1016,7 @@ index a3d41d888..c54c875dc 100644
                  "分支是这些：$branches",
          )
 diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
-index 82080b37c..324468357 100644
+index 82080b37c..30d6a8951 100644
 --- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
 +++ b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
 @@ -122,6 +122,13 @@ object AppServices {
@@ -980,13 +1028,13 @@ index 82080b37c..324468357 100644
 +            features = listOf(
 +                "服务宫格：学校服务大厅的分类与服务清单，点开即用",
 +                "免密直达：内置浏览器带着统一认证的登录态打开，接入统一认证的服务不用再输密码",
-+                "登录态过期自动续：打开前探一次统一认证，过期就用存的密码静默续上",
++                "登录页自动走统一身份认证：站点默认停在自家账号登录时，自动点「统一身份认证」入口",
 +            )),
          AppService(AppRoute.Agent, "小岱", "校园 AI 助手", ServiceCategory.TOOL, listOf("问小岱", "屁岱", "ai", "助手")),
          AppService(AppRoute.Community, "社区", "提建议、报问题", ServiceCategory.TOOL, listOf("社区讨论", "讨论", "论坛", "交流", "建议", "github")),
          AppService(AppRoute.Feedback, "反馈中心", "报问题、提建议、看回复、参与投票", ServiceCategory.TOOL, listOf("反馈", "建议", "投票", "bug", "issue", "闪退"), showOnHome = false),
 diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
-index d90e5f0e9..fab3cc6e0 100644
+index d90e5f0e9..a4612db14 100644
 --- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
 +++ b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
 @@ -175,9 +175,16 @@ sealed interface AppRoute : NavKey {
@@ -1009,22 +1057,23 @@ index d90e5f0e9..fab3cc6e0 100644
          override val loginType get() = LoginType.DZPZ.takeIf { url.startsWith("https://dzpz.xjtu.edu.cn/") }
      }
      /**
-@@ -264,6 +271,14 @@ sealed interface AppRoute : NavKey {
+@@ -264,6 +271,15 @@ sealed interface AppRoute : NavKey {
      @Serializable data object Accounts : AppRoute { override val id get() = "accounts" }
      @Serializable data object WebVpnConverter : AppRoute { override val id get() = "webvpn_converter" }
  
 +    /**
 +     * 官方服务：学校官方服务入口的宫格页（`:app` 安卓专属）。
 +     *
-+     * 点服务走 [Browser]：内置浏览器把共享的统一认证 TGC 注进 WebView，接入统一认证的服务
-+     * 免密直达；TGC 过期时打开前先探一次 CAS、借存的密码静默续期（通用一处，不逐站写登录）。
++     * 点服务走 [Browser]：内置浏览器把共享的统一认证 TGC 注进 WebView，登录态有效时接入
++     * 统一认证的服务免密直达；站点登录页默认停在自家账号时，由浏览器自动点「统一身份认证」
++     * 入口（`Browser.autoSso`，只点导航、不填密码）。登录态过期后需在网页里登录。
 +     */
 +    @Serializable data object OfficialServices : AppRoute { override val id get() = "official_services" }
 +
      // ── 小游戏：各游戏单独一条路由，全局搜索能直达 ──
      @Serializable data object Games : AppRoute { override val id get() = "games" }
      @Serializable data object Game2048 : AppRoute { override val id get() = "game_2048" }
-@@ -287,7 +302,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
+@@ -287,7 +303,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
      AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
      AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
      AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,
@@ -1033,7 +1082,7 @@ index d90e5f0e9..fab3cc6e0 100644
      AppRoute.GameBlocks, AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi, AppRoute.Match,
      AppRoute.Tips,
  ).associateBy { it.id }
-@@ -310,7 +325,7 @@ fun appRouteOf(id: String): AppRoute? {
+@@ -310,7 +326,7 @@ fun appRouteOf(id: String): AppRoute? {
              val activityId = param("activityId")?.toIntOrNull()?.takeIf { it > 0 }
              if (path == "lms") AppRoute.Lms(courseId, activityId) else AppRoute.LmsNew(courseId, activityId)
          }
