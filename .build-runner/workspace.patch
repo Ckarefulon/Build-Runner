@@ -1,3 +1,14 @@
+diff --git a/.coderabbit.yaml b/.coderabbit.yaml
+deleted file mode 100644
+index 44d9a0bc8..000000000
+--- a/.coderabbit.yaml
++++ /dev/null
+@@ -1,5 +0,0 @@
+-# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+-reviews:
+-  request_changes_workflow: false
+-  auto_review:
+-    auto_incremental_review: false
 diff --git a/.github/ISSUE_TEMPLATE/bug.yml b/.github/ISSUE_TEMPLATE/bug.yml
 index c0c88e137..f076819a6 100644
 --- a/.github/ISSUE_TEMPLATE/bug.yml
@@ -35,7 +46,7 @@ index a2092c132..c563294d3 100644
  
  -
 diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
-index 31f75f63e..2ebc1ae45 100644
+index 3b339bbd9..2ebc1ae45 100644
 --- a/CONTRIBUTING.md
 +++ b/CONTRIBUTING.md
 @@ -12,16 +12,15 @@
@@ -186,7 +197,22 @@ index 31f75f63e..2ebc1ae45 100644
  - 不得直接向 `main` 推送日常开发提交；紧急热修复也应当通过分支与 PR 完成。
  - 进 `main` 的 PR 只收 `dev`、`hotfix/*` 和只改 `.github/` 的 `ci/*`，由 `main-guard` 检查。
  - `main` 上的独有提交当天合回 `dev`；暂时合不了的开 Issue 记录原因。
-@@ -260,9 +262,8 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
+@@ -214,14 +216,6 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
+ - 涉及 UI 的改动应当附截图或录屏；涉及更新与发版的改动应当说明版本号与升级路径。
+ - 不得在提交、Issue、PR 或截图中包含账号、密码、Cookie、API Key、签名口令或其他凭据。
+ 
+-Review 与合并：
+-
+-- 第一轮 review 意见都要回应：要么修改，要么说明为什么不改。
+-- 第二轮起只修真问题：会导致行为出错、崩溃、丢数据或有安全隐患的才改；Minor、Trivial、架构建议、代码风格这类回一句「这个 PR 不处理」即可，觉得值得做就另开 Issue 记录。
+-- 代码风格检查不作为合并门槛：复杂度、多余括号之类，CodeFactor 标红也不挡合并。
+-- 满足两个条件即可合并：编译和测试通过，review 走完一轮。
+-- CodeRabbit 仅在开 PR 时自动审一次（配置见根目录 `.coderabbit.yaml`），后续推送不再自动重审，也不把 PR 标为「要求修改」；需要重审时评论 `@coderabbitai review` 手动触发。回应首轮意见后，PR 作者也可以尝试新建一条仅含 `@coderabbitai approve` 的顶层评论关闭其评审讨论（是否允许触发与提交审批取决于仓库配置，不会自动合并 PR，也不会绕过 GitHub 的其他合并要求）。
+-
+ ## 4. 构建、测试与模块边界
+ 
+ - 本地环境：JDK 21、Android SDK 37。构建命令见 [`README.md`](README.md)。
+@@ -268,9 +262,8 @@ Review 与合并：
  | [`docs/desktop.md`](docs/desktop.md) | 桌面端打包、CI、凭据存储 |
  | [`docs/api-contract.md`](docs/api-contract.md) | serve 模式运行方式与 `/api/*` 契约 |
  | [`docs/archive-format.md`](docs/archive-format.md) | 三端通用的存档格式 |
@@ -211,6 +237,39 @@ index 57797173c..423356345 100644
  }
  
  android {
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 651a1b519..5218cb3a6 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -247,28 +247,6 @@
+                 android:resource="@xml/smart_widget_info" />
+         </receiver>
+ 
+-        <receiver
+-            android:name=".widget.StackWidgetProvider"
+-            android:label="@string/stack_widget_name"
+-            android:exported="false">
+-            <intent-filter>
+-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+-            </intent-filter>
+-            <meta-data
+-                android:name="android.appwidget.provider"
+-                android:resource="@xml/stack_widget_info" />
+-        </receiver>
+-
+-        <activity
+-            android:name=".widget.StackWidgetConfigActivity"
+-            android:label="@string/stack_widget_name"
+-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
+-            android:exported="true">
+-            <intent-filter>
+-                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+-            </intent-filter>
+-        </activity>
+-
+         <receiver
+             android:name=".notification.LibraryActionReceiver"
+             android:exported="false" />
 diff --git a/app/src/main/java/com/xjtu/toolbox/AppForeground.kt b/app/src/main/java/com/xjtu/toolbox/AppForeground.kt
 index 2c488f6f3..6d391a3ef 100644
 --- a/app/src/main/java/com/xjtu/toolbox/AppForeground.kt
@@ -224,6 +283,33 @@ index 2c488f6f3..6d391a3ef 100644
          scope.launch(Dispatchers.IO) {
              // 系统限频时会抛 IllegalStateException：这次不同步，下次进前台再来
              runCatching { com.xjtu.toolbox.shortcuts.LauncherShortcuts.sync(app) }
+diff --git a/app/src/main/java/com/xjtu/toolbox/MainActivity.kt b/app/src/main/java/com/xjtu/toolbox/MainActivity.kt
+index 39f8f1035..6852f4a1d 100644
+--- a/app/src/main/java/com/xjtu/toolbox/MainActivity.kt
++++ b/app/src/main/java/com/xjtu/toolbox/MainActivity.kt
+@@ -19,8 +19,6 @@ import com.xjtu.toolbox.main.BottomTab
+ import com.xjtu.toolbox.nav.AppRoute
+ import com.xjtu.toolbox.nav.DeepLinkRouter
+ import com.xjtu.toolbox.nav.appRouteOf
+-import com.xjtu.toolbox.widget.StackWidgetCard
+-import com.xjtu.toolbox.widget.StackWidgetUpdater
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.ensureActive
+@@ -121,13 +119,6 @@ class MainActivity : AppWindowActivity() {
+     /** 外部深链与阅读入口一律只填草稿；内部路由 extra 仅信任不导出的 [INTERNAL_LAUNCH_ALIAS]。 */
+     private fun consumeLaunchIntent(intent: Intent?) {
+         incomingImages?.cancel()
+-        if (intent?.action == StackWidgetUpdater.OPEN_CARD) {
+-            // 集合行由启动器填充，只认这三种卡片，不读取其它内部启动参数。
+-            val stackCard = intent.takeIf(::isInternalLaunchIntent)?.getStringExtra(StackWidgetUpdater.EXTRA_CARD)
+-            launchRoute.value = StackWidgetCard.fromKey(stackCard)?.route
+-            launchTab.value = null
+-            return
+-        }
+         val internalRoute = intent?.takeIf(::isInternalLaunchIntent)?.getStringExtra(EXTRA_LAUNCH_ROUTE)
+         if (internalRoute == com.xjtu.toolbox.dev.DemoOptions.LAUNCH_ID) {
+             com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = true
 diff --git a/app/src/main/java/com/xjtu/toolbox/agent/ChatterFactsLoader.kt b/app/src/main/java/com/xjtu/toolbox/agent/ChatterFactsLoader.kt
 index 40c9dff86..4d3c3f745 100644
 --- a/app/src/main/java/com/xjtu/toolbox/agent/ChatterFactsLoader.kt
@@ -412,7 +498,7 @@ index 21e5d9be4..fb3a1de80 100644
      }
  
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index 3e16614dd..fa5d6fa1a 100644
+index 3e16614dd..c0bc6f54d 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 @@ -76,7 +76,10 @@ import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
@@ -534,7 +620,7 @@ index 3e16614dd..fa5d6fa1a 100644
                              url?.let {
                                  // 微信小程序入口页 servicewechat.com 在 WebView 里无法真正打开，提示用户去外部浏览器
                                  val host = hostOf(it)
-@@ -685,8 +761,22 @@ fun BrowserScreen(
+@@ -685,9 +761,22 @@ fun BrowserScreen(
                                      com.xjtu.toolbox.platform.showBriefMessage("这个插件只能待在 ${allowedOrigins.joinToString("、")} 里")
                                      return true
                                  }
@@ -552,12 +638,13 @@ index 3e16614dd..fa5d6fa1a 100644
 +                                if (request.isForMainFrame) cancelPendingCampusOpen()
                                  return false
                              }
-+                            // 交给外部应用前，把等补新的那次校内导航作废：用户已经改去别处了
-+                            if (request.isForMainFrame) cancelPendingCampusOpen()
-                             openExternalScheme(context, url, view)
+-                            openExternalScheme(context, url, view)
++                            // 自定义 scheme 交给系统；真要把回退页加载进主页面时才作废等补新的那次导航
++                            openExternalScheme(context, url, view) { cancelPendingCampusOpen() }
                              return true
                          }
-@@ -737,9 +827,22 @@ fun BrowserScreen(
+                     }
+@@ -737,9 +826,19 @@ fun BrowserScreen(
                                              val name = URLUtil.guessFileName(u, null, null)
                                              saveHttpDownload.value(u, name, parent.settings.userAgentString)
                                          }
@@ -575,14 +662,42 @@ index 3e16614dd..fa5d6fa1a 100644
 +                                            }
                                          // loadUrl 不经过 shouldOverrideUrlLoading，自定义 scheme 在这里直接交给系统
 -                                        else -> openExternalScheme(context, u, parent)
-+                                        else -> {
-+                                            cancelPendingCampusOpen()
-+                                            openExternalScheme(context, u, parent)
-+                                        }
++                                        else -> openExternalScheme(context, u, parent) { cancelPendingCampusOpen() }
                                      }
                                      tmp.destroy()
                                      return true
-@@ -1052,6 +1155,42 @@ internal fun browserRequiresConfirmedStorage(
+@@ -936,7 +1035,13 @@ private val AUTH_PATH = Regex("""login|oauth|/cas([/_.-]|$)|/sso([/_.-]|$)""")
+  * `intent://` 按 Intent URI 解析，没装对应 App 时退回它给的 `browser_fallback_url`；
+  * 只放行可浏览的隐式 Intent，网页不能借此指定组件拉起本机任意页面。
+  */
+-private fun openExternalScheme(context: android.content.Context, url: String, web: WebView?) {
++private fun openExternalScheme(
++    context: android.content.Context,
++    url: String,
++    web: WebView?,
++    /** 真要把回退地址加载进主页面之前调（用于作废等补新的那次导航）：拉起外部 App 成功时不调。 */
++    onLoadFallback: () -> Unit = {},
++) {
+     val intent = runCatching {
+         if (url.startsWith("intent:", ignoreCase = true)) android.content.Intent.parseUri(url, android.content.Intent.URI_INTENT_SCHEME)
+         else android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
+@@ -948,8 +1053,13 @@ private fun openExternalScheme(context: android.content.Context, url: String, we
+         context.startActivity(intent)
+     } catch (_: android.content.ActivityNotFoundException) {
+         val fallback = intent.getStringExtra("browser_fallback_url")
+-        if (fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) web?.loadUrl(fallback)
+-        else com.xjtu.toolbox.platform.showBriefMessage("没有可以打开这个链接的应用")
++        if (web != null && fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) {
++            // 回退页要占用主页面：先作废等补新的那次校内导航，否则它跑完会把回退页盖掉
++            onLoadFallback()
++            web.loadUrl(fallback)
++        } else {
++            com.xjtu.toolbox.platform.showBriefMessage("没有可以打开这个链接的应用")
++        }
+     } catch (_: Exception) {
+     }
+ }
+@@ -1052,6 +1162,42 @@ internal fun browserRequiresConfirmedStorage(
          }
      }
  
@@ -695,6 +810,698 @@ index 57c7da950..97e84d126 100644
              ),
          ),
          "6.5.0" to VersionChangelog(
+diff --git a/app/src/main/java/com/xjtu/toolbox/util/RequestCodes.kt b/app/src/main/java/com/xjtu/toolbox/util/RequestCodes.kt
+index de338b42a..f3c7e0878 100644
+--- a/app/src/main/java/com/xjtu/toolbox/util/RequestCodes.kt
++++ b/app/src/main/java/com/xjtu/toolbox/util/RequestCodes.kt
+@@ -18,8 +18,6 @@ object RequestCodes {
+     const val TODO_WIDGET = 1300
+     /** + 行号（< WidgetScale.MAX_ROWS = 10）。 */
+     const val TODO_WIDGET_ROW = 1310
+-    const val STACK_WIDGET_OPEN = 1400
+-    const val STACK_WIDGET_CONFIG = 1401
+     /**
+      * 智能卡片按「实例号 × 10 + 位置」编号，实例号不定，所以独占一百万以上：
+      * 放在 1400 时实例号 60～71 就会撞上 2xxx 的通知（点通知打开了卡片的页面，或反过来）。
+@@ -67,7 +65,6 @@ object RequestCodes {
+     /** 待办、通知小组件跨天 / 到期重画（见 WidgetRollover）。 */
+     const val TODO_WIDGET_ROLLOVER = 5050
+     const val NOTICE_WIDGET_ROLLOVER = 5051
+-    const val STACK_WIDGET_ROLLOVER = 5052
+ 
+     /** 卡片上那颗「刷新」：用户主动要立刻查一次，与定时自查分开一个码。 */
+     const val SMART_WIDGET_REFRESH_NOW = 5041
+diff --git a/app/src/main/java/com/xjtu/toolbox/widget/CampusCardWidgetProvider.kt b/app/src/main/java/com/xjtu/toolbox/widget/CampusCardWidgetProvider.kt
+index 1e2931442..90e37425a 100644
+--- a/app/src/main/java/com/xjtu/toolbox/widget/CampusCardWidgetProvider.kt
++++ b/app/src/main/java/com/xjtu/toolbox/widget/CampusCardWidgetProvider.kt
+@@ -25,7 +25,6 @@ object CampusCardWidgetUpdater {
+         }
+         // 智能卡片里的余额也来自这份缓存
+         if (refreshSmartWidget) SmartWidgetUpdater.requestUpdate(context)
+-        StackWidgetUpdater.requestUpdate(app)
+     }
+ 
+     fun update(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+@@ -108,4 +107,4 @@ class CampusCardWidgetProvider : AppWidgetProvider() {
+     override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
+         updateWidgetLatest("campus:$appWidgetId") { CampusCardWidgetUpdater.update(context, appWidgetManager, intArrayOf(appWidgetId)) }
+     }
+-}
++}
+\ No newline at end of file
+diff --git a/app/src/main/java/com/xjtu/toolbox/widget/ScheduleWidgetProvider.kt b/app/src/main/java/com/xjtu/toolbox/widget/ScheduleWidgetProvider.kt
+index 15c34cdc4..5afecc7a1 100644
+--- a/app/src/main/java/com/xjtu/toolbox/widget/ScheduleWidgetProvider.kt
++++ b/app/src/main/java/com/xjtu/toolbox/widget/ScheduleWidgetProvider.kt
+@@ -189,7 +189,6 @@ object ScheduleWidgetUpdater {
+         )
+         // 智能卡片也按课表挑场景，课表一变跟着重画
+         if (refreshSmartWidget) SmartWidgetUpdater.requestUpdate(context)
+-        StackWidgetUpdater.requestUpdate(context)
+     }
+ 
+     fun handleAction(context: Context, action: String?): Boolean {
+@@ -688,7 +687,7 @@ object ScheduleWidgetUpdater {
+      * 进程存活时另用 OnAlarmListener 精准回调（不要求精准闹钟权限）；保留非精准 PendingIntent
+      * 作为进程退出后的恢复途径。系统省电 / 杀进程仍可能推迟后者。
+      */
+-    internal fun nextRefreshAt(now: LocalDateTime, courses: List<WidgetCourse>): Long {
++    private fun nextRefreshAt(now: LocalDateTime, courses: List<WidgetCourse>): Long {
+         val today = now.toLocalDate()
+         val nowMinute = now.hour * 60 + now.minute
+         val at = courses
+diff --git a/app/src/main/java/com/xjtu/toolbox/widget/StackWidgetCards.kt b/app/src/main/java/com/xjtu/toolbox/widget/StackWidgetCards.kt
+deleted file mode 100644
+index 5d3bfa150..000000000
+--- a/app/src/main/java/com/xjtu/toolbox/widget/StackWidgetCards.kt
++++ /dev/null
+@@ -1,44 +0,0 @@
+-package com.xjtu.toolbox.widget
+-
+-import android.content.Context
+-import com.xjtu.toolbox.R
+-import com.xjtu.toolbox.nav.AppRoute
+-
+-internal enum class StackWidgetCard(val key: String, val label: Int, val route: AppRoute) {
+-    SCHEDULE("schedule", R.string.stack_widget_schedule, AppRoute.Schedule),
+-    BALANCE("balance", R.string.stack_widget_balance, AppRoute.CampusCard),
+-    TODO("todo", R.string.todo_widget_name, AppRoute.Inbox);
+-
+-    companion object {
+-        fun fromKey(key: String?): StackWidgetCard? = entries.firstOrNull { it.key == key }
+-
+-        fun decode(value: String?): List<StackWidgetCard> =
+-            value.orEmpty().split(',').mapNotNull(::fromKey).distinct().ifEmpty { entries }
+-
+-        fun encode(cards: List<StackWidgetCard>): String = cards.joinToString(",") { it.key }
+-    }
+-}
+-
+-internal class StackWidgetPreferences(context: Context) {
+-    private val prefs = context.getSharedPreferences("stack_widget", Context.MODE_PRIVATE)
+-
+-    fun cards(id: Int): List<StackWidgetCard> = StackWidgetCard.decode(prefs.getString(id.toString(), null))
+-
+-    fun save(id: Int, cards: List<StackWidgetCard>) {
+-        prefs.edit().putString(id.toString(), StackWidgetCard.encode(cards)).apply()
+-    }
+-
+-    fun remove(ids: IntArray) {
+-        val edit = prefs.edit()
+-        ids.forEach { edit.remove(it.toString()) }
+-        edit.apply()
+-    }
+-
+-    fun restore(oldIds: IntArray, newIds: IntArray) {
+-        val saved = oldIds.map { prefs.getString(it.toString(), null) }
+-        val edit = prefs.edit()
+-        oldIds.forEach { edit.remove(it.toString()) }
+-        newIds.zip(saved).forEach { (id, order) -> edit.putString(id.toString(), order) }
+-        edit.apply()
+-    }
+-}
+diff --git a/app/src/main/java/com/xjtu/toolbox/widget/StackWidgetConfigActivity.kt b/app/src/main/java/com/xjtu/toolbox/widget/StackWidgetConfigActivity.kt
+deleted file mode 100644
+index 106b739b2..000000000
+--- a/app/src/main/java/com/xjtu/toolbox/widget/StackWidgetConfigActivity.kt
++++ /dev/null
+@@ -1,130 +0,0 @@
+-package com.xjtu.toolbox.widget
+-
+-import android.appwidget.AppWidgetManager
+-import android.content.Intent
+-import android.os.Bundle
+-import androidx.compose.foundation.background
+-import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.layout.fillMaxSize
+-import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.padding
+-import androidx.compose.foundation.layout.safeDrawingPadding
+-import androidx.compose.foundation.rememberScrollState
+-import androidx.compose.foundation.verticalScroll
+-import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.remember
+-import androidx.compose.runtime.saveable.rememberSaveable
+-import androidx.compose.runtime.setValue
+-import androidx.compose.ui.Alignment
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.res.stringResource
+-import androidx.compose.ui.unit.dp
+-import com.xjtu.toolbox.R
+-import com.xjtu.toolbox.main.AppWindowActivity
+-import com.xjtu.toolbox.platform.BackHandler
+-import top.yukonga.miuix.kmp.basic.Text
+-import top.yukonga.miuix.kmp.basic.TextButton
+-import top.yukonga.miuix.kmp.theme.MiuixTheme
+-
+-class StackWidgetConfigActivity : AppWindowActivity() {
+-    override fun onCreate(savedInstanceState: Bundle?) {
+-        super.onCreate(savedInstanceState)
+-        val manager = AppWidgetManager.getInstance(this)
+-        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+-        val result = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+-        setResult(RESULT_CANCELED, result)
+-        if (manager.getAppWidgetInfo(id)?.provider != StackWidgetUpdater.provider(this)) {
+-            finish()
+-            return
+-        }
+-        val app = applicationContext
+-        val prefs = StackWidgetPreferences(app)
+-        setWindowContent {
+-            var selection by rememberSaveable { mutableStateOf(StackWidgetCard.encode(prefs.cards(id))) }
+-            val cards = StackWidgetCard.decode(selection)
+-            var saving by remember { mutableStateOf(false) }
+-            var saveFailed by remember { mutableStateOf(false) }
+-            BackHandler(enabled = saving) {}
+-            Column(
+-                Modifier.fillMaxSize()
+-                    .background(MiuixTheme.colorScheme.surface)
+-                    .safeDrawingPadding()
+-                    .verticalScroll(rememberScrollState())
+-                    .padding(20.dp),
+-                verticalArrangement = Arrangement.spacedBy(12.dp),
+-            ) {
+-                Text(stringResource(R.string.stack_widget_name), style = MiuixTheme.textStyles.title2)
+-                Text("选择至少一张卡片。桌面上的翻页顺序与下方一致。")
+-                cards.forEachIndexed { index, card ->
+-                    Row(
+-                        Modifier.fillMaxWidth(),
+-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+-                        verticalAlignment = Alignment.CenterVertically,
+-                    ) {
+-                        Text("${index + 1}. ${stringResource(card.label)}", modifier = Modifier.weight(1f))
+-                        TextButton(text = "上移", enabled = !saving && index > 0, onClick = {
+-                            selection = StackWidgetCard.encode(cards.toMutableList().apply {
+-                                add(index - 1, removeAt(index))
+-                            })
+-                        })
+-                        TextButton(text = "下移", enabled = !saving && index < cards.lastIndex, onClick = {
+-                            selection = StackWidgetCard.encode(cards.toMutableList().apply {
+-                                add(index + 1, removeAt(index))
+-                            })
+-                        })
+-                        TextButton(text = "移除", enabled = !saving && cards.size > 1, onClick = {
+-                            selection = StackWidgetCard.encode(cards - card)
+-                        })
+-                    }
+-                }
+-                (StackWidgetCard.entries - cards.toSet()).forEach { card ->
+-                    TextButton(
+-                        text = "添加 ${stringResource(card.label)}",
+-                        enabled = !saving,
+-                        onClick = { selection = StackWidgetCard.encode(cards + card) },
+-                    )
+-                }
+-                if (saveFailed) Text("保存失败，请重试", color = MiuixTheme.colorScheme.error)
+-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+-                    TextButton(
+-                        text = "取消", enabled = !saving, onClick = { finish() }, modifier = Modifier.weight(1f),
+-                    )
+-                    TextButton(
+-                        text = "保存", enabled = !saving, modifier = Modifier.weight(1f),
+-                        onClick = {
+-                            saving = true
+-                            saveFailed = false
+-                            launchWidgetUpdate {
+-                                val saved = runCatching {
+-                                    check(manager.getAppWidgetInfo(id)?.provider == StackWidgetUpdater.provider(app))
+-                                    val previous = prefs.cards(id)
+-                                    prefs.save(id, cards)
+-                                    try {
+-                                        check(id in StackWidgetUpdater.update(app, manager, intArrayOf(id)))
+-                                    } catch (error: Exception) {
+-                                        prefs.save(id, previous)
+-                                        throw error
+-                                    }
+-                                }.isSuccess
+-                                runOnUiThread {
+-                                    if (!isFinishing && !isDestroyed) {
+-                                        if (saved) {
+-                                            setResult(RESULT_OK, result)
+-                                            finish()
+-                                        } else {
+-                                            saveFailed = true
+-                                            saving = false
+-                                        }
+-                                    }
+-                                }
+-                            }
+-                        },
+-                    )
+-                }
+-            }
+-        }
+-    }
+-}
+diff --git a/app/src/main/java/com/xjtu/toolbox/widget/StackWidgetProvider.kt b/app/src/main/java/com/xjtu/toolbox/widget/StackWidgetProvider.kt
+deleted file mode 100644
+index 67cdb2a73..000000000
+--- a/app/src/main/java/com/xjtu/toolbox/widget/StackWidgetProvider.kt
++++ /dev/null
+@@ -1,223 +0,0 @@
+-package com.xjtu.toolbox.widget
+-
+-import android.app.PendingIntent
+-import android.appwidget.AppWidgetManager
+-import android.appwidget.AppWidgetProvider
+-import android.content.ComponentName
+-import android.content.Context
+-import android.content.Intent
+-import android.net.Uri
+-import android.os.Bundle
+-import android.util.Log
+-import android.widget.RemoteViews
+-import com.xjtu.toolbox.MainActivity
+-import com.xjtu.toolbox.R
+-import com.xjtu.toolbox.account.AccountContext
+-import com.xjtu.toolbox.account.restoreIfNeeded
+-import com.xjtu.toolbox.card.CampusCardCache
+-import com.xjtu.toolbox.dev.DemoOptions
+-import com.xjtu.toolbox.inbox.InboxRules
+-import com.xjtu.toolbox.inbox.InboxStore
+-import com.xjtu.toolbox.util.CampusZoneId
+-import com.xjtu.toolbox.util.RequestCodes
+-import com.xjtu.toolbox.util.campusClockText
+-import com.xjtu.toolbox.util.minuteOfDayText
+-import java.time.Instant
+-import java.time.LocalDateTime
+-import java.util.concurrent.atomic.AtomicBoolean
+-
+-class StackWidgetProvider : AppWidgetProvider() {
+-    override fun onReceive(context: Context, intent: Intent) {
+-        if (intent.action == WidgetRollover.ACTION_ROLLOVER) {
+-            updateWidgetsAsync { StackWidgetUpdater.updateAll(context) }
+-        } else {
+-            super.onReceive(context, intent)
+-        }
+-    }
+-
+-    override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
+-        updateWidgetsAsync { StackWidgetUpdater.update(context, manager, appWidgetIds) }
+-    }
+-
+-    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
+-        updateWidgetLatest("stack:$id") { StackWidgetUpdater.update(context, manager, intArrayOf(id)) }
+-    }
+-
+-    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+-        StackWidgetPreferences(context).remove(appWidgetIds)
+-    }
+-
+-    override fun onRestored(context: Context, oldWidgetIds: IntArray, newWidgetIds: IntArray) {
+-        StackWidgetPreferences(context).restore(oldWidgetIds, newWidgetIds)
+-    }
+-
+-    override fun onDisabled(context: Context) {
+-        WidgetRollover.cancel(context, StackWidgetProvider::class.java, RequestCodes.STACK_WIDGET_ROLLOVER)
+-    }
+-}
+-
+-internal object StackWidgetUpdater {
+-    const val OPEN_CARD = "com.xjtu.toolbox.widget.OPEN_STACK_CARD"
+-    const val EXTRA_CARD = "stack_card"
+-
+-    private val refreshQueued = AtomicBoolean(false)
+-
+-    fun requestUpdate(context: Context) {
+-        val app = context.applicationContext
+-        if (!refreshQueued.compareAndSet(false, true)) return
+-        launchWidgetUpdate {
+-            refreshQueued.set(false)
+-            updateAll(app)
+-        }
+-    }
+-
+-    fun updateAll(context: Context) {
+-        val manager = AppWidgetManager.getInstance(context)
+-        update(context, manager, manager.getAppWidgetIds(provider(context)))
+-    }
+-
+-    fun provider(context: Context) = ComponentName(context, StackWidgetProvider::class.java)
+-
+-    /** 返回本次真正提交给 AppWidgetManager 的实例，供配置页确认保存。 */
+-    fun update(context: Context, manager: AppWidgetManager, ids: IntArray): Set<Int> {
+-        if (ids.isEmpty()) return emptySet()
+-        val installed = manager.getAppWidgetIds(provider(context))
+-        val active = ids.filter { it in installed }
+-        if (active.isEmpty()) return emptySet()
+-        val prefs = StackWidgetPreferences(context)
+-        val orders = installed.associateWith(prefs::cards)
+-        val needed = orders.values.flatten().toSet()
+-        val generation = DemoOptions.generation
+-        val demo = DemoOptions.isActive()
+-        if (!demo) AccountContext.restoreIfNeeded()
+-        val epoch = AccountContext.switchEpoch
+-        val now = System.currentTimeMillis()
+-        val nowAt = LocalDateTime.ofInstant(Instant.ofEpochMilli(now), CampusZoneId)
+-        val schedule = if (StackWidgetCard.SCHEDULE in needed) {
+-            runCatching { ScheduleWidgetUpdater.loadTwoDayData(context) }.getOrNull()
+-        } else null
+-        val todoSnapshot = if (!demo && StackWidgetCard.TODO in needed) runCatching { InboxStore.load() }.getOrNull() else null
+-        val cards = needed.associateWith { card ->
+-            when (card) {
+-                StackWidgetCard.SCHEDULE -> scheduleCard(schedule)
+-                StackWidgetCard.BALANCE -> balance(context)
+-                StackWidgetCard.TODO -> {
+-                    val todos = todoSnapshot?.let { InboxRules.todos(it, now) }.orEmpty()
+-                    if (todos.isEmpty()) CardText("暂无待办", "打开收纳查看或添加待办")
+-                    else CardText(
+-                        TodoWidgetUpdater.itemTitle(todos.first()),
+-                        listOfNotNull(
+-                            TodoWidgetUpdater.dueLabel(todos.first().expiresAt, now).takeIf { it.isNotEmpty() },
+-                            (todos.size - 1).takeIf { it > 0 }?.let { "另有 ${it} 项待办" },
+-                        ).joinToString(" · "),
+-                    )
+-                }
+-            }
+-        }
+-        val isCurrent = { epoch == AccountContext.switchEpoch && generation == DemoOptions.generation }
+-        var published: Set<Int> = emptySet()
+-        DemoOptions.publishWidgetIfCurrent(generation, onStale = { requestUpdate(context) }) {
+-            published = publishInstances(active, isCurrent) { id ->
+-                manager.updateAppWidget(id, build(context, id, orders.getValue(id), cards))
+-            }
+-            if (isCurrent()) {
+-                val retryAt = (System.currentTimeMillis() + 60_000).takeIf { published.size < active.size }
+-                WidgetRollover.schedule(
+-                    context, StackWidgetProvider::class.java, RequestCodes.STACK_WIDGET_ROLLOVER,
+-                    nextRefreshAt(nowAt, schedule?.today.orEmpty(), TodoWidgetUpdater.nextChange(todoSnapshot, now), retryAt),
+-                )
+-            }
+-        }
+-        if (!isCurrent()) requestUpdate(context)
+-        return published
+-    }
+-
+-    internal fun publishInstances(ids: List<Int>, isCurrent: () -> Boolean, publish: (Int) -> Unit): Set<Int> {
+-        val published = mutableSetOf<Int>()
+-        for (id in ids) {
+-            if (!isCurrent()) break
+-            try {
+-                publish(id)
+-                published.add(id)
+-            } catch (error: Exception) {
+-                Log.w("StackWidget", "小组件 $id 发布失败", error)
+-            }
+-        }
+-        return published
+-    }
+-
+-    internal fun nextRefreshAt(
+-        now: LocalDateTime,
+-        courses: List<WidgetCourse>,
+-        nextTodoChange: Long?,
+-        retryAt: Long?,
+-    ): Long = minOf(
+-        ScheduleWidgetUpdater.nextRefreshAt(now, courses),
+-        nextTodoChange?.plus(1_000) ?: Long.MAX_VALUE,
+-        retryAt ?: Long.MAX_VALUE,
+-    )
+-
+-    private fun scheduleCard(data: WidgetTwoDayData?): CardText {
+-        if (data == null) return CardText("还没有课表", "打开 App 同步日程")
+-        val upcoming = data.today.filterNot { it.done }
+-        val next = upcoming.firstOrNull() ?: data.today.lastOrNull()
+-            ?: return CardText(data.todayEmpty.title, data.todayEmpty.detail)
+-        val time = next.timeText.ifBlank { minuteOfDayText(next.startMinute) }
+-        return CardText(
+-            next.name,
+-            listOf(time, next.location, if (next.done) "已结束" else "")
+-                .filter { it.isNotBlank() }.joinToString(" · "),
+-        )
+-    }
+-
+-    private fun balance(context: Context): CardText {
+-        val demo = DemoOptions.schedule
+-        val prefs = if (demo == null) runCatching { CampusCardCache.cardPrefs(context) }.getOrNull() else null
+-        val balance = demo?.student?.cardInfo?.balance?.toFloat() ?: prefs?.getFloat("card_balance_cache", -1f) ?: -1f
+-        if (balance < 0f) return CardText("余额未同步", "打开校园卡查看")
+-        val updated = prefs?.getLong("card_cache_time", 0L) ?: 0L
+-        return CardText("¥%.2f".format(balance), if (updated == 0L) "" else "更新于 ${campusClockText(updated)}")
+-    }
+-
+-    internal fun build(
+-        context: Context,
+-        id: Int,
+-        order: List<StackWidgetCard>,
+-        cards: Map<StackWidgetCard, CardText>,
+-    ): RemoteViews {
+-        val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
+-        order.forEachIndexed { index, card ->
+-            val text = cards.getValue(card)
+-            val item = RemoteViews(context.packageName, R.layout.widget_stack_card).apply {
+-                setTextViewText(R.id.widget_stack_title, context.getString(card.label))
+-                setTextViewText(R.id.widget_stack_main, text.main)
+-                setTextViewText(R.id.widget_stack_detail, text.detail)
+-                setTextViewText(R.id.widget_stack_position, if (order.size > 1) "${index + 1} / ${order.size}" else "")
+-                setOnClickFillInIntent(R.id.widget_stack_card, Intent().putExtra(EXTRA_CARD, card.key))
+-            }
+-            items.addItem(card.ordinal.toLong(), item)
+-        }
+-        val open = PendingIntent.getActivity(
+-            context, RequestCodes.STACK_WIDGET_OPEN,
+-            MainActivity.internalLaunchIntent(context).setAction(OPEN_CARD),
+-            PendingIntent.FLAG_MUTABLE,
+-        )
+-        val config = PendingIntent.getActivity(
+-            context, RequestCodes.STACK_WIDGET_CONFIG,
+-            Intent(context, StackWidgetConfigActivity::class.java)
+-                .setAction(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE)
+-                // PendingIntent 的身份不看 extras；用 data 区分每一张桌面小组件。
+-                .setData(Uri.fromParts("widget", id.toString(), null))
+-                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id),
+-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+-        )
+-        return RemoteViews(context.packageName, R.layout.widget_stack).apply {
+-            setRemoteAdapter(R.id.widget_stack_pages, items.build())
+-            setEmptyView(R.id.widget_stack_pages, R.id.widget_stack_empty)
+-            setPendingIntentTemplate(R.id.widget_stack_pages, open)
+-            setOnClickPendingIntent(R.id.widget_stack_configure, config)
+-        }
+-    }
+-
+-    internal data class CardText(val main: String, val detail: String)
+-}
+diff --git a/app/src/main/java/com/xjtu/toolbox/widget/TodoWidgetProvider.kt b/app/src/main/java/com/xjtu/toolbox/widget/TodoWidgetProvider.kt
+index 095dd254a..d7c5a23a9 100644
+--- a/app/src/main/java/com/xjtu/toolbox/widget/TodoWidgetProvider.kt
++++ b/app/src/main/java/com/xjtu/toolbox/widget/TodoWidgetProvider.kt
+@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.toArgb
+ import com.xjtu.toolbox.MainActivity
+ import com.xjtu.toolbox.R
+ import com.xjtu.toolbox.inbox.InboxCategories
+-import com.xjtu.toolbox.inbox.InboxData
+ import com.xjtu.toolbox.inbox.InboxItem
+ import com.xjtu.toolbox.inbox.InboxRules
+ import com.xjtu.toolbox.inbox.InboxStore
+@@ -49,15 +48,6 @@ object TodoWidgetUpdater {
+         }
+     }
+ 
+-    internal fun itemTitle(item: InboxItem): String =
+-        if (item.title == item.source && item.body.isNotBlank()) item.body else item.title
+-
+-    internal fun nextChange(inbox: InboxData?, now: Long): Long? =
+-        inbox?.todos?.values?.flatten().orEmpty()
+-            .flatMap { listOf(it.expiresAt, it.availableAt) }
+-            .filter { it > now }
+-            .minOrNull()
+-
+     fun requestUpdate(context: Context) {
+         val app = context.applicationContext
+         launchWidgetUpdate {
+@@ -65,7 +55,6 @@ object TodoWidgetUpdater {
+             val ids = manager.getAppWidgetIds(ComponentName(app, TodoWidgetProvider::class.java))
+             if (ids.isNotEmpty()) update(app, manager, ids)
+         }
+-        StackWidgetUpdater.requestUpdate(app)
+     }
+ 
+     /** 读缓存到提交整段加锁：改尺寸的重排和数据变化的重画交错时，先读到旧数据的那次不会后提交。 */
+@@ -80,7 +69,10 @@ object TodoWidgetUpdater {
+         val inbox = if (demo) null else InboxStore.load()
+         val todos = if (inbox == null) emptyList() else InboxRules.todos(inbox, now)
+         // 过零点「今天 / 明天」要换，到期的要消失、定时出现的要出来：约到最近的那个时刻再画一次（#1011）
+-        val nextChange = nextChange(inbox, now)
++        val nextChange = inbox?.todos?.values?.flatten().orEmpty()
++            .flatMap { listOf(it.expiresAt, it.availableAt) }
++            .filter { it > now }
++            .minOrNull()
+         WidgetRollover.schedule(
+             context, TodoWidgetProvider::class.java, RequestCodes.TODO_WIDGET_ROLLOVER,
+             minOf(WidgetRollover.nextMidnight(), nextChange?.plus(1_000) ?: Long.MAX_VALUE),
+@@ -131,7 +123,7 @@ object TodoWidgetUpdater {
+         row.setColorBlock(R.id.widget_todo_accent, accent, cornerDp = 2f) // 不对共用的形状图着色，见 setColorBlock
+         row.setTextViewText(R.id.widget_todo_source, item.source)
+         // 学校不少待办的标题就是系统名，这时拿正文当标题
+-        row.setTextViewText(R.id.widget_todo_title, itemTitle(item))
++        row.setTextViewText(R.id.widget_todo_title, if (item.title == item.source && item.body.isNotBlank()) item.body else item.title)
+         row.setTextViewText(R.id.widget_todo_due, dueLabel(item.expiresAt, now))
+         // 点单条直接进它自己的页面，没有专属页面的回收纳箱
+         row.setOnClickPendingIntent(
+diff --git a/app/src/main/res/drawable/ic_widget_stack_settings.xml b/app/src/main/res/drawable/ic_widget_stack_settings.xml
+deleted file mode 100644
+index 9f429ffb4..000000000
+--- a/app/src/main/res/drawable/ic_widget_stack_settings.xml
++++ /dev/null
+@@ -1,9 +0,0 @@
+-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="24dp"
+-    android:height="24dp"
+-    android:viewportWidth="24"
+-    android:viewportHeight="24">
+-    <path
+-        android:fillColor="#FFFFFFFF"
+-        android:pathData="M3,6h12v2H3z M19,6h2v2h-2z M15,4h2v6h-2z M3,16h2v2H3z M9,16h12v2H9z M7,14h2v6H7z" />
+-</vector>
+diff --git a/app/src/main/res/layout/widget_stack.xml b/app/src/main/res/layout/widget_stack.xml
+deleted file mode 100644
+index dd4043a33..000000000
+--- a/app/src/main/res/layout/widget_stack.xml
++++ /dev/null
+@@ -1,34 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:layout_width="match_parent"
+-    android:layout_height="match_parent">
+-
+-    <StackView
+-        android:id="@+id/widget_stack_pages"
+-        android:layout_width="match_parent"
+-        android:layout_height="match_parent"
+-        android:gravity="center"
+-        android:loopViews="true" />
+-
+-    <TextView
+-        android:id="@+id/widget_stack_empty"
+-        android:layout_width="match_parent"
+-        android:layout_height="match_parent"
+-        android:background="@drawable/bg_schedule_widget"
+-        android:gravity="center"
+-        android:text="@string/stack_widget_name"
+-        android:textColor="@color/widget_on_surface"
+-        android:textSize="14sp" />
+-
+-    <ImageView
+-        android:id="@+id/widget_stack_configure"
+-        android:layout_width="48dp"
+-        android:layout_height="48dp"
+-        android:layout_gravity="top|end"
+-        android:layout_marginEnd="12dp"
+-        android:layout_marginTop="4dp"
+-        android:contentDescription="@string/stack_widget_configure"
+-        android:padding="14dp"
+-        android:src="@drawable/ic_widget_stack_settings"
+-        android:tint="@color/widget_on_surface_secondary" />
+-</FrameLayout>
+diff --git a/app/src/main/res/layout/widget_stack_card.xml b/app/src/main/res/layout/widget_stack_card.xml
+deleted file mode 100644
+index 4bd4d6109..000000000
+--- a/app/src/main/res/layout/widget_stack_card.xml
++++ /dev/null
+@@ -1,63 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:id="@+id/widget_stack_card"
+-    android:layout_width="match_parent"
+-    android:layout_height="match_parent"
+-    android:background="@drawable/bg_schedule_widget"
+-    android:gravity="center_vertical"
+-    android:orientation="vertical"
+-    android:paddingHorizontal="16dp"
+-    android:paddingVertical="8dp">
+-
+-    <TextView
+-        android:id="@+id/widget_stack_title"
+-        android:layout_width="match_parent"
+-        android:layout_height="wrap_content"
+-        android:layout_marginEnd="40dp"
+-        android:ellipsize="end"
+-        android:maxLines="1"
+-        android:text="@string/stack_widget_schedule"
+-        android:textColor="@color/widget_accent"
+-        android:textSize="12sp"
+-        android:textStyle="bold" />
+-
+-    <TextView
+-        android:id="@+id/widget_stack_main"
+-        android:layout_width="match_parent"
+-        android:layout_height="wrap_content"
+-        android:layout_marginEnd="40dp"
+-        android:layout_marginTop="2dp"
+-        android:ellipsize="end"
+-        android:maxLines="1"
+-        android:text="@string/stack_widget_hint"
+-        android:textColor="@color/widget_on_surface"
+-        android:textSize="18sp"
+-        android:textStyle="bold" />
+-
+-    <LinearLayout
+-        android:layout_width="match_parent"
+-        android:layout_height="wrap_content"
+-        android:layout_marginTop="2dp"
+-        android:gravity="center_vertical"
+-        android:orientation="horizontal">
+-
+-        <TextView
+-            android:id="@+id/widget_stack_detail"
+-            android:layout_width="0dp"
+-            android:layout_height="wrap_content"
+-            android:layout_weight="1"
+-            android:ellipsize="end"
+-            android:maxLines="1"
+-            android:textColor="@color/widget_on_surface_secondary"
+-            android:textSize="12sp" />
+-
+-        <TextView
+-            android:id="@+id/widget_stack_position"
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:layout_marginStart="8dp"
+-            android:maxLines="1"
+-            android:textColor="@color/widget_on_surface_secondary"
+-            android:textSize="12sp" />
+-    </LinearLayout>
+-</LinearLayout>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index bc07b80e8..c53c6c7e6 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -20,10 +20,4 @@
+     <string name="todo_widget_desc">显示最近 4 条待办，作业按科目上色</string>
+     <string name="todo_widget_empty_title">没有待办</string>
+     <string name="todo_widget_empty_detail">作业截止、学校事务都会出现在这里</string>
+-    <string name="stack_widget_name">可翻页卡片（4×2）</string>
+-    <string name="stack_widget_desc">上下滑动切换日程、校园卡余额和待办</string>
+-    <string name="stack_widget_configure">编辑卡片</string>
+-    <string name="stack_widget_schedule">今日日程</string>
+-    <string name="stack_widget_balance">校园卡余额</string>
+-    <string name="stack_widget_hint">上下滑动切换卡片</string>
+ </resources>
+diff --git a/app/src/main/res/xml/stack_widget_info.xml b/app/src/main/res/xml/stack_widget_info.xml
+deleted file mode 100644
+index 24306da24..000000000
+--- a/app/src/main/res/xml/stack_widget_info.xml
++++ /dev/null
+@@ -1,14 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:description="@string/stack_widget_desc"
+-    android:minWidth="250dp"
+-    android:minHeight="110dp"
+-    android:targetCellWidth="4"
+-    android:targetCellHeight="2"
+-    android:updatePeriodMillis="1800000"
+-    android:initialLayout="@layout/widget_stack"
+-    android:previewLayout="@layout/widget_stack_card"
+-    android:configure="com.xjtu.toolbox.widget.StackWidgetConfigActivity"
+-    android:widgetFeatures="reconfigurable"
+-    android:resizeMode="none"
+-    android:widgetCategory="home_screen" />
 diff --git a/app/src/test/java/com/xjtu/toolbox/agent/ChatterFactLinesTest.kt b/app/src/test/java/com/xjtu/toolbox/agent/ChatterFactLinesTest.kt
 deleted file mode 100644
 index fd616f9cd..000000000
@@ -1009,6 +1816,120 @@ index cd6582108..000000000
 -        val packed = Constraints::class.java.getDeclaredField("value").apply { isAccessible = true }
 -            .get(constraints as Any)
 -        return remeasure.invoke(lookahead, packed) as Boolean
+-    }
+-}
+diff --git a/app/src/test/java/com/xjtu/toolbox/widget/StackWidgetTest.kt b/app/src/test/java/com/xjtu/toolbox/widget/StackWidgetTest.kt
+deleted file mode 100644
+index c403df56a..000000000
+--- a/app/src/test/java/com/xjtu/toolbox/widget/StackWidgetTest.kt
++++ /dev/null
+@@ -1,108 +0,0 @@
+-package com.xjtu.toolbox.widget
+-
+-import android.appwidget.AppWidgetHostView
+-import android.widget.FrameLayout
+-import android.widget.RemoteViews
+-import android.widget.StackView
+-import android.widget.TextView
+-import com.xjtu.toolbox.R
+-import com.xjtu.toolbox.util.CampusZoneId
+-import java.time.LocalDateTime
+-import org.junit.Assert.assertEquals
+-import org.junit.Assert.assertNull
+-import org.junit.Test
+-import org.junit.runner.RunWith
+-import org.robolectric.RobolectricTestRunner
+-import org.robolectric.RuntimeEnvironment
+-import org.robolectric.annotation.Config
+-
+-@RunWith(RobolectricTestRunner::class)
+-@Config(sdk = [35], application = android.app.Application::class)
+-class StackWidgetTest {
+-    private val context get() = RuntimeEnvironment.getApplication()
+-    private val selected = listOf(StackWidgetCard.TODO, StackWidgetCard.BALANCE)
+-
+-    @Test
+-    fun savesAnIndependentSubsetAndOrderForEachWidget() {
+-        StackWidgetPreferences(context).apply {
+-            save(101, selected)
+-            save(102, selected.reversed())
+-            assertEquals(selected, cards(101))
+-            assertEquals(selected.reversed(), cards(102))
+-            restore(intArrayOf(101, 102), intArrayOf(102, 103))
+-            assertEquals(StackWidgetCard.entries, cards(101))
+-            assertEquals(selected, cards(102))
+-            assertEquals(selected.reversed(), cards(103))
+-            remove(intArrayOf(102))
+-            assertEquals(StackWidgetCard.entries, cards(102))
+-        }
+-        assertEquals(selected, StackWidgetCard.decode("todo,unknown,balance,todo"))
+-        assertNull(StackWidgetCard.fromKey("settings"))
+-    }
+-
+-    @Test
+-    fun remoteViewsRenderAndAdvanceInTheConfiguredOrder() {
+-        val cards = mapOf(
+-            StackWidgetCard.TODO to StackWidgetUpdater.CardText("实验报告", "今天 22:00"),
+-            StackWidgetCard.BALANCE to StackWidgetUpdater.CardText("¥42.00", ""),
+-        )
+-        val view = StackWidgetUpdater.build(context, 101, selected, cards)
+-            .apply(context, AppWidgetHostView(context))
+-        val stack = view.findViewById<StackView>(R.id.widget_stack_pages)
+-        assertEquals(2, stack.adapter.count)
+-        fun currentText(): String {
+-            val card = stack.adapter.getItem(stack.displayedChild) as RemoteViews
+-            return card.apply(context, FrameLayout(context))
+-                .findViewById<TextView>(R.id.widget_stack_main).text.toString()
+-        }
+-        assertEquals("实验报告", currentText())
+-        stack.showNext()
+-        assertEquals("¥42.00", currentText())
+-        stack.showPrevious()
+-        assertEquals("实验报告", currentText())
+-    }
+-
+-    @Test
+-    fun publicationFailureDoesNotBlockAnotherInstanceOrCountAsSuccess() {
+-        val attempted = mutableListOf<Int>()
+-        val published = StackWidgetUpdater.publishInstances(listOf(101, 102), isCurrent = { true }) { id ->
+-            attempted.add(id)
+-            check(id != 101) { "launcher rejected this instance" }
+-        }
+-        assertEquals(listOf(101, 102), attempted)
+-        assertEquals(setOf(102), published)
+-    }
+-
+-    @Test
+-    fun staleAccountStopsPublicationAndOnlyReportsAlreadyPublishedInstances() {
+-        var current = true
+-        val published = StackWidgetUpdater.publishInstances(listOf(101, 102), isCurrent = { current }) {
+-            assertEquals(101, it)
+-            current = false
+-        }
+-        assertEquals(setOf(101), published)
+-        assertEquals(emptySet<Int>(), StackWidgetUpdater.publishInstances(listOf(102), { false }) {
+-            error("A stale update must never submit the widget")
+-        })
+-    }
+-
+-    @Test
+-    fun refreshesAtTheEarliestCourseTodoRetryOrMidnight() {
+-        val now = LocalDateTime.of(2026, 12, 17, 8, 50)
+-        fun millis(time: LocalDateTime) = time.atZone(CampusZoneId).toInstant().toEpochMilli()
+-        val courses = listOf(
+-            WidgetCourse("第一节", "", 8 * 60, 9 * 60, 0),
+-            WidgetCourse("第二节", "", 9 * 60 + 10, 10 * 60, 0),
+-        )
+-        val courseEnd = millis(now.plusMinutes(10))
+-        val todo = millis(now.plusMinutes(4))
+-        val retry = millis(now.plusMinutes(1))
+-        assertEquals(courseEnd, StackWidgetUpdater.nextRefreshAt(now, courses, null, null))
+-        assertEquals(todo + 1_000, StackWidgetUpdater.nextRefreshAt(now, courses, todo, null))
+-        assertEquals(retry, StackWidgetUpdater.nextRefreshAt(now, courses, todo, retry))
+-        assertEquals(
+-            millis(now.toLocalDate().plusDays(1).atStartOfDay()),
+-            StackWidgetUpdater.nextRefreshAt(now, emptyList(), null, null),
+-        )
 -    }
 -}
 diff --git a/build-logic/build.gradle.kts b/build-logic/build.gradle.kts
