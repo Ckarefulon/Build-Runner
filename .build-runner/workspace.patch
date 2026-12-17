@@ -1,3 +1,29 @@
+diff --git a/.github/ISSUE_TEMPLATE/bug.yml b/.github/ISSUE_TEMPLATE/bug.yml
+index c0c88e137..f076819a6 100644
+--- a/.github/ISSUE_TEMPLATE/bug.yml
++++ b/.github/ISSUE_TEMPLATE/bug.yml
+@@ -1,7 +1,7 @@
+ name: 缺陷反馈
+ description: 闪退、报错、显示不对、数据对不上
+ title: "[Bug] "
+-labels: ["🐛 Type:Bug", "🕒 State:Awaiting Triage"]
++labels: [bug]
+ body:
+   - type: markdown
+     attributes:
+diff --git a/.github/ISSUE_TEMPLATE/feature.yml b/.github/ISSUE_TEMPLATE/feature.yml
+index e17d2fa0a..1fa26f120 100644
+--- a/.github/ISSUE_TEMPLATE/feature.yml
++++ b/.github/ISSUE_TEMPLATE/feature.yml
+@@ -1,7 +1,7 @@
+ name: 功能建议
+ description: 新功能、交互改进、想接进来的学校服务
+ title: "[功能] "
+-labels: ["✨ Type:Feature", "🕒 State:Awaiting Triage"]
++labels: [enhancement]
+ body:
+   - type: textarea
+     id: idea
 diff --git a/.github/pull_request_template.md b/.github/pull_request_template.md
 index a2092c132..c563294d3 100644
 --- a/.github/pull_request_template.md
@@ -172,8 +198,221 @@ index 31f75f63e..2ebc1ae45 100644
 +| [`docs/miuix.md`](docs/miuix.md) | MIUIX 组件用法与本项目约定 |
  | [`docs/campus-sports.md`](docs/campus-sports.md) | Android 校园体育的接口、缓存和办理边界 |
 -| [`docs/library-plan.md`](docs/library-plan.md) | 图书馆座位图：标注数据、工具、画法 |
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 57797173c..423356345 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -15,8 +15,6 @@ plugins {
+     // 消费 :baselineprofile 生成的 profile，并自动建出采集/压测用的
+     // nonMinifiedRelease、benchmarkRelease 两个变体
+     alias(libs.plugins.baselineprofile)
+-    // 构建期给 Compose UI 打补丁，修一镜到底列表的「measure is called on a deactivated node」（#1038）
+-    id("toolbox.compose.lookahead-patch")
+ }
+ 
+ android {
+diff --git a/app/src/main/java/com/xjtu/toolbox/AppForeground.kt b/app/src/main/java/com/xjtu/toolbox/AppForeground.kt
+index 2c488f6f3..6d391a3ef 100644
+--- a/app/src/main/java/com/xjtu/toolbox/AppForeground.kt
++++ b/app/src/main/java/com/xjtu/toolbox/AppForeground.kt
+@@ -21,8 +21,6 @@ internal class AppForeground(private val app: Context, private val scope: Corout
+     override fun onStart(owner: LifecycleOwner) {
+         SessionKeepAlive.start()
+         scope.launch(Dispatchers.IO) { com.xjtu.toolbox.termreport.recordAppLaunch() }
+-        // 小岱「上次见还是十天前」：今天第一次回到前台时记下隔了几天
+-        scope.launch(Dispatchers.IO) { com.xjtu.toolbox.agent.ChatterFactsLoader.recordOpen(app) }
+         scope.launch(Dispatchers.IO) {
+             // 系统限频时会抛 IllegalStateException：这次不同步，下次进前台再来
+             runCatching { com.xjtu.toolbox.shortcuts.LauncherShortcuts.sync(app) }
+diff --git a/app/src/main/java/com/xjtu/toolbox/agent/ChatterFactsLoader.kt b/app/src/main/java/com/xjtu/toolbox/agent/ChatterFactsLoader.kt
+index 40c9dff86..4d3c3f745 100644
+--- a/app/src/main/java/com/xjtu/toolbox/agent/ChatterFactsLoader.kt
++++ b/app/src/main/java/com/xjtu/toolbox/agent/ChatterFactsLoader.kt
+@@ -4,14 +4,7 @@ import com.xjtu.toolbox.util.toJavaTime
+ import com.xjtu.toolbox.util.toKx
+ import android.content.Context
+ import com.xjtu.toolbox.schedule.CourseItem
+-import com.xjtu.toolbox.schedule.ExamCountdown
+ import com.xjtu.toolbox.schedule.HolidayApi
+-import com.xjtu.toolbox.schedule.ScheduleCache
+-import com.xjtu.toolbox.schedule.TermAgenda
+-import kotlinx.datetime.DateTimeUnit
+-import kotlinx.datetime.isoDayNumber
+-import kotlinx.datetime.minus
+-import kotlinx.datetime.plus
+ import java.time.LocalDate
+ 
+ /**
+@@ -30,7 +23,6 @@ internal object ChatterFactsLoader {
+         // 首屏问候在 :feature:agent 里挑句子、拿不到 Context：展示了生日祝福就经这个钩子落盘
+         val app = ctx.applicationContext
+         ChatterPool.onBirthdayShown = { recordWishedToDisk(app, it) }
+-        ChatterPool.onOnceShown = { recordOnceToDisk(app, it) }
+         val holidays = HolidayApi.peekCached(com.xjtu.toolbox.data.DataCache(ctx)).mapKeys { it.key.toJavaTime() }
+         val nextHoliday = nextHoliday(holidays, today)
+ 
+@@ -39,114 +31,14 @@ internal object ChatterFactsLoader {
+         fun coursesOn(date: LocalDate): List<CourseItem> =
+             if (agenda?.start == null) emptyList() else agenda.coursesOn(date.toKx())
+ 
+-        val term = agenda?.let { termFacts(it, today.toKx()) }
+-        val examRows = agenda?.let { exams(ctx, it.termCode) }.orEmpty()
+-        val installedOn = com.xjtu.toolbox.termreport.installDate(ctx)
+-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+         ChatterFacts(
+             today = coursesOn(today).map { ChatterFacts.Slot(it.courseName, it.startSection, it.endSection) },
+             tomorrowFirstSection = coursesOn(today.plusDays(1)).firstOrNull()?.startSection,
+             todayHoliday = holidays[today],
+             nextHoliday = nextHoliday,
+-            exams = examRows.mapNotNull { it.second },
+-            undatedExams = examRows.any { it.second == null },
+-            termFinalFrom = agenda?.let(::finalWeeksFrom),
+-            termFirstCourse = term?.firstCourse,
+-            lastSessionToday = term?.lastToday.orEmpty(),
+-            earlyEightsThisWeek = term?.earlyEights ?: 0,
+-            installedOn = installedOn,
+-            daysSinceLastOpen = prefs.getInt(GAP_KEY, 0).takeIf { prefs.getString(GAP_ON_KEY, null) == today.toString() },
+-            // 气泡、点一下回话展示过闲话就会记进「最近说过」并写下时间戳。首屏问候不记这两样，
+-            // 关了气泡的老用户也会两样都没有，所以还要求是这两天才装上的
+-            firstChatter = prefs.getString("chatter_recent", null).isNullOrEmpty() &&
+-                prefs.getLong("shown_chatter_at", 0L) == 0L &&
+-                installedOn != null && today.toKx().toEpochDays() - installedOn.toEpochDays() in 0L..2L,
+-            onceShown = prefs.getStringSet(ONCE_KEY, null).orEmpty(),
+         ).withProfile(ctx, today)
+     }.getOrDefault(ChatterFacts())
+ 
+-    /** 每场考试连同解析结果；日期认不出的第二项为 null（还没排时间的场次，算「后面还有」）。 */
+-    private fun exams(ctx: Context, termCode: String): List<Pair<com.xjtu.toolbox.schedule.ExamItem, ChatterFacts.Exam?>> {
+-        val cache = com.xjtu.toolbox.data.DataCache(ctx, com.xjtu.toolbox.account.AccountContext.activeAccountId)
+-        return ScheduleCache.readExams(cache, termCode).orEmpty().map { e ->
+-            val date = ExamCountdown.parseDate(e.examDate) ?: return@map e to null
+-            e to ChatterFacts.Exam(
+-                name = e.courseName.ifBlank { e.courseCode }.trim(),
+-                date = date,
+-                start = ExamCountdown.startTimeOf(e),
+-                end = ExamCountdown.endTimeOf(e),
+-                place = e.location.trim(),
+-            )
+-        }
+-    }
+-
+-    internal data class TermFacts(val firstCourse: String?, val lastToday: List<String>, val earlyEights: Int)
+-
+-    /**
+-     * 本学期第一个有课的日子、今天上最后一次的课、本周几天有早八。只看教务课：
+-     * 自建日程不是「这学期的课」。在学期范围内逐日查 [TermAgenda.coursesOn]，放假停的课不算。
+-     */
+-    internal fun termFacts(agenda: TermAgenda, today: kotlinx.datetime.LocalDate): TermFacts {
+-        fun school(d: kotlinx.datetime.LocalDate) = agenda.coursesOn(d).filter { !it.isUserCreated }
+-        // 没有开学日期时 coursesOn 不分周次给出整学期的课，这三样都说不准，一句都不说
+-        val start = agenda.start ?: return TermFacts(null, emptyList(), 0)
+-        val monday = today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
+-        val earlyEights = (0..6).count { d -> school(monday.plus(d, DateTimeUnit.DAY)).any { it.startSection == 1 } }
+-        val first = start.minus(start.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
+-        val classDays = (0 until agenda.totalWeeks * 7)
+-            .map { first.plus(it, DateTimeUnit.DAY) }
+-            .associateWith(::school)
+-            .filterValues { it.isNotEmpty() }
+-        val todays = classDays[today].orEmpty()
+-        val firstCourse = todays.firstOrNull()?.courseName?.takeIf { classDays.keys.first() == today }
+-        val lastToday = todays.map { it.courseName }.distinct().filter { name ->
+-            val days = classDays.filterValues { cs -> cs.any { it.courseName == name } }.keys
+-            days.size >= 2 && days.last() == today
+-        }
+-        return TermFacts(firstCourse, lastToday, earlyEights)
+-    }
+-
+-    /** 学期最后三周（含排在教学周之后的考试周）的第一天；没有开学日期为 null。 */
+-    internal fun finalWeeksFrom(agenda: TermAgenda): kotlinx.datetime.LocalDate? {
+-        val start = agenda.start ?: return null
+-        val monday = start.minus(start.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
+-        return monday.plus((agenda.totalWeeks - 3).coerceAtLeast(0) * 7, DateTimeUnit.DAY)
+-    }
+-
+-    /**
+-     * 回到前台时调用：今天第一次打开就记下距上次打开隔了几天（[ChatterFacts.daysSinceLastOpen] 当天读它）。
+-     * 上次的日期比今天还晚（时钟拨过）就只更新日期，不算间隔。
+-     */
+-    fun recordOpen(ctx: Context, today: LocalDate = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)) {
+-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+-        val last = prefs.getString(LAST_OPEN_KEY, null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+-        if (last == today) return
+-        val e = prefs.edit().putString(LAST_OPEN_KEY, today.toString())
+-        if (last != null && last < today) {
+-            e.putInt(GAP_KEY, java.time.temporal.ChronoUnit.DAYS.between(last, today).toInt())
+-                .putString(GAP_ON_KEY, today.toString())
+-        }
+-        e.apply()
+-    }
+-
+-    /** 只说一次的句子展示了：本进程记一笔并落盘（自动气泡、点一下回话走这里，首屏问候经 [ChatterPool.onOnceShown]）。 */
+-    fun recordOnce(ctx: Context, key: String) {
+-        ChatterPool.markOnceShown(key)
+-        recordOnceToDisk(ctx, key)
+-    }
+-
+-    private fun recordOnceToDisk(ctx: Context, key: String) {
+-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+-        val next = prefs.getStringSet(ONCE_KEY, null).orEmpty() + key
+-        prefs.edit().putStringSet(ONCE_KEY, next).apply()
+-    }
+-
+-    private const val PREFS = "pidai_proactive"
+-    private const val LAST_OPEN_KEY = "last_open_day"
+-    private const val GAP_KEY = "open_gap_days"
+-    private const val GAP_ON_KEY = "open_gap_on"
+-    private const val ONCE_KEY = "chatter_once"
+-
+     /**
+      * 两周内下一段假期的名字和距今天数。假期表是逐日展开的，只认每段假期的第一天，
+      * 否则放假当中会算出「距中秋节 1 天」。
+diff --git a/app/src/main/java/com/xjtu/toolbox/agent/ProactiveBubble.kt b/app/src/main/java/com/xjtu/toolbox/agent/ProactiveBubble.kt
+index 21e5d9be4..fb3a1de80 100644
+--- a/app/src/main/java/com/xjtu/toolbox/agent/ProactiveBubble.kt
++++ b/app/src/main/java/com/xjtu/toolbox/agent/ProactiveBubble.kt
+@@ -74,8 +74,6 @@ data class ProactiveMessage(
+     val chatterLineId: String? = null,
+     /** 生日祝福那一句：祝的是哪一次生日，展示后记「已祝福」。 */
+     val birthdayOf: kotlinx.datetime.LocalDate? = null,
+-    /** 只说一次的闲话（[ChatterLine.once]）：展示后记下，不再说。 */
+-    val chatterOnce: String? = null,
+     /**
+      * 非空则点击打开此路由，不进屁岱。
+      * 气泡在说一件 App 里已经有页面的事（通知原文、加餐券、签到）时走这一支。
+@@ -236,7 +234,6 @@ object ProactiveRules {
+         markShown(ctx, message.id)
+         message.chatterLineId?.let { rememberChatterLine(ctx, it) }
+         message.birthdayOf?.let { ChatterFactsLoader.recordBirthdayWished(ctx, it) }
+-        message.chatterOnce?.let { ChatterFactsLoader.recordOnce(ctx, it) }
+     }
+ 
+     /**
+@@ -253,7 +250,6 @@ object ProactiveRules {
+             .apply()
+         message.chatterLineId?.let { rememberChatterLine(ctx, it) }
+         message.birthdayOf?.let { ChatterFactsLoader.recordBirthdayWished(ctx, it) }
+-        message.chatterOnce?.let { ChatterFactsLoader.recordOnce(ctx, it) }
+     }
+ 
+     private fun chatterRecent(ctx: Context): List<String> =
+@@ -511,7 +507,6 @@ object ProactiveRules {
+             fullReveal = true,
+             chatterLineId = line.id,
+             birthdayOf = line.birthdayOf,
+-            chatterOnce = line.once,
+         )
+     }
+ 
+@@ -537,7 +532,6 @@ object ProactiveRules {
+             fullReveal = true,
+             chatterLineId = line.id,
+             birthdayOf = line.birthdayOf,
+-            chatterOnce = line.once,
+         )
+     }
+ 
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index 3e16614dd..ba64c7c1f 100644
+index 3e16614dd..fa5d6fa1a 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 @@ -76,7 +76,10 @@ import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
@@ -238,7 +477,7 @@ index 3e16614dd..ba64c7c1f 100644
      LaunchedEffect(site, allCookieClients, cookieDomains, storageReady) {
          if (!storageReady) return@LaunchedEffect
          syncCookiesToWebView(site, cookieDomains)
-@@ -396,6 +429,45 @@ fun BrowserScreen(
+@@ -396,6 +429,47 @@ fun BrowserScreen(
              if (web != null && steps != null) web.goBackOrForward(-steps) else onBackState.value()
          }
      }
@@ -250,11 +489,13 @@ index 3e16614dd..ba64c7c1f 100644
 +        pendingCampusOpen = null
 +    }
 +    fun loadCampusNow(view: WebView, url: String) {
-+        // 路由与取票必须来自同一个有效绑定（可能在页面打开后换过网，见 #1015）：加载这一刻现读后端，
-+        // 不能用在组合期拍下的快照，否则会出现「从网关客户端同步 cookie，却加载直连地址」。
-+        val target = campusLoadTarget(url, site?.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN)
++        // 路由与取票必须来自同一个有效绑定（可能在页面打开后换过网，见 #1015）：先抓一次 backend 快照，
++        // 再用这同一份快照决定「直连还是网关地址」并取它的 cookie——分成两次读会在中间换绑时错配，
++        // 出现「从网关客户端同步 cookie，却加载直连地址」。
++        val backend = site?.backend
++        val target = campusLoadTarget(url, backend?.accessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN)
 +        val domains = listOfNotNull(hostOf(target))
-+        syncCookiesToWebView(site, domains)
++        syncCookiesToWebView(backend?.client, domains)
 +        if (!syncExtraCookies(domains)) {
 +            isLoading = false
 +            com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
@@ -284,7 +525,7 @@ index 3e16614dd..ba64c7c1f 100644
      // 受控站点正在进行中（如跑步）：先问页面能不能走，不能就弹确认，免得误触中断
      var confirmLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
      fun guarded(leave: () -> Unit) {
-@@ -622,6 +694,8 @@ fun BrowserScreen(
+@@ -622,6 +696,8 @@ fun BrowserScreen(
                          override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                              super.onPageStarted(view, url, favicon)
                              isLoading = true
@@ -293,7 +534,7 @@ index 3e16614dd..ba64c7c1f 100644
                              url?.let {
                                  // 微信小程序入口页 servicewechat.com 在 WebView 里无法真正打开，提示用户去外部浏览器
                                  val host = hostOf(it)
-@@ -685,8 +759,21 @@ fun BrowserScreen(
+@@ -685,8 +761,22 @@ fun BrowserScreen(
                                      com.xjtu.toolbox.platform.showBriefMessage("这个插件只能待在 ${allowedOrigins.joinToString("、")} 里")
                                      return true
                                  }
@@ -307,15 +548,16 @@ index 3e16614dd..ba64c7c1f 100644
 +                                    openCampusAfterWarmUp(target, url)
 +                                    return true
 +                                }
-+                                cancelPendingCampusOpen()
++                                // 只有主框架导航才代表用户改了去处；子框架（iframe）的请求不该取消主页面上的等待
++                                if (request.isForMainFrame) cancelPendingCampusOpen()
                                  return false
                              }
 +                            // 交给外部应用前，把等补新的那次校内导航作废：用户已经改去别处了
-+                            cancelPendingCampusOpen()
++                            if (request.isForMainFrame) cancelPendingCampusOpen()
                              openExternalScheme(context, url, view)
                              return true
                          }
-@@ -737,9 +824,22 @@ fun BrowserScreen(
+@@ -737,9 +827,22 @@ fun BrowserScreen(
                                              val name = URLUtil.guessFileName(u, null, null)
                                              saveHttpDownload.value(u, name, parent.settings.userAgentString)
                                          }
@@ -340,7 +582,7 @@ index 3e16614dd..ba64c7c1f 100644
                                      }
                                      tmp.destroy()
                                      return true
-@@ -1052,6 +1152,42 @@ internal fun browserRequiresConfirmedStorage(
+@@ -1052,6 +1155,42 @@ internal fun browserRequiresConfirmedStorage(
          }
      }
  
@@ -370,8 +612,8 @@ index 3e16614dd..ba64c7c1f 100644
 + * 导航页里点向校内站点时实际要加载的地址：站点当前绑在 WebVPN 后端（「校外全部经 WebVPN」，#1015）时，
 + * 校内直连地址换成网关地址——注进去的网关会话与 cookie 才用得上；已经是网关地址或外链原样返回。
 + *
-+ * [viaGateway] 必须取自**加载这一刻** [SiteSession.currentAccessMode]：页面打开后换网会让站点重绑后端，
-+ * 组合期拍下的快照会与实际取 cookie 的那一份对不上。
++ * [viaGateway] 必须取自**加载这一刻**的同一份 backend 快照（[SiteSession.backend] 的 accessMode）：
++ * 页面打开后换网会让站点重绑后端，组合期拍下的快照会与实际取 cookie 的那一份对不上。
 + */
 +internal fun campusLoadTarget(url: String, viaGateway: Boolean): String {
 +    if (!viaGateway || !isCampusWebTarget(url) || WebVpnUtil.isWebVpnUrl(url)) return url
@@ -424,6 +666,202 @@ index 40d42901c..bfa68e8be 100644
                  onAskAgent = { sendToPidai(it, router::open) },
                  onBack = back,
              )
+diff --git a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
+index 57c7da950..97e84d126 100644
+--- a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
++++ b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
+@@ -36,23 +36,7 @@ object AppChangelog {
+     val ENTRIES: List<Pair<String, VersionChangelog>> = listOf(
+         "6.6.6" to VersionChangelog(
+             items = listOf(
+-                "🪶" to "终则有始，天行也。",
+-                "📒" to "年度手账、学期手账文案重写：说法更准、不评判，数据太少的页不硬凑；新增「星盘」与签文卡「星签」",
+-                "✨" to "动画与界面修复：顶栏模糊回拉丢失、玻璃按钮投影切边、菜单弹出跳位、点开帖子闪一下、一镜到底越界与错位",
+-                "📊" to "成绩页改版：按学期分组，课程原地展开看明细；断网时仍显示本机成绩",
+-                "💬" to "社区改版：列表可直接点赞、预览图片；帖子详情支持一镜到底，评论平铺",
+-                "🗳️" to "反馈中心重新排版",
+-                "🤖" to "小岱闲话贴着你的日子说：考试、开学、早八、节气、生日",
+-                "🔍" to "各处搜索框支持拼音和首字母",
+-                "🏠" to "重要公告置顶进首页头卡",
+-                "🌐" to "新增实验开关「校外全部经 WebVPN」",
+-                "🧪" to "开发版改为独立应用「岱宗盒子 Dev」，可与正式版同时安装",
+-                "🖥️" to "桌面端新增 macOS 安装包",
+-                "📦" to "安装包小 2MB；教材手写不再断笔",
+-                "🛠️" to "修复登录失效后反复重登、场馆下单可能重复提交、旧通知重复推送、Android 16 上课表小组件导致启动无响应等问题",
+-            ),
+-            issues = listOf(
+-                "部分列表页在一镜到底动画中偶尔闪退，可在设置里关闭「一镜到底」",
++                "🚧" to "开发中的版本，正式发布前补全更新内容",
+             ),
+         ),
+         "6.5.0" to VersionChangelog(
+diff --git a/app/src/test/java/com/xjtu/toolbox/agent/ChatterFactLinesTest.kt b/app/src/test/java/com/xjtu/toolbox/agent/ChatterFactLinesTest.kt
+deleted file mode 100644
+index fd616f9cd..000000000
+--- a/app/src/test/java/com/xjtu/toolbox/agent/ChatterFactLinesTest.kt
++++ /dev/null
+@@ -1,161 +0,0 @@
+-package com.xjtu.toolbox.agent
+-
+-import com.xjtu.toolbox.schedule.CourseItem
+-import com.xjtu.toolbox.schedule.TermAgenda
+-import kotlinx.datetime.LocalDate
+-import kotlinx.datetime.LocalDateTime
+-import kotlinx.datetime.LocalTime
+-import org.junit.Assert.assertEquals
+-import org.junit.Assert.assertFalse
+-import org.junit.Assert.assertNotEquals
+-import org.junit.Assert.assertNull
+-import org.junit.Assert.assertTrue
+-import org.junit.Test
+-
+-/** #1036：落在考试、学期、课表、节气、陪伴这些真事上的闲话。 */
+-class ChatterFactLinesTest {
+-
+-    private fun texts(now: LocalDateTime, facts: ChatterFacts) =
+-        ChatterPool.situational(now, null, null, facts).map { it.text }
+-
+-    private fun at(m: Int, d: Int, h: Int, min: Int = 0, y: Int = 2027) = LocalDateTime(y, m, d, h, min)
+-
+-    private val gaoshu = ChatterFacts.Exam("高数", LocalDate(2027, 1, 8), LocalTime(9, 0), LocalTime(11, 0), "主楼A")
+-    private val dawu = ChatterFacts.Exam("大物", LocalDate(2027, 1, 12), LocalTime(14, 0), LocalTime(16, 0), "")
+-
+-    @Test
+-    fun `考试当天开考前报时间和考场，开考后不再说`() {
+-        val facts = ChatterFacts(exams = listOf(gaoshu, dawu))
+-        assertTrue(texts(at(1, 8, 7, 30), facts).contains("高数九点开考，主楼A"))
+-        assertTrue(texts(at(1, 8, 9, 10), facts).none { "开考" in it })
+-    }
+-
+-    @Test
+-    fun `课名放不下就换成不带课名的说法`() {
+-        val long = ChatterFacts.Exam("工程热力学与传热学（双语）", LocalDate(2027, 1, 8), LocalTime(14, 0), null, "创新港涵英楼")
+-        val lines = texts(at(1, 8, 8), ChatterFacts(exams = listOf(long)))
+-        assertTrue(lines.toString(), lines.contains("今天下午两点有考试"))
+-        assertTrue(lines.all { it.length <= ChatterPool.MAX_CHARS })
+-    }
+-
+-    @Test
+-    fun `一门考完、后面还有，说下一门哪天`() {
+-        val facts = ChatterFacts(exams = listOf(gaoshu, dawu))
+-        assertTrue(texts(at(1, 8, 15), facts).contains("高数考完了，下一门周二"))
+-        // 考完第二天还说，第三天不说了
+-        assertTrue(texts(at(1, 9, 10), facts).contains("高数考完了，下一门周二"))
+-        assertTrue(texts(at(1, 10, 10), facts).none { "下一门" in it })
+-    }
+-
+-    @Test
+-    fun `最后一门考完两天内说全结束了`() {
+-        val facts = ChatterFacts(exams = listOf(gaoshu, dawu), termFinalFrom = LocalDate(2026, 12, 28))
+-        assertFalse(texts(at(1, 12, 15), facts).contains("这学期的考试，全结束了"))
+-        assertTrue(texts(at(1, 12, 17), facts).contains("这学期的考试，全结束了"))
+-        assertTrue(texts(at(1, 14, 10), facts).contains("这学期的考试，全结束了"))
+-        assertFalse(texts(at(1, 15, 10), facts).contains("这学期的考试，全结束了"))
+-        // 还有没排日期的场次就不算全结束
+-        assertFalse(texts(at(1, 13, 10), facts.copy(undatedExams = true)).contains("这学期的考试，全结束了"))
+-    }
+-
+-    @Test
+-    fun `学期中间考完只说排好的考完了`() {
+-        // 只有一门半学期课，期中就考完：不说「这学期」，后面再排出考试也不算说错
+-        val mid = ChatterFacts.Exam("创新实践", LocalDate(2026, 10, 30), LocalTime(9, 0), LocalTime(11, 0), "")
+-        val lines = texts(at(10, 31, 10, y = 2026), ChatterFacts(exams = listOf(mid), termFinalFrom = LocalDate(2026, 12, 28)))
+-        assertTrue(lines.contains("排好的考试，都考完了"))
+-        assertFalse(lines.contains("这学期的考试，全结束了"))
+-        // 不知道学期什么时候结束，也用稳妥的说法
+-        assertTrue(texts(at(1, 13, 10), ChatterFacts(exams = listOf(gaoshu, dawu))).contains("排好的考试，都考完了"))
+-    }
+-
+-    @Test
+-    fun `上满一天傍晚下课才说收工，只有一节早八的不说`() {
+-        val full = ChatterFacts(today = listOf(ChatterFacts.Slot("a", 1, 2), ChatterFacts.Slot("b", 3, 4), ChatterFacts.Slot("c", 7, 8)))
+-        assertTrue(texts(at(3, 3, 19), full).contains("最后一节下了，今天收工"))
+-        val one = ChatterFacts(today = listOf(ChatterFacts.Slot("a", 1, 2)))
+-        val lines = texts(at(3, 3, 13), one)
+-        assertTrue(lines.contains("今天的课上完了"))
+-        assertFalse(lines.contains("最后一节下了，今天收工"))
+-    }
+-
+-    @Test
+-    fun `学期头一天、最后一节、早八多`() {
+-        val facts = ChatterFacts(termFirstCourse = "线性代数", lastSessionToday = listOf("大物"), earlyEightsThisWeek = 4)
+-        val lines = texts(at(3, 1, 9), facts) // 周一
+-        assertTrue(lines.contains("新学期第一节：线性代数"))
+-        assertTrue(lines.contains("大物这学期最后一节了"))
+-        assertTrue(lines.contains("这周早八有四个"))
+-        assertTrue(texts(at(3, 6, 9), facts).none { "早八有" in it }) // 周六
+-        assertTrue(texts(at(3, 1, 9), facts.copy(earlyEightsThisWeek = 3)).none { "早八有" in it })
+-    }
+-
+-    @Test
+-    fun `节气日期与公历对得上`() {
+-        assertEquals(LocalDate(2026, 1, 20), ChatterPool.solarTermDate(2026, ChatterPool.SolarTerm.DAHAN))
+-        assertEquals(LocalDate(2026, 2, 4), ChatterPool.solarTermDate(2026, ChatterPool.SolarTerm.LICHUN))
+-        assertEquals(LocalDate(2026, 4, 5), ChatterPool.solarTermDate(2026, ChatterPool.SolarTerm.QINGMING))
+-        assertEquals(LocalDate(2026, 6, 21), ChatterPool.solarTermDate(2026, ChatterPool.SolarTerm.XIAZHI))
+-        assertEquals(LocalDate(2027, 2, 4), ChatterPool.solarTermDate(2027, ChatterPool.SolarTerm.LICHUN))
+-        assertEquals(LocalDate(2027, 4, 5), ChatterPool.solarTermDate(2027, ChatterPool.SolarTerm.QINGMING))
+-    }
+-
+-    @Test
+-    fun `立春前三天说快立春了，当天不说`() {
+-        assertTrue(texts(at(2, 1, 10), ChatterFacts()).contains("快立春了"))
+-        assertFalse(texts(at(2, 4, 10), ChatterFacts()).contains("快立春了"))
+-        assertTrue(texts(at(1, 21, 10), ChatterFacts()).contains("大寒前后，一年最冷"))
+-        assertFalse(texts(at(1, 22, 10), ChatterFacts()).contains("大寒前后，一年最冷"))
+-    }
+-
+-    @Test
+-    fun `初次见面、安装周年、隔一周再见优先说，说过不再说`() {
+-        val now = at(12, 17, 10)
+-        assertEquals("初次见面，我是小岱", ChatterPool.pick(now, emptyList(), null, null, ChatterFacts(firstChatter = true))?.text)
+-        assertNotEquals("me_intro", ChatterPool.pick(now, emptyList(), null, null, ChatterFacts(firstChatter = true, onceShown = setOf("intro")))?.id)
+-        assertEquals(
+-            "装上岱宗盒子两年了",
+-            ChatterPool.pick(now, emptyList(), null, null, ChatterFacts(installedOn = LocalDate(2025, 12, 17)))?.text,
+-        )
+-        assertTrue(texts(now, ChatterFacts(daysSinceLastOpen = 6)).none { "上次见" in it })
+-
+-        // 本进程里说过一次（首屏问候的快照还是旧的）也不再说
+-        val away = ChatterFacts(daysSinceLastOpen = 10)
+-        val line = ChatterPool.pick(at(5, 9, 10, y = 2031), emptyList(), null, null, away)
+-        assertEquals("上次见还是十天前", line?.text)
+-        ChatterPool.reportShown(line!!)
+-        assertNotEquals("me_absent", ChatterPool.pick(at(5, 9, 10, y = 2031), emptyList(), null, null, away)?.id)
+-    }
+-
+-    @Test
+-    fun `学期第一个有课的日子、某门课最后一次、本周早八天数`() {
+-        fun course(name: String, day: Int, section: Int, weeks: Int) =
+-            CourseItem(courseName = name, weekBits = "1".repeat(weeks), dayOfWeek = day, startSection = section, endSection = section + 1)
+-        val agenda = TermAgenda(
+-            termCode = "2026-2027-1",
+-            courses = listOf(
+-                course("线性代数", 1, 1, 16),
+-                course("体育", 2, 1, 16),
+-                course("大物", 3, 3, 10),
+-                course("英语", 4, 1, 16),
+-                course("写作", 5, 1, 16),
+-            ),
+-            start = LocalDate(2026, 8, 24),
+-            totalWeeks = 18,
+-        )
+-        val day1 = ChatterFactsLoader.termFacts(agenda, LocalDate(2026, 8, 24))
+-        assertEquals("线性代数", day1.firstCourse)
+-        assertEquals(4, day1.earlyEights)
+-        assertNull(ChatterFactsLoader.termFacts(agenda, LocalDate(2026, 8, 25)).firstCourse)
+-        // 第 10 周周三：大物最后一次
+-        assertEquals(listOf("大物"), ChatterFactsLoader.termFacts(agenda, LocalDate(2026, 10, 28)).lastToday)
+-        assertEquals(emptyList<String>(), ChatterFactsLoader.termFacts(agenda, LocalDate(2026, 10, 21)).lastToday)
+-
+-        // 没有开学日期时每天都会拿到同星期的全部课，三样都不说
+-        val noStart = TermAgenda(agenda.termCode, agenda.courses, start = null, totalWeeks = 18)
+-        assertEquals(ChatterFactsLoader.TermFacts(null, emptyList(), 0), ChatterFactsLoader.termFacts(noStart, LocalDate(2027, 1, 25)))
+-        // 18 周的学期，最后三周从第 16 周周一起
+-        assertEquals(LocalDate(2026, 12, 7), ChatterFactsLoader.finalWeeksFrom(agenda))
+-        assertNull(ChatterFactsLoader.finalWeeksFrom(noStart))
+-    }
+-}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/BrowserNavigationTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/BrowserNavigationTest.kt
 index 80c12ccc3..21fa8475d 100644
 --- a/app/src/test/java/com/xjtu/toolbox/browser/BrowserNavigationTest.kt
@@ -495,6 +933,475 @@ index 80c12ccc3..21fa8475d 100644
 +        assertEquals(external, campusLoadTarget(external, viaGateway = true))
 +    }
  }
+diff --git a/app/src/test/java/com/xjtu/toolbox/sharedview/LookaheadRecycledItemTest.kt b/app/src/test/java/com/xjtu/toolbox/sharedview/LookaheadRecycledItemTest.kt
+deleted file mode 100644
+index cd6582108..000000000
+--- a/app/src/test/java/com/xjtu/toolbox/sharedview/LookaheadRecycledItemTest.kt
++++ /dev/null
+@@ -1,72 +0,0 @@
+-package com.xjtu.toolbox.sharedview
+-
+-import androidx.compose.foundation.layout.Box
+-import androidx.compose.foundation.layout.size
+-import androidx.compose.runtime.ComposeNodeLifecycleCallback
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.layout.LayoutInfo
+-import androidx.compose.ui.layout.LookaheadScope
+-import androidx.compose.ui.platform.testTag
+-import androidx.compose.ui.test.junit4.createComposeRule
+-import androidx.compose.ui.test.onNodeWithTag
+-import androidx.compose.ui.unit.Constraints
+-import androidx.compose.ui.unit.dp
+-import com.xjtu.toolbox.testing.ComposeTestApplication
+-import org.junit.Assert.assertEquals
+-import org.junit.Rule
+-import org.junit.Test
+-import org.junit.runner.RunWith
+-import org.robolectric.RobolectricTestRunner
+-import org.robolectric.annotation.Config
+-import org.robolectric.annotation.LooperMode
+-import java.lang.reflect.InvocationTargetException
+-
+-/**
+- * #1038：LookaheadScope 里的列表在 lookahead 摆放子项前，会去重测「待重新测量」的子项，
+- * 不跳过已回收进复用池的列表项，于是抛「measure is called on a deactivated node」。
+- *
+- * 真机上要在特定的一帧里凑齐「已回收、仍带测量标记、父节点只重排不重测」才会崩，单测里用真实列表操作没能稳定凑出来，
+- * 这里直接对一个已回收的节点做 lookahead 重测：没有构建期补丁（build-logic 的 ComposeLookaheadPatch）时抛出
+- * 线上那条异常，有补丁时跳过并返回「尺寸未变」。
+- */
+-@RunWith(RobolectricTestRunner::class)
+-@Config(sdk = [35], application = ComposeTestApplication::class)
+-@LooperMode(LooperMode.Mode.PAUSED)
+-class LookaheadRecycledItemTest {
+-    @get:Rule val compose = createComposeRule()
+-
+-    @Test
+-    fun lookaheadRemeasureSkipsRecycledNode() {
+-        compose.setContent {
+-            LookaheadScope { Box(Modifier.size(40.dp).testTag("item")) }
+-        }
+-        compose.runOnIdle {
+-            val node = compose.onNodeWithTag("item").fetchSemanticsNode().layoutInfo
+-            val lifecycle = node as ComposeNodeLifecycleCallback
+-            // 列表把滑出屏幕的项放进复用池时走的就是 onDeactivate
+-            lifecycle.onDeactivate()
+-            try {
+-                val changed = try {
+-                    lookaheadRemeasure(node, Constraints.fixed(100, 100))
+-                } catch (e: InvocationTargetException) {
+-                    throw AssertionError("已回收的节点不该被 lookahead 重测（#1038）", e.targetException)
+-                }
+-                assertEquals(false, changed)
+-            } finally {
+-                lifecycle.onReuse()
+-            }
+-        }
+-    }
+-
+-    /** LookaheadPassDelegate.remeasure 是 Compose 内部 API，只能反射调用。 */
+-    private fun lookaheadRemeasure(node: LayoutInfo, constraints: Constraints): Boolean {
+-        val layoutDelegate = node.javaClass.methods.single { it.name.startsWith("getLayoutDelegate") }.invoke(node)
+-        val lookahead = layoutDelegate.javaClass.methods
+-            .single { it.name.startsWith("getLookaheadPassDelegate") && it.parameterCount == 0 }
+-            .invoke(layoutDelegate)
+-        val remeasure = lookahead.javaClass.methods.single { it.name.startsWith("remeasure-") }
+-        val packed = Constraints::class.java.getDeclaredField("value").apply { isAccessible = true }
+-            .get(constraints as Any)
+-        return remeasure.invoke(lookahead, packed) as Boolean
+-    }
+-}
+diff --git a/build-logic/build.gradle.kts b/build-logic/build.gradle.kts
+index 61278150f..0ec4d3cd3 100644
+--- a/build-logic/build.gradle.kts
++++ b/build-logic/build.gradle.kts
+@@ -7,9 +7,6 @@ dependencies {
+     compileOnly("com.android.tools.build:gradle-api:${libs.versions.agp.get()}")
+     compileOnly("org.jetbrains.kotlin:kotlin-gradle-plugin:${libs.versions.kotlin.get()}")
+     compileOnly("org.jetbrains.compose:compose-gradle-plugin:${libs.versions.composeMultiplatform.get()}")
+-    // ComposeLookaheadPatch 写 ASM 访问器；运行期用 AGP 自带的那份。版本与 AGP 依赖的一致（buildEnvironment 可查），
+-    // 构建机缓存里本来就有，不用再从 Maven Central 下载（新版本曾被限流 429）
+-    compileOnly("org.ow2.asm:asm:9.9")
+ }
+ 
+ kotlin {
+@@ -33,9 +30,5 @@ gradlePlugin {
+             id = "toolbox.kmp.compose"
+             implementationClass = "KmpComposeConventionPlugin"
+         }
+-        register("composeLookaheadPatch") {
+-            id = "toolbox.compose.lookahead-patch"
+-            implementationClass = "ComposeLookaheadPatchPlugin"
+-        }
+     }
+ }
+diff --git a/build-logic/src/main/kotlin/ComposeLookaheadPatch.kt b/build-logic/src/main/kotlin/ComposeLookaheadPatch.kt
+deleted file mode 100644
+index 92fc6ebac..000000000
+--- a/build-logic/src/main/kotlin/ComposeLookaheadPatch.kt
++++ /dev/null
+@@ -1,100 +0,0 @@
+-import com.android.build.api.instrumentation.AsmClassVisitorFactory
+-import com.android.build.api.instrumentation.ClassContext
+-import com.android.build.api.instrumentation.ClassData
+-import com.android.build.api.instrumentation.FramesComputationMode
+-import com.android.build.api.instrumentation.InstrumentationParameters
+-import com.android.build.api.instrumentation.InstrumentationScope
+-import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+-import org.gradle.api.Plugin
+-import org.gradle.api.Project
+-import org.objectweb.asm.ClassVisitor
+-import org.objectweb.asm.Label
+-import org.objectweb.asm.MethodVisitor
+-import org.objectweb.asm.Opcodes
+-
+-/**
+- * 给 Compose UI 打的构建期补丁（#1038）。
+- *
+- * LookaheadScope（一镜到底的 SharedTransitionLayout 就是一个）里，父节点在 lookahead 里摆放子项前会把
+- * 「待重新测量」的子项先测一遍（`LookaheadPassDelegate.onBeforeLayoutChildren`），但没有跳过已回收进
+- * 复用池的列表项；`remeasure` 遇到已回收节点直接抛「measure is called on a deactivated node」。
+- * 普通那一遍（`MeasurePassDelegate`）对已回收节点不做这条检查。
+- *
+- * 补丁在 `LookaheadPassDelegate.remeasure` 开头加一句：节点已回收就返回 false（尺寸未变），不测量。
+- * 「待重新测量」的标记保留，节点被复用时照常重测。
+- *
+- * 只认 Compose UI 1.13.x 的字节码：找不到目标方法就让构建失败，升级 Compose 时据此复查，
+- * 上游修好后删掉本插件与 app 里的 `id("toolbox.compose.lookahead-patch")`。
+- */
+-class ComposeLookaheadPatchPlugin : Plugin<Project> {
+-    override fun apply(target: Project) {
+-        target.plugins.withId("com.android.application") {
+-            target.extensions.getByType(ApplicationAndroidComponentsExtension::class.java).onVariants { variant ->
+-                // components 含 variant 本身与单元测试等嵌套组件，测试里跑的也是打过补丁的 Compose
+-                variant.components.forEach { component ->
+-                    component.instrumentation.transformClassesWith(
+-                        ComposeLookaheadPatch::class.java,
+-                        InstrumentationScope.ALL,
+-                    ) {}
+-                    component.instrumentation.setAsmFramesComputationMode(
+-                        FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS,
+-                    )
+-                }
+-            }
+-        }
+-    }
+-}
+-
+-abstract class ComposeLookaheadPatch : AsmClassVisitorFactory<InstrumentationParameters.None> {
+-    override fun isInstrumentable(classData: ClassData): Boolean = classData.className == TARGET
+-
+-    override fun createClassVisitor(classContext: ClassContext, nextClassVisitor: ClassVisitor): ClassVisitor =
+-        PatchVisitor(nextClassVisitor)
+-
+-    private class PatchVisitor(next: ClassVisitor) : ClassVisitor(Opcodes.ASM9, next) {
+-        private var patched = 0
+-        private var hasGetter = false
+-
+-        override fun visitMethod(
+-            access: Int,
+-            name: String,
+-            descriptor: String,
+-            signature: String?,
+-            exceptions: Array<out String>?,
+-        ): MethodVisitor {
+-            val mv = super.visitMethod(access, name, descriptor, signature, exceptions)
+-            if (name == "getLayoutNode" && descriptor == "()L$NODE;") hasGetter = true
+-            // remeasure(constraints: Constraints): Boolean，Constraints 是 inline class，方法名带哈希后缀
+-            if (!name.startsWith("remeasure-") || descriptor != "(J)Z") return mv
+-            patched++
+-            return object : MethodVisitor(Opcodes.ASM9, mv) {
+-                override fun visitCode() {
+-                    super.visitCode()
+-                    val proceed = Label()
+-                    visitVarInsn(Opcodes.ALOAD, 0)
+-                    visitMethodInsn(Opcodes.INVOKESPECIAL, OWNER, "getLayoutNode", "()L$NODE;", false)
+-                    visitMethodInsn(Opcodes.INVOKEVIRTUAL, NODE, "isDeactivated", "()Z", false)
+-                    visitJumpInsn(Opcodes.IFEQ, proceed)
+-                    visitInsn(Opcodes.ICONST_0)
+-                    visitInsn(Opcodes.IRETURN)
+-                    visitLabel(proceed)
+-                }
+-            }
+-        }
+-
+-        override fun visitEnd() {
+-            check(patched == 1 && hasGetter) {
+-                "ComposeLookaheadPatch（#1038）：$TARGET 的 remeasure 或 getLayoutNode 与 Compose UI 1.13 不一致" +
+-                    "（命中 $patched 个 remeasure，getLayoutNode=${hasGetter}）。升级 Compose 后请确认上游是否已修复，" +
+-                    "已修复就删掉这个补丁，否则按新字节码调整。"
+-            }
+-            super.visitEnd()
+-        }
+-    }
+-
+-    private companion object {
+-        const val TARGET = "androidx.compose.ui.node.LookaheadPassDelegate"
+-        const val OWNER = "androidx/compose/ui/node/LookaheadPassDelegate"
+-        const val NODE = "androidx/compose/ui/node/LayoutNode"
+-    }
+-}
+diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/YearReportHtml.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/YearReportHtml.kt
+index bd494453d..3065b7159 100644
+--- a/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/YearReportHtml.kt
++++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/YearReportHtml.kt
+@@ -86,7 +86,7 @@ private fun YearReport.coverSlide(): String = slide("封面", PAPER_FROM, PAPER_
+         }
+         append("</div></div>")
+         append("<div class=\"yr-bmeta\"><span>${from.md()} — ${until.md()}</span><span>${esc(yearsTag)}</span></div>")
+-        append("<p class=\"yr-epigraph hand\">梧桐绿了又黄——小岱、交大，和你的 $year</p>")
++        append("<p class=\"yr-epigraph hand\">在交大走过的这一年，坐下来慢慢翻吧</p>")
+         append("</div>")
+     })
+ }
+@@ -112,11 +112,11 @@ private fun seasonFlavor(key: SeasonKey): String = when (key) {
+ 
+ /** 这一季没有写到具体的校园事件时的开头（没写到的年份都走这里），只说每年都成立的事。 */
+ private fun seasonScene(key: SeasonKey): String = when (key) {
+-    SeasonKey.WINTER_START -> "一月考完最后一门，终于解放了"
+-    SeasonKey.SPRING -> "三月底樱花开的时候，你有没有停下来拍一张"
+-    SeasonKey.SUMMER -> "晚上八点天还亮着，那么长的白天，后来都去哪了呢"
+-    SeasonKey.AUTUMN -> "九月回来，宿舍楼下的梧桐还绿着"
+-    SeasonKey.WINTER_END -> "十二月，起床全靠意志力"
++    SeasonKey.WINTER_START -> "年前把攒下的事收了尾，二月的校园难得清静"
++    SeasonKey.SPRING -> "三月一开春，教学楼前的花又陆续开了"
++    SeasonKey.SUMMER -> "西安的夏天晚上八点天还亮着，白昼漫长"
++    SeasonKey.AUTUMN -> "九月返校，课表又悄悄排满了"
++    SeasonKey.WINTER_END -> "十二月一到，图书馆的位置又开始难约了"
+ }
+ 
+ /** 每一季配的一句。 */
+@@ -245,7 +245,7 @@ private fun YearReport.bestsSlide(): String? {
+     val closing = card?.topWindow?.let { (name, n) -> "${name}你去了 $n 次，窗口的阿姨大概都眼熟你了" }
+         ?: card?.topCanteen?.takeIf { it.second >= 10 }?.let { (name, n) -> "${name}去了 $n 次，不知道吃什么的时候，脚步多半往那儿拐" }
+         ?: (library?.topSeat ?: library?.topArea)?.takeIf { it.second >= 15 }?.let { (name, n) -> "${name}你去了 $n 次，心里乱的时候，坐到那儿就踏实了" }
+-        ?: "今年的 C 位，就是它们了"
++        ?: "这些地方和这些人，今年跟你打照面最多"
+     return slide("年度之最", PAPER_FROM, PAPER_TO, monthColor(9), null) {
+         lead("medal", "年度之最")
+         bests.forEach { (l, v, ic) -> fact(l, v, ic) }
+@@ -285,9 +285,9 @@ private fun YearReport.extrasSlide(): String? {
+     if (extras.size < 2) return null
+     val closing = when {
+         (agent?.messages ?: 0) >= 50 -> "和小岱聊的那 ${agent!!.messages} 句里，藏着不少半夜才冒出来的念头吧"
+-        (games?.minutes ?: 0) >= 60 -> "课余玩了 ${games!!.minutes} 分钟小游戏，劳逸结合嘛"
+-        (todos?.done ?: 0) >= 20 -> "${todos!!.done} 件事一件件划掉，划掉的那一下，挺爽的吧"
+-        (library?.days ?: 0) >= 30 -> "去了 ${library!!.days} 天图书馆，有几天走出来，天已经黑透了吧"
++        (games?.minutes ?: 0) >= 60 -> "课余玩了 ${games!!.minutes} 分钟小游戏，弦绷紧的时候，总得留点空档喘口气"
++        (todos?.done ?: 0) >= 20 -> "记在备忘里的那 ${todos!!.done} 件事都办妥了，心里悬着的事也能放下来不少"
++        (library?.days ?: 0) >= 30 -> "去了 ${library!!.days} 天图书馆，安静翻书的日子不会白费"
+         else -> null
+     }
+     return slide("这一年还有这些", PAPER_FROM, PAPER_TO, monthColor(8), null) {
+@@ -313,27 +313,14 @@ private fun YearReport.usageSlide(): String? = usage?.let { u ->
+             }
+         }
+         quote(
+-            if (u.payCodeOpens >= 50) "赶早八、排队亮码的那些早晨，它一直在你兜里"
+-            else "查课表、看成绩，点开它成了习惯"
++            if (u.payCodeOpens >= 50) "赶早八查教室、食堂排队亮码，能替你省点事就好"
++            else "查课表、看成绩，平时没少打照面，明年继续"
+         )
+     }
+ }
+ 
+ private val GRADE_NAMES = listOf("一", "二", "三", "四", "五", "六", "七", "八")
+ 
+-/** 校龄的汉字写法：130 → 一百三十，105 → 一百零五。只用到 100–199。 */
+-private fun cnAge(n: Int): String {
+-    val d = "零一二三四五六七八九"
+-    if (n !in 100..199) return n.toString()
+-    val r = n % 100
+-    return "一百" + when {
+-        r == 0 -> ""
+-        r < 10 -> "零" + d[r]
+-        r % 10 == 0 -> d[r / 10] + "十"
+-        else -> d[r / 10] + "十" + d[r % 10]
+-    }
+-}
+-
+ /** 第 n 年 → 「大四」；超出范围的说「第 n 年」。 */
+ private fun gradeName(n: Int) = GRADE_NAMES.getOrNull(n - 1)?.let { "大$it" } ?: "第 $n 年"
+ 
+@@ -370,7 +357,7 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同
+         c.enrollYear == y && c.fromProfile -> {
+             celebrate = true
+             big(intake?.people ?: "第 1 年", 64)
+-            body("交大${cnAge(YearEvents.schoolAge(y))}岁这年，收到最好的礼物，是你们来了")
++            body((intake?.opening?.let { "${it.md()}，" } ?: "今年 9 月，") + "你和 ${intake?.people ?: "几千名"}新同学一起走进交大，刚好赶上它 ${YearEvents.schoolAge(y)} 岁")
+             intake?.note?.let { small(it) }
+             note("heart", "也是西迁 ${YearEvents.westMigrationYears(y)} 周年")
+         }
+@@ -389,7 +376,7 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同
+         c.fromProfile -> {
+             big(gradeName(n), 80)
+             body(
+-                if (c.graduatesNextYear(y)) "好多再普通不过的日子，都在悄悄变成最后一次"
++                if (c.graduatesNextYear(y)) "本科的最后一个冬天，身边熟悉的同学要开始各奔东西了"
+                 else "课业最重的一段路，你正走在这中间"
+             )
+             intake?.let { note("calendar", "${c.enrollYear} 年秋天，你和 ${it.people}同学一起走进交大") }
+@@ -421,7 +408,7 @@ private fun YearReport.journeySlide(j: Journey, c: Cohort): String = slide("这
+     if (j.top95 > 0) note("sparkle", "拿过 ${j.top95} 门 95 分以上")
+     j.best?.let { note("trophy", "分数最高的是「${it.courseName}」，${scoreLabel(it)}") }
+     if (j.madeUp > 0) note("heart", "挂过的 ${j.madeUp} 门，后来一门一门都补回来了，成绩单上没留下欠账")
+-    if (rise < 0.3 && j.top95 == 0 && j.madeUp == 0) note("check", "好几个学期都没掉过链子，一门一门，稳稳当当")
++    if (rise < 0.3 && j.top95 == 0 && j.madeUp == 0) note("check", "好几个学期读下来一直很稳，把每一学期的课都照顾得很周全")
+     quote("从${j.terms.first().first}到现在，${j.courses} 门课，好些老师和同桌的名字，现在还能想起来吧")
+ }
+ 
+@@ -465,7 +452,7 @@ private fun YearReport.nextYearSlide(): String? {
+                 big("毕业快乐", 60)
+                 body(
+                     if (c.postgraduate) "这是你读研的最后一本手账，愿往后的路顺顺当当"
+-                    else "这是你本科的最后一本手账，以后不用再定早八的闹钟了"
++                    else "这是你本科的最后一本手账，以后大概不用再赶早八了"
+                 )
+                 note("heart", "祝往后的日子三餐按时，常有好觉")
+             }
+@@ -483,21 +470,21 @@ private fun YearReport.nextYearSlide(): String? {
+             }
+             c.postgraduate -> {
+                 big("读研第 $next 年", 56)
+-                body("工位和食堂都熟门熟路了，新的一年，也记得抬头看看天")
++                body("工位和食堂都熟门熟路了，愿新的一年走得更从容些")
+                 note("heart", "祝明年手头的实验和论文都少走弯路，早点忙完出来晒晒太阳")
+             }
+             c.fromProfile -> {
+                 big(gradeName(next), 80)
+                 body(
+                     if (c.graduatesNextYear(y + 1)) "明年秋天就进毕业年级了，想约的人早点约，想上的课早点选"
+-                    else "哪个食堂好吃、哪条路近，你已经门儿清了"
++                    else "在这座校园里越来越熟门熟路，愿新的一年走得更从容些"
+                 )
+                 note("flower", "三月底樱花还会开，十一月梧桐还会黄")
+                 note("heart", nextYearBlessing())
+             }
+             else -> {
+                 big("第 $next 年", 72)
+-                body("在交大的第 $next 年，慢慢走，好日子还长")
++                body("在交大的第 $next 年，愿新的一年走得更从容些")
+                 note("flower", "三月底樱花还会开，十一月梧桐还会黄")
+                 note("heart", nextYearBlessing())
+             }
+@@ -545,8 +532,8 @@ private fun YearReport.tripSlide(t: Trip): String {
+     val closing = when {
+         t.backMeal && backPlace.isNotBlank() && isFav -> "隔了 ${t.days} 天，回来第一顿还是${backPlace}，果然还是这口"
+         t.backMeal && backPlace.isNotBlank() -> "隔了 ${t.days} 天，回来第一顿还是${backPlace}，一进门就还是熟悉的味道"
+-        backPlace.isNotBlank() -> "隔了 ${t.days} 天，回来第一站是${backPlace}"
+-        else -> "隔了 ${t.days} 天，终于又回到这里"
++        backPlace.isNotBlank() -> "隔了 ${t.days} 天，回来第一笔在${backPlace}，又回到熟悉的节奏了"
++        else -> "隔了 ${t.days} 天，又回到这里"
+     }
+     return slide("${t.label}离校", from, to, accent, null) {
+         raw(ReportScene.trip())
+@@ -623,7 +610,7 @@ private fun YearReport.letterSlide(): String? {
+     if (kept.size < 2) return null
+     val lines = buildList {
+         add(if (until >= LocalDate(year, 12, 31)) "翻到这里，$year 年也就真的过完了。" else "翻到这里，$year 年也就快过完了。")
+-        add("这一年你" + kept.joinToString("，") + "。说起来只是几个数，可都是你一天一天过出来的。")
++        add("这一年你" + kept.joinToString("，") + "。")
+         val stay = stays.firstOrNull()
+         val failed = grades?.failed ?: 0
+         val madeUp = journey?.madeUp ?: 0
+@@ -729,18 +716,18 @@ private fun YearReport.posterSlide(logo: String?): String {
+     val c2 = monthColor((busiest + 5) % 12 + 1)
+     val kw = keyword()
+     val why = when (kw) {
+-        "三餐" -> "一日三餐，把自己照顾得很好"
+-        "寻味" -> "把食堂吃了个遍，哪个窗口好吃，问你就对了"
+-        "满课" -> "课表排得满满当当，教学楼之间的路，闭着眼都能走"
+-        "早起" -> "那么多个早八，你见过这座校园最早醒来的样子"
+-        "丰收" -> "一年的课都过来了，出分那几天，总算能松口气"
+-        "自习" -> "图书馆那个座位，陪你熬过了好多个下午"
+-        "守夜" -> "那么多个夜里还醒着，新的一年，早点睡吧"
+-        "长伴" -> "一年到头，天天打卡"
++        "三餐" -> "三餐按时，比什么都强"
++        "寻味" -> "把校园里的食堂逛了个遍，胃口和日子一样热腾"
++        "满课" -> "课表排满的一年，教学楼之间没少奔波"
++        "早起" -> "赶了那么多趟早八，清晨的风你没少吹"
++        "丰收" -> "一年的功课都落在了纸面上，没有白费"
++        "自习" -> "在图书馆坐得住的人，心里都有数"
++        "守夜" -> "熬过不少夜，新的一年早点睡"
++        "长伴" -> "这一年几乎每天都在这里打照面"
+         "好奇" -> "这一年冒出来的许多好奇，你都认真去寻找过答案"
+-        "计划" -> "再乱的日子，到你手里都能理出头绪"
+-        "手谈" -> "忙里偷闲下几盘棋，这一年也有慢下来的时候"
+-        else -> "普普通通的一年，回头看，也有不少想记住的时候"
++        "计划" -> "再繁杂的日常，落在你手里也被耐心地捋出了头绪"
++        "手谈" -> "课余摆开几盘棋，忙里偷闲也是本事"
++        else -> "按照自己的步子把寻常日子过好，就是很难得的一年"
+     }
+     val lines = buildList {
+         card?.topCanteen?.let { (name, n) -> add("去了 $n 次$name") }
+diff --git a/desktop/build.gradle.kts b/desktop/build.gradle.kts
+index 9dc66a242..95a114dca 100644
+--- a/desktop/build.gradle.kts
++++ b/desktop/build.gradle.kts
+@@ -76,8 +76,6 @@ dependencies {
+     // 黄页是 Ktor 接口 ⇒ 用 MockEngine 喂假响应。
+     testImplementation(libs.ktor.client.mock)
+     testImplementation(libs.zxing.core)
+-    // 手势测试用虚拟时钟推进长按超时
+-    testImplementation(libs.kotlinx.coroutines.test)
+ }
+ 
+ /** `./gradlew :desktop:run` —— 真窗口。 */
+diff --git a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/HomeSearchGestureJvmTest.kt b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/HomeSearchGestureJvmTest.kt
+index b8c2772ed..2d0bf8909 100644
+--- a/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/HomeSearchGestureJvmTest.kt
++++ b/desktop/src/test/kotlin/com/xjtu/toolbox/desktop/HomeSearchGestureJvmTest.kt
+@@ -16,7 +16,6 @@ import com.xjtu.toolbox.home.HomeCardGroupScreen
+ import com.xjtu.toolbox.home.HomeHost
+ import com.xjtu.toolbox.platform.dataRootOverride
+ import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
+-import kotlinx.coroutines.test.StandardTestDispatcher
+ import org.junit.Rule
+ import org.junit.rules.TemporaryFolder
+ import javax.swing.SwingUtilities
+@@ -51,22 +50,14 @@ class HomeSearchGestureJvmTest {
+         }
+         lateinit var scene: ImageComposeScene
+         var longPressMillis = 0L
+-        // 长按超时走场景协程上的 delay。用虚拟时钟由测试推进：真实时钟下慢机器（macOS CI）上
+-        // 超时回调可能晚于抬手才跑，长按被当成点击
+-        val clock = StandardTestDispatcher()
+-        fun settle() {
+-            clock.scheduler.runCurrent()
+-            scene.render(System.nanoTime())
+-            clock.scheduler.runCurrent()
+-        }
+         SwingUtilities.invokeAndWait {
+-            scene = ImageComposeScene(412, 915, Density(1f), coroutineContext = clock) {
++            scene = ImageComposeScene(412, 915, Density(1f)) {
+                 XJTUToolBoxTheme {
+                     longPressMillis = LocalViewConfiguration.current.longPressTimeoutMillis
+                     HomeCardGroupScreen(host, topActions = {}, searching = searching, searchContent = {})
+                 }
+             }
+-            settle()
++            scene.render(System.nanoTime())
+         }
+ 
+         fun SemanticsNode.hasEditTitle(): Boolean =
+@@ -75,14 +66,12 @@ class HomeSearchGestureJvmTest {
+ 
+         try {
+             val blank = Offset(3f, 680f)
++            SwingUtilities.invokeAndWait { scene.sendPointerEvent(PointerEventType.Press, blank, type = PointerType.Touch) }
++            Thread.sleep(longPressMillis + 100L)
+             var editing = false
+             SwingUtilities.invokeAndWait {
+-                scene.sendPointerEvent(PointerEventType.Press, blank, type = PointerType.Touch)
+-                settle()
+-                clock.scheduler.advanceTimeBy(longPressMillis + 100L)
+-                settle()
+                 scene.sendPointerEvent(PointerEventType.Release, blank, type = PointerType.Touch)
+-                settle()
++                scene.render(System.nanoTime())
+                 editing = scene.semanticsOwners.any { it.rootSemanticsNode.hasEditTitle() }
+             }
+             return editing
 diff --git a/docs/agent.md b/docs/agent.md
 new file mode 100644
 index 000000000..a502b623c
@@ -1574,6 +2481,263 @@ index b012f45e0..afa8b68ff 100644
  ## COUI 玻璃件
  
  顶栏圆钮、底栏、小岱球、浮层这些玻璃件由 COUI 浮层渲染器画（`shared/designsystem/.../ui/glass/coui/`）。它们的投影画在自身边界外 20–30dp，内部是几层分开合成的（投影、按外扩矩形裁出的 `Src` 材质贴片、焦散），背景从页面采样层取。
+diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/ChatterPool.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/ChatterPool.kt
+index 744077cca..cd25cf259 100644
+--- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/ChatterPool.kt
++++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/ChatterPool.kt
+@@ -3,8 +3,6 @@ package com.xjtu.toolbox.agent
+ import kotlinx.datetime.DayOfWeek
+ import kotlinx.datetime.LocalDate
+ import kotlinx.datetime.LocalDateTime
+-import kotlinx.datetime.LocalTime
+-import kotlin.math.abs
+ import kotlin.random.Random
+ 
+ /**
+@@ -21,8 +19,6 @@ data class ChatterLine(
+     val weight: Double = 1.0,
+     /** 生日祝福句才有：祝的是哪一次生日（那一年的那一天），展示后按它记「已祝福」。 */
+     val birthdayOf: LocalDate? = null,
+-    /** 只说一次的句子（初次见面、安装周年、隔了很久再打开）才有：展示后按它记下，不再说。 */
+-    val once: String? = null,
+ )
+ 
+ /**
+@@ -51,32 +47,9 @@ data class ChatterFacts(
+     val enrolledOn: LocalDate? = null,
+     /** 已经祝福过的那一次生日（按账号落盘，见 [ChatterPool.onBirthdayShown]）；和本次生日相同就不再祝。 */
+     val birthdayWished: LocalDate? = null,
+-    /** 本学期日期认得出的考试。 */
+-    val exams: List<Exam> = emptyList(),
+-    /** 还有日期认不出（多半是还没排）的考试：这时不说「全结束了」。 */
+-    val undatedExams: Boolean = false,
+-    /** 本学期最后三周（期末考试周）从哪天起；没有开学日期为 null。 */
+-    val termFinalFrom: LocalDate? = null,
+-    /** 今天是本学期第一个有课的日子时，今天第一节课的课名。 */
+-    val termFirstCourse: String? = null,
+-    /** 今天上的是本学期最后一次的课（本学期上过不止一次的）。 */
+-    val lastSessionToday: List<String> = emptyList(),
+-    /** 本周（周一到周日）有几天第一节就有课。 */
+-    val earlyEightsThisWeek: Int = 0,
+-    /** 本机装上岱宗盒子的日期。 */
+-    val installedOn: LocalDate? = null,
+-    /** 今天这次打开距上一次打开隔了几天（今天第一次回到前台时记下）；今天以前没有记录为 null。 */
+-    val daysSinceLastOpen: Int? = null,
+-    /** 还从没冒过闲话。 */
+-    val firstChatter: Boolean = false,
+-    /** 已经说过的只说一次的句子（[ChatterLine.once]）。 */
+-    val onceShown: Set<String> = emptySet(),
+ ) {
+     data class Slot(val name: String, val startSection: Int, val endSection: Int)
+ 
+-    /** [start]、[end] 解析不出为 null；没写结束时刻的考试当天不算考完。 */
+-    data class Exam(val name: String, val date: LocalDate, val start: LocalTime?, val end: LocalTime?, val place: String)
+-
+     /** [year] 从 1 起；[graduate] 是研究生。 */
+     data class Stage(val year: Int, val total: Int, val graduate: Boolean)
+ }
+@@ -378,10 +351,7 @@ object ChatterPool {
+             add(ChatterLine("sit_last", "就剩最后一节了", weight = w))
+         }
+         if (today.isNotEmpty() && remaining.isEmpty() && now.hour in 12..21) {
+-            // 上满一天、傍晚才下课的才说「收工」；只有一节早八的人沿用「上完了」
+-            val long = total >= 4 && today.maxOf { it.endSection } >= 8
+-            if (long) add(ChatterLine("sit_off", "最后一节下了，今天收工", weight = w))
+-            else add(ChatterLine("sit_done", "今天的课上完了", weight = w))
++            add(ChatterLine("sit_done", "今天的课上完了", weight = w))
+         }
+         if (facts.tomorrowFirstSection == 1 && now.hour in 20..23) {
+             add(ChatterLine("sit_tmr8", "明早第一节就有课", weight = w))
+@@ -392,10 +362,6 @@ object ChatterPool {
+         if (now.month.ordinal + 1 == 12 && now.dayOfMonth in 20..23) add(ChatterLine("day_dongzhi", "冬至前后，吃顿饺子", weight = w))
+         addAll(birthdayLines(now, facts, today.isNotEmpty(), w))
+         addAll(stageLines(now, facts, w))
+-        addAll(examLines(now, facts, w))
+-        addAll(termLines(now, facts, w))
+-        addAll(solarTermLines(now.date, w))
+-        addAll(onceLines(now.date, facts))
+         // 节假日
+         facts.todayHoliday?.let { add(ChatterLine("sit_holiday", "${it}快乐，歇着吧".take(MAX_CHARS), weight = w)) }
+         facts.nextHoliday?.let { (name, days) ->
+@@ -452,26 +418,12 @@ object ChatterPool {
+         wishedNow = com.xjtu.toolbox.account.AccountContext.activeAccountId to birthday
+     }
+ 
+-    /** 展示一句闲话后调用：是生日祝福、只说一次的句子就记下来。 */
++    /** 展示一句闲话后调用：是生日祝福就记下来。 */
+     fun reportShown(line: ChatterLine) {
+         line.birthdayOf?.let {
+             markBirthdayWished(it)
+             onBirthdayShown(it)
+         }
+-        line.once?.let {
+-            markOnceShown(it)
+-            onOnceShown(it)
+-        }
+-    }
+-
+-    /** 只说一次的句子展示出来时调用，`:app` 接上去落盘，下次读进 [ChatterFacts.onceShown]。 */
+-    var onOnceShown: (String) -> Unit = {}
+-
+-    /** 本进程里刚说过的只说一次的句子：首屏的 [ChatterFacts] 是进页时的快照，靠这一份不说第二遍。 */
+-    private val onceShownNow = mutableSetOf<String>()
+-
+-    fun markOnceShown(key: String) {
+-        onceShownNow += key
+     }
+ 
+     private const val BDAY_LATE = "bday_late"
+@@ -568,141 +520,6 @@ object ChatterPool {
+         if (month in 11..12) add(ChatterLine("kao_seat", "钱图考研位满了"))
+     }
+ 
+-    /**
+-     * 考试：今天开考前报时间地点；考完一门、后面还有，当天和第二天说下一门哪天；最后一门考完两天内说全结束了。
+-     * 课名、地点放不下就换短说法，不截断。
+-     */
+-    private fun examLines(now: LocalDateTime, facts: ChatterFacts, w: Double): List<ChatterLine> {
+-        val exams = facts.exams
+-        if (exams.isEmpty()) return emptyList()
+-        val today = now.date
+-        fun ended(e: ChatterFacts.Exam) = e.date < today || (e.date == today && e.end != null && now.time > e.end)
+-        val (done, pending) = exams.partition(::ended)
+-        val next = pending.minWithOrNull(compareBy({ it.date }, { it.start }))
+-        val last = done.maxWithOrNull(compareBy({ it.date }, { it.end }))
+-        return buildList {
+-            pending.filter { it.date == today && it.start != null && now.time < it.start }
+-                .minByOrNull { it.start!! }
+-                ?.let { e ->
+-                    val at = clockWord(e.start!!)
+-                    val text = fit(
+-                        "${e.name}${at}开考，${e.place}".takeIf { e.place.isNotBlank() },
+-                        "${e.name}${at}开考",
+-                        "今天${at}有考试",
+-                    )
+-                    // id 带日期：昨天说过的那场还在「最近说过」里，不能挡住今天这场
+-                    add(ChatterLine("exam_today_$today", text, weight = w))
+-                }
+-            if (last == null) return@buildList
+-            val since = today.toEpochDays() - last.date.toEpochDays()
+-            if (next != null && next.date > today && since in 0L..1L) {
+-                val day = dayWord(next.date, today)
+-                add(ChatterLine("exam_next_${last.date}", fit("${last.name}考完了，下一门$day", "考完一门，下一门$day"), weight = w))
+-            }
+-            if (next == null && !facts.undatedExams && since in 0L..2L) {
+-                // 考试表只有排好的场次，分不清「就这几门」和「后面的还没排」。最后一门落在期末那几周才说「这学期」，
+-                // 学期中间考完（半学期课、期中）只说排好的那些考完了——后面再排出来也不算说错
+-                val final = facts.termFinalFrom?.let { last.date >= it } == true
+-                val text = if (final) "这学期的考试，全结束了" else "排好的考试，都考完了"
+-                add(ChatterLine("exam_all_done_${last.date}", text, weight = w))
+-            }
+-        }
+-    }
+-
+-    /** 学期头一天、某门课最后一次、这周早八多：都只在那一天（那一周的工作日）说。 */
+-    private fun termLines(now: LocalDateTime, facts: ChatterFacts, w: Double): List<ChatterLine> = buildList {
+-        facts.termFirstCourse?.let { add(ChatterLine("term_first", fit("新学期第一节：$it", "新学期的课今天开始"), weight = w)) }
+-        facts.lastSessionToday.firstOrNull()?.let {
+-            add(ChatterLine("term_last_class_${now.date}", fit("${it}这学期最后一节了", "有门课今天是最后一节"), weight = w))
+-        }
+-        val n = facts.earlyEightsThisWeek
+-        if (n >= 4 && now.dayOfWeek !in WEEKEND) cnNumber(n)?.let { add(ChatterLine("week_ba", "这周早八有${it}个", weight = w)) }
+-    }
+-
+-    /** 节气：立春、清明说「快到了」（前 3 天），夏至、大寒说「前后」（当天及前后一天）。 */
+-    private fun solarTermLines(today: LocalDate, w: Double): List<ChatterLine> = buildList {
+-        fun daysTo(term: SolarTerm): Long? = solarTermDate(today.year, term)?.let { it.toEpochDays() - today.toEpochDays() }
+-        if (daysTo(SolarTerm.LICHUN) in 1L..3L) add(ChatterLine("solar_lichun", "快立春了", weight = w))
+-        if (daysTo(SolarTerm.QINGMING) in 1L..3L) add(ChatterLine("solar_qingming", "清明快到了", weight = w))
+-        if (daysTo(SolarTerm.XIAZHI)?.let { abs(it) <= 1 } == true) add(ChatterLine("solar_xiazhi", "夏至前后，白天最长", weight = w))
+-        if (daysTo(SolarTerm.DAHAN)?.let { abs(it) <= 1 } == true) add(ChatterLine("solar_dahan", "大寒前后，一年最冷", weight = w))
+-    }
+-
+-    /** 初次见面、安装满 N 年当天、隔了一周以上再打开：各只说一次，有就先说（见 [pick]）。 */
+-    private fun onceLines(today: LocalDate, facts: ChatterFacts): List<ChatterLine> = buildList {
+-        if (facts.firstChatter) add(ChatterLine("me_intro", "初次见面，我是小岱", once = "intro"))
+-        facts.installedOn?.let { d ->
+-            val years = today.year - d.year
+-            val sameDay = today.month == d.month && today.dayOfMonth == d.dayOfMonth
+-            val word = if (years == 2) "两" else cnNumber(years)
+-            if (years >= 1 && sameDay && word != null) add(ChatterLine("me_install", "装上岱宗盒子${word}年了", once = "install_$today"))
+-        }
+-        facts.daysSinceLastOpen?.takeIf { it >= 7 }?.let {
+-            add(ChatterLine("me_absent", "上次见还是${cnNumber(it) ?: it.toString()}天前", once = "absent_$today"))
+-        }
+-    }.filter { it.once !in facts.onceShown && it.once !in onceShownNow }
+-
+-    /** 依次取第一个放得下的说法；最后一个必须保证放得下。 */
+-    private fun fit(vararg texts: String?): String = texts.filterNotNull().first { it.length <= MAX_CHARS }
+-
+-    private val WEEKEND = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+-
+-    /** 0–99 的汉字写法（「十」「二十三」）；更大的返回 null，由调用方改用数字。 */
+-    internal fun cnNumber(n: Int): String? {
+-        val d = "零一二三四五六七八九"
+-        return when (n) {
+-            in 0..9 -> d[n].toString()
+-            10 -> "十"
+-            in 11..19 -> "十" + d[n - 10]
+-            in 20..99 -> d[n / 10] + "十" + (if (n % 10 == 0) "" else d[n % 10].toString())
+-            else -> null
+-        }
+-    }
+-
+-    /** 开考时刻的说法：「九点」「九点半」「下午两点」；不是整点、半点的写数字。 */
+-    private fun clockWord(t: LocalTime): String {
+-        val prefix = when (t.hour) {
+-            in 13..17 -> "下午"
+-            in 18..23 -> "晚上"
+-            else -> ""
+-        }
+-        val h = if (t.hour > 12) t.hour - 12 else t.hour
+-        val hour = if (h == 2) "两" else cnNumber(h)
+-        return when (t.minute) {
+-            0 -> "$prefix${hour}点"
+-            30 -> "$prefix${hour}点半"
+-            else -> "${t.hour}:${t.minute.toString().padStart(2, '0')}"
+-        }
+-    }
+-
+-    /** 下一门考试是哪天：明天、后天、一周内说周几，再远说几月几日。 */
+-    private fun dayWord(date: LocalDate, today: LocalDate): String {
+-        val diff = date.toEpochDays() - today.toEpochDays()
+-        return when (diff) {
+-            1L -> "明天"
+-            2L -> "后天"
+-            in 3L..6L -> "周" + "一二三四五六日"[date.dayOfWeek.ordinal]
+-            else -> "${date.month.ordinal + 1}月${date.dayOfMonth}日"
+-        }
+-    }
+-
+-    enum class SolarTerm(val month: Int, val c: Double) {
+-        DAHAN(1, 20.12), LICHUN(2, 3.87), QINGMING(4, 4.81), XIAZHI(6, 21.37),
+-    }
+-
+-    /**
+-     * 节气日期（21 世纪通用公式：⌊Y×0.2422 + C⌋ − ⌊Y/4⌋，一二月的节气闰年修正用 ⌊(Y−1)/4⌋）。
+-     * 2001–2099 年之外返回 null。大寒 2082 年公式差一天，单独修正。
+-     */
+-    fun solarTermDate(year: Int, term: SolarTerm): LocalDate? {
+-        if (year !in 2001..2099) return null
+-        val y = year % 100
+-        val leap = if (term.month <= 2) (y - 1) / 4 else y / 4
+-        var day = kotlin.math.floor(y * 0.2422 + term.c).toInt() - leap
+-        if (term == SolarTerm.DAHAN && year == 2082) day += 1
+-        return LocalDate(year, term.month, day)
+-    }
+-
+     /** 此刻大约在第几节（下课间隙算下一节）。只用来判断「还剩几节」，精度够用。 */
+     private fun sectionAt(now: LocalDateTime): Int {
+         val m = now.hour * 60 + now.minute
+@@ -734,8 +551,6 @@ object ChatterPool {
+         // 还没祝过的生日优先：不参加分组抽签，免得被宣传组或普通闲话抽走，当天只开一次就错过。
+         // 祝没祝过按 ChatterFacts.birthdayWished 判断，不看 recentIds
+         pool.filter { it.birthdayOf != null }.takeIf { it.isNotEmpty() }?.let { return weightedPick(it) }
+-        // 只说一次的句子同理：错过那一天就没了
+-        pool.firstOrNull { it.once != null }?.let { return it }
+         val builtIn = pool.filter { it.id !in recent }.ifEmpty { pool }
+         if (builtIn.isEmpty()) return null
+ 
 diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityScreen.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityScreen.kt
 index 864fff13e..f0d872fbd 100644
 --- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityScreen.kt
@@ -1705,6 +2869,84 @@ index befffadc9..5b258f8b6 100644
   * 前台登录（用户在场，可能弹短信验证）；凭据连同账号代数一起取，途中切号不会登错账号。
   */
  suspend fun SessionManager.ensureYwtbWebSso() {
+diff --git a/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SiteSession.kt b/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SiteSession.kt
+index 245046fb0..6c8d170c9 100644
+--- a/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SiteSession.kt
++++ b/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/auth/SiteSession.kt
+@@ -731,8 +731,6 @@ abstract class SiteSession(
+ 
+     private fun isTextualResponse(response: Response): Boolean {
+         val ct = response.header("Content-Type")?.lowercase() ?: return true
+-        // docx/pptx/xlsx（vnd.openxmlformats-officedocument.*）、odt 等类型名里也带 xml、text，但它们是二进制附件
+-        if ("officedocument" in ct || "opendocument" in ct) return false
+         return "json" in ct || "html" in ct || "text" in ct || "xml" in ct || "javascript" in ct
+     }
+ 
+diff --git a/shared/data/src/jvmTest/kotlin/com/xjtu/toolbox/auth/SiteSessionBufferingJvmTest.kt b/shared/data/src/jvmTest/kotlin/com/xjtu/toolbox/auth/SiteSessionBufferingJvmTest.kt
+deleted file mode 100644
+index 83717bcb2..000000000
+--- a/shared/data/src/jvmTest/kotlin/com/xjtu/toolbox/auth/SiteSessionBufferingJvmTest.kt
++++ /dev/null
+@@ -1,59 +0,0 @@
+-package com.xjtu.toolbox.auth
+-
+-import mockwebserver3.MockResponse
+-import mockwebserver3.MockWebServer
+-import okhttp3.Request
+-import kotlin.test.Test
+-import kotlin.test.assertEquals
+-
+-/**
+- * 文本响应交回前整份读进内存；附件下载不能被一起读进去。
+- * 分块传输不声明长度时 8MB 上限拦不住，学堂的 pptx 课件就会整个进内存。
+- */
+-class SiteSessionBufferingJvmTest {
+-
+-    private class PlainSite : SiteSession("buffering-test", "缓冲测试站") {
+-        override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
+-    }
+-
+-    private fun fetch(contentType: String, body: String): Long {
+-        val server = MockWebServer().apply { start(java.net.InetAddress.getByName("127.0.0.1"), 0) }
+-        try {
+-            server.enqueue(
+-                MockResponse.Builder()
+-                    .setHeader("Content-Type", contentType)
+-                    .chunkedBody(body, 64)
+-                    .build(),
+-            )
+-            val site = PlainSite()
+-            SessionManager().register(site)
+-            val url = server.url("/file").newBuilder().host("127.0.0.1").build()
+-            val response = kotlinx.coroutines.runBlocking {
+-                site.executeWithReAuth(Request.Builder().url(url).build())
+-            }
+-            return response.use { it.body.contentLength() }
+-        } finally {
+-            server.close()
+-        }
+-    }
+-
+-    @Test
+-    fun `Office 课件按流交回，不整份读进内存`() {
+-        val types = listOf(
+-            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+-            "application/vnd.oasis.opendocument.text",
+-        )
+-        for (type in types) {
+-            assertEquals(-1L, fetch(type, "x".repeat(1000)), "$type 不该被缓冲")
+-        }
+-    }
+-
+-    @Test
+-    fun `文本响应仍整份读完再交回`() {
+-        val body = """{"ok":true}""".repeat(50)
+-        for (type in listOf("application/json;charset=UTF-8", "text/xml", "application/atom+xml")) {
+-            assertEquals(body.length.toLong(), fetch(type, body), "$type 应被缓冲")
+-        }
+-    }
+-}
 diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
 index 4f56e69f6..d3626e774 100644
 --- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
