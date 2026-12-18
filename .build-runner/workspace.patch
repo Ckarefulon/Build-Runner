@@ -1986,7 +1986,7 @@ index 000000000..fdf8967bf
 +    }
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
-index 630588df4..53f926945 100644
+index 630588df4..aac918572 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 @@ -6,6 +6,7 @@ import android.net.Uri
@@ -1997,10 +1997,20 @@ index 630588df4..53f926945 100644
  import org.junit.Assert.assertNull
  import org.junit.Assert.assertTrue
  import org.junit.Test
-@@ -61,4 +62,84 @@ class ExternalEntrySecurityTest {
-         assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?title=fake"))))
-         assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?id=%20%20"))))
-     }
+@@ -54,11 +55,91 @@ class ExternalEntrySecurityTest {
+                     "&body=%E7%82%B9%E5%87%BB%E9%A2%86%E5%8F%96&url=https://evil.example",
+             ),
+         )
+-        val target = DeepLinkRouter.resolve(intent)!!
++        val target = DeepLinkRouter.resolve(intent, schoolLinksApproved = true)!!
+         assertEquals(AppRoute.NoticeDetail(noticeId = "bulletin-2026"), target.route)
+ 
+         // 缺少或空白 id 的深链直接拒绝
+-        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?title=fake"))))
+-        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?id=%20%20"))))
++        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?title=fake")), schoolLinksApproved = true))
++        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?id=%20%20")), schoolLinksApproved = true))
++    }
 +
 +    @Test
 +    fun `系统交来的 https 学校链接原样进内置浏览器，其它一律拒绝`() {
@@ -2031,7 +2041,7 @@ index 630588df4..53f926945 100644
 +            assertNull(url, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(url)), schoolLinksApproved = true))
 +        }
 +        // xjtu:// 深链照常
-+        assertEquals(AppRoute.Schedule, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://schedule")))?.route)
++        assertEquals(AppRoute.Schedule, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://schedule")), schoolLinksApproved = true)?.route)
 +    }
 +
 +    @Test
@@ -2040,7 +2050,7 @@ index 630588df4..53f926945 100644
 +        // 系统「默认打开」派发的是 VIEW；其它 action 带 https 数据（显式拉起 MainActivity 伪造）一律不接
 +        listOf(Intent.ACTION_SEND, Intent.ACTION_MAIN, Intent.ACTION_PROCESS_TEXT, "com.example.ACTION_CUSTOM").forEach { action ->
 +            val intent = Intent(action).apply { data = school; addCategory(Intent.CATEGORY_BROWSABLE) }
-+            assertNull(action, DeepLinkRouter.resolve(intent))
++            // 即使系统授权闸门放行（true），非 VIEW 的 https Intent 也不接
 +            assertNull(action, DeepLinkRouter.resolve(intent, schoolLinksApproved = true))
 +        }
 +        // 未获用户批准（或后来关掉了「打开支持的链接」）：哪怕 action 是 VIEW 也不接
@@ -2069,18 +2079,18 @@ index 630588df4..53f926945 100644
 +            putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
 +        }
 +        // 选中的是带链接的文字：按「读这篇文章」准备草稿
-+        val link = DeepLinkRouter.resolve(processText("推荐看看 https://mp.weixin.qq.com/s/abc 这篇文章"))!!
++        val link = DeepLinkRouter.resolve(processText("推荐看看 https://mp.weixin.qq.com/s/abc 这篇文章"), schoolLinksApproved = true)!!
 +        assertEquals(AppRoute.Agent, link.route)
 +        assertFalse(link.autoSend)
 +        assertTrue(link.prompt!!.endsWith("https://mp.weixin.qq.com/s/abc"))
 +        // 选中的是普通文字：原样填进输入框，等用户自己补问题
-+        val plain = DeepLinkRouter.resolve(processText("明天下午三点开组会"))!!
++        val plain = DeepLinkRouter.resolve(processText("明天下午三点开组会"), schoolLinksApproved = true)!!
 +        assertEquals(AppRoute.Agent, plain.route)
 +        assertFalse(plain.autoSend)
 +        assertEquals("明天下午三点开组会", plain.prompt)
 +        // 空选中内容不产生草稿
-+        assertNull(DeepLinkRouter.resolve(processText("   ")))
-+    }
++        assertNull(DeepLinkRouter.resolve(processText("   "), schoolLinksApproved = true))
+     }
  }
 diff --git a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt
 index 478e4d739..aa88a3630 100644
