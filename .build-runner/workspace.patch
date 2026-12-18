@@ -1551,10 +1551,10 @@ index 000000000..9d5ba388d
 +    }
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
-index a2c971d3a..2f3f01d03 100644
+index a2c971d3a..f5b443795 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
-@@ -56,4 +56,37 @@ class ArticleEntryTest {
+@@ -56,4 +56,25 @@ class ArticleEntryTest {
          assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_VIEW, "file:///a.html"))
          assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_SEND, null, listOf("只有标题")))
      }
@@ -1579,27 +1579,16 @@ index a2c971d3a..2f3f01d03 100644
 +        assertEquals(30_000, DeepLinkRouter.processTextTarget("字".repeat(40_000))!!.prompt!!.length)
 +    }
 +
-+    @Test fun processTextIntentFromSystemIsResolvedThroughTheReaderAlias() {
-+        val intent = Intent(Intent.ACTION_PROCESS_TEXT).apply {
-+            component = android.content.ComponentName("com.xjtu.toolbox", DeepLinkRouter.PIDAI_LINK_ALIAS)
-+            type = "text/plain"
-+            putExtra(Intent.EXTRA_PROCESS_TEXT, "看看这个 https://example.com/a")
-+            putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
-+        }
-+        val target = DeepLinkRouter.resolve(intent)!!
-+        assertEquals(AppRoute.Agent, target.route)
-+        assertFalse(target.autoSend)
-+        assertTrue(target.prompt!!.endsWith("https://example.com/a"))
-+    }
  }
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/BrowserClassManifestGuardTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/BrowserClassManifestGuardTest.kt
 new file mode 100644
-index 000000000..9ad933fff
+index 000000000..fdf8967bf
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/BrowserClassManifestGuardTest.kt
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,99 @@
 +package com.xjtu.toolbox.nav
 +
++import android.content.Intent
 +import org.junit.Assert.assertEquals
 +import org.junit.Assert.assertNotNull
 +import org.junit.Assert.assertTrue
@@ -1697,10 +1686,10 @@ index 000000000..9ad933fff
 +    }
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
-index 630588df4..83a320aef 100644
+index 630588df4..395d4d591 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
-@@ -61,4 +61,36 @@ class ExternalEntrySecurityTest {
+@@ -61,4 +61,58 @@ class ExternalEntrySecurityTest {
          assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?title=fake"))))
          assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?id=%20%20"))))
      }
@@ -1735,6 +1724,28 @@ index 630588df4..83a320aef 100644
 +        }
 +        // xjtu:// 深链照常
 +        assertEquals(AppRoute.Schedule, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://schedule")))?.route)
++    }
++
++    @Test
++    fun `选中文字点小岱走 PROCESS_TEXT 入口，只准备草稿不自动发送`() {
++        fun processText(text: String) = Intent(Intent.ACTION_PROCESS_TEXT).apply {
++            component = android.content.ComponentName("com.xjtu.toolbox", DeepLinkRouter.PIDAI_LINK_ALIAS)
++            type = "text/plain"
++            putExtra(Intent.EXTRA_PROCESS_TEXT, text)
++            putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
++        }
++        // 选中的是带链接的文字：按「读这篇文章」准备草稿
++        val link = DeepLinkRouter.resolve(processText("推荐看看 https://mp.weixin.qq.com/s/abc 这篇文章"))!!
++        assertEquals(AppRoute.Agent, link.route)
++        assertFalse(link.autoSend)
++        assertTrue(link.prompt!!.endsWith("https://mp.weixin.qq.com/s/abc"))
++        // 选中的是普通文字：原样填进输入框，等用户自己补问题
++        val plain = DeepLinkRouter.resolve(processText("明天下午三点开组会"))!!
++        assertEquals(AppRoute.Agent, plain.route)
++        assertFalse(plain.autoSend)
++        assertEquals("明天下午三点开组会", plain.prompt)
++        // 空选中内容不产生草稿
++        assertNull(DeepLinkRouter.resolve(processText("   ")))
 +    }
  }
 diff --git a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt
