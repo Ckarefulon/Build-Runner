@@ -1,20 +1,5 @@
-diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index f8398fcb4..57797173c 100644
---- a/app/build.gradle.kts
-+++ b/app/build.gradle.kts
-@@ -34,8 +34,8 @@ android {
-         // Android 12 起可装；低于 Android 15 时玻璃特效统一退回朴素外观（见 GlassSupport），PDF 取文字不可用
-         minSdk = 31
-         targetSdk = 36
--        versionCode = 110
--        versionName = "6.6.7"
-+        versionCode = 109
-+        versionName = "6.6.6"
-         // 本地 dev.local 包没有序号，检查更新拿最近一次提交的时间和远端 dev 的发布时间比
-         // （见 AppUpdater.isNewerUpdate）。取提交时间而不是构建时刻：同一提交反复构建值不变，不打断构建缓存
-         val commitSeconds = runCatching {
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 651a1b519..705de5e93 100644
+index 651a1b519..6f8323eb3 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -101,6 +101,19 @@
@@ -37,8 +22,46 @@ index 651a1b519..705de5e93 100644
          </activity>
  
          <!-- 金标联盟 SharedViewKit 一镜到底的通用页面宿主：ROM 声明支持时，首页卡片点开由 KitOneTake
+@@ -116,27 +129,24 @@
+             android:enableOnBackInvokedCallback="false"
+             android:theme="@style/Theme.XJTUToolBox" />
+ 
++        <!-- 小岱的外部入口（#1056 起不再声明「用其他方式打开」的 http/https 过滤器）。
++             Android 把「VIEW + BROWSABLE + http/https 且不带 host」的过滤器视为「处理全部网页」
++             （IntentFilter.handleAllWebDataURI），整个包会被 AppUtils.isBrowserApp() 判成浏览器候选：
++             原生 Android 直接隐藏「默认打开」项，MagicOS 上「在应用中打开支持的链接」整项置灰，
++             学校域名接管（上面的 xjtu.edu.cn 过滤器）就永远开不了。所以这里只保留选中文字与打开图片；
++             文章和链接的分享入口是下面的 ShareWithPidai（「小岱收纳」）。
++             别往这里加不带 host 的 http/https VIEW 过滤器，BrowserClassManifestGuardTest 会拦。 -->
+         <activity-alias
+             android:name=".agent.ReadWithPidai"
+             android:targetActivity=".MainActivity"
+             android:exported="true"
+             android:label="@string/pidai_reader_name"
+             android:icon="@drawable/shortcut_agent_icon">
++            <!-- 任意应用里选中文字后，系统浮动工具栏里的「小岱」：只接 text/plain，不是浏览器类 -->
+             <intent-filter>
+-                <action android:name="android.intent.action.VIEW" />
+-                <category android:name="android.intent.category.DEFAULT" />
+-                <category android:name="android.intent.category.BROWSABLE" />
+-                <data android:scheme="http" />
+-                <data android:scheme="https" />
+-            </intent-filter>
+-            <intent-filter>
+-                <action android:name="android.intent.action.VIEW" />
++                <action android:name="android.intent.action.PROCESS_TEXT" />
+                 <category android:name="android.intent.category.DEFAULT" />
+-                <category android:name="android.intent.category.BROWSABLE" />
+-                <data android:scheme="http" />
+-                <data android:scheme="https" />
+-                <data android:mimeType="text/html" />
+-                <data android:mimeType="application/xhtml+xml" />
++                <data android:mimeType="text/plain" />
+             </intent-filter>
+             <intent-filter>
+                 <action android:name="android.intent.action.VIEW" />
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index 1e5f859cf..316de0aaa 100644
+index c0bc6f54d..316de0aaa 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 @@ -82,12 +82,16 @@ import kotlinx.coroutines.Job
@@ -150,20 +173,7 @@ index 1e5f859cf..316de0aaa 100644
          return true
      }
      if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
-@@ -286,11 +312,7 @@ fun BrowserScreen(
-                     "当前系统 WebView 不支持独立网页会话，请更新后重试。"
-                 }
-             } else if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
--                storageWarning = if (requireConfirmedStorage) {
--                    "当前系统 WebView 无法确认本地存储已清空，如遇登录状态异常请重新进入。（点击关闭）"
--                } else {
--                    "网页存储清理未确认，当前网页可能保留旧登录状态。（点击关闭）"
--                }
-+                storageWarning = "网页存储清理未确认，当前网页可能保留旧登录状态。校园业务请从应用对应入口重新打开。"
-             }
-             check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
-             if (policy != null) {
-@@ -383,12 +405,20 @@ fun BrowserScreen(
+@@ -379,12 +405,20 @@ fun BrowserScreen(
  
      // 进页先把统一认证的登录态补新（#1020，网站导航）：补完把新 TGC 重新注进 WebView。
      // 初始注入的那份可能早就过期了——App 各站点会话比统一认证活得久（#454、#918）。
@@ -186,7 +196,7 @@ index 1e5f859cf..316de0aaa 100644
              try {
                  prepare()
              } catch (e: CancellationException) {
-@@ -398,27 +428,34 @@ fun BrowserScreen(
+@@ -394,27 +428,34 @@ fun BrowserScreen(
                  Log.w(TAG, "web SSO warm-up failed: ${e.message}")
              }
              if (!storageReady) return@launch
@@ -227,7 +237,7 @@ index 1e5f859cf..316de0aaa 100644
          syncExtraCookies(cookieDomains)
          web.loadUrl(normalizeUrl(initialUrl))
      }
-@@ -447,7 +484,7 @@ fun BrowserScreen(
+@@ -443,7 +484,7 @@ fun BrowserScreen(
          val backend = site?.backend
          val target = campusLoadTarget(url, backend?.accessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN)
          val domains = listOfNotNull(hostOf(target))
@@ -236,7 +246,7 @@ index 1e5f859cf..316de0aaa 100644
          if (!syncExtraCookies(domains)) {
              isLoading = false
              com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
-@@ -700,6 +737,7 @@ fun BrowserScreen(
+@@ -696,6 +737,7 @@ fun BrowserScreen(
                          override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                              super.onPageStarted(view, url, favicon)
                              isLoading = true
@@ -244,7 +254,7 @@ index 1e5f859cf..316de0aaa 100644
                              // 页面自己跳走了（后退、点别的链接、脚本跳转）：等补新的那次点击作废
                              cancelPendingCampusOpen()
                              url?.let {
-@@ -708,7 +746,7 @@ fun BrowserScreen(
+@@ -704,7 +746,7 @@ fun BrowserScreen(
                                  if (host == "servicewechat.com" || host?.endsWith(".servicewechat.com") == true) {
                                      com.xjtu.toolbox.platform.showBriefMessage("小程序链接请用外部浏览器打开")
                                  }
@@ -253,7 +263,7 @@ index 1e5f859cf..316de0aaa 100644
                                  if (!syncExtraCookies(listOfNotNull(host))) {
                                      view?.stopLoading()
                                      com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
-@@ -720,6 +758,25 @@ fun BrowserScreen(
+@@ -716,6 +758,25 @@ fun BrowserScreen(
                              view?.let { WebViewNightMode.prepare(it, url, darkState.value) }
                          }
  
@@ -279,7 +289,7 @@ index 1e5f859cf..316de0aaa 100644
                          override fun onPageFinished(view: WebView?, url: String?) {
                              super.onPageFinished(view, url)
                              isLoading = false
-@@ -906,14 +963,14 @@ fun BrowserScreen(
+@@ -902,14 +963,14 @@ fun BrowserScreen(
                          saveHttpDownload.value(url, name, userAgent)
                      }
  
@@ -297,20 +307,7 @@ index 1e5f859cf..316de0aaa 100644
                          syncExtraCookies(cookieDomains)
                          Log.d(TAG, "load initialUrl=${normalizedInitialUrl.redactUrl()}")
                          loadUrl(normalizedInitialUrl)
-@@ -937,11 +994,7 @@ fun BrowserScreen(
-             )
-             storageWarning?.let { message ->
-                 Surface(
--                    modifier = Modifier
--                        .align(Alignment.TopCenter)
--                        .padding(padding)
--                        .padding(12.dp)
--                        .clickable { storageWarning = null },
-+                    modifier = Modifier.align(Alignment.TopCenter).padding(padding).padding(12.dp),
-                     shape = RoundedCornerShape(14.dp),
-                     color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
-                 ) {
-@@ -953,6 +1006,23 @@ fun BrowserScreen(
+@@ -945,6 +1006,23 @@ fun BrowserScreen(
                      )
                  }
              }
@@ -1160,7 +1157,7 @@ index bfa68e8be..f78056d23 100644
              val context = androidx.compose.ui.platform.LocalContext.current
              val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt b/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
-index d30d4ee55..a4d994554 100644
+index d30d4ee55..cfc508b03 100644
 --- a/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
 @@ -4,6 +4,7 @@ import android.content.Intent
@@ -1171,7 +1168,21 @@ index d30d4ee55..a4d994554 100644
  import androidx.core.content.IntentCompat
  
  /** xjtu 深链与“用屁岱阅读”入口。 */
-@@ -56,6 +57,11 @@ object DeepLinkRouter {
+@@ -41,6 +42,13 @@ object DeepLinkRouter {
+                 intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString())?.copy(mimeType = intent.type)
+         }
+         if (intent.component?.className == PIDAI_LINK_ALIAS) {
++            // 系统选中文字后点「小岱」：选中的是链接就按读文章准备草稿，否则把文字填进输入框
++            if (intent.action == Intent.ACTION_PROCESS_TEXT) {
++                return processTextTarget(
++                    intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
++                        ?: intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT_READONLY)?.toString(),
++                )
++            }
+             if (intent.type?.startsWith("image/", ignoreCase = true) == true) {
+                 val streams = when (intent.action) {
+                     Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+@@ -56,6 +64,11 @@ object DeepLinkRouter {
                  listOfNotNull(intent.getCharSequenceExtra(Intent.EXTRA_TEXT), item?.text, item?.uri?.toString()))
          }
          val uri: Uri = intent.data ?: return null
@@ -1183,128 +1194,27 @@ index d30d4ee55..a4d994554 100644
          if (uri.scheme != SCHEME) return null
          // 白名单与解析在 `:shared:navigation`（桌面通知点击、命令行参数同用）
          return XjtuDeepLink.parse(uri.toString())?.let { DeepLinkTarget(it.route, it.prompt) }
-diff --git a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-index 626b6a064..3e6136069 100644
---- a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-+++ b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-@@ -34,11 +34,6 @@ object AppChangelog {
-      * 新增版本只在最前面追加即可。
-      */
-     val ENTRIES: List<Pair<String, VersionChangelog>> = listOf(
--        "6.6.7" to VersionChangelog(
--            items = listOf(
--                "🛠️" to "修复旧版 Android 系统 WebView 无法打开校内内置网页的问题",
--            ),
--        ),
-         "6.6.6" to VersionChangelog(
-             items = listOf(
-                 "🪶" to "终则有始，天行也。",
-diff --git a/app/src/main/java/com/xjtu/toolbox/util/WebViewAccountStorage.kt b/app/src/main/java/com/xjtu/toolbox/util/WebViewAccountStorage.kt
-index caa48165d..52cc7ce51 100644
---- a/app/src/main/java/com/xjtu/toolbox/util/WebViewAccountStorage.kt
-+++ b/app/src/main/java/com/xjtu/toolbox/util/WebViewAccountStorage.kt
-@@ -65,14 +65,7 @@ internal class WebViewClearBarrier(
-         check(withTimeoutOrNull(waitMillis) {
-             var current = pending
-             while (current != null) {
--                try {
--                    current.await()
--                } catch (error: WebViewCleanupUnsupportedException) {
--                    val latest = pending
--                    if (current === latest) throw error
--                    current = latest
--                    continue
--                }
-+                current.await()
-                 val latest = pending
-                 if (current === latest) break
-                 current = latest
-@@ -111,15 +104,16 @@ internal class WebViewStorageGuard(
+@@ -86,6 +99,20 @@ object DeepLinkRouter {
+         return DeepLinkTarget(AppRoute.Agent, AgentArticleLink.prompt(url), autoSend = false)
      }
  
-     /**
--     * 普通浏览限时等待，但任何排队中的清理未结束前不允许加载。
--     * 若系统 WebView 不支持带回调的 DELETE_BROWSING_DATA（已执行 removeAllCookies 与旧版 deleteAllData），
--     * 降级放行并返回 false，避免旧版系统 WebView 无法打开所有校内网页。
-+     * Ordinary browsing has a bounded wait, but cannot load while any queued deletion is still running.
-+     * A completed failure may use compatibility admission; strict entries keep requiring confirmed cleanup.
-+     * Strict entries always clear on first process use, including after a marker failed to reach disk.
-+     * Ordinary entries also retain their warning until this process confirms cleanup.
-      */
-     suspend fun awaitReady(requireConfirmed: Boolean = true): Boolean {
-         try {
-             synchronized(this) {
-                 val failure = barrier.failure
--                if (failure is WebViewCleanupUnsupportedException) return false
-+                if (failure is WebViewCleanupUnsupportedException) throw failure
-                 if (!barrier.hasAttempt &&
-                     (requireConfirmed || requiredInMemory || intent.getBoolean("required", false))) {
-                     clear()
-@@ -133,8 +127,6 @@ internal class WebViewStorageGuard(
-             return confirmedInProcess
-         } catch (error: CancellationException) {
-             throw error
--        } catch (error: WebViewCleanupUnsupportedException) {
--            return false
-         } catch (error: Exception) {
-             if (!requireConfirmed && !barrier.isClearing) return false
-             throw error
-@@ -142,42 +134,25 @@ internal class WebViewStorageGuard(
-     }
- }
- 
--internal fun clearWebViewBrowsingData(
--    removeAllCookies: ((Boolean) -> Unit) -> Unit = { CookieManager.getInstance().removeAllCookies(it) },
--    flushCookies: () -> Unit = { CookieManager.getInstance().flush() },
--    supportsDeleteBrowsingData: () -> Boolean = {
--        WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)
--    },
--    deleteBrowsingDataCompat: (Runnable) -> Unit = {
--        WebStorageCompat.deleteBrowsingData(WebStorage.getInstance(), it)
--    },
--    deleteAllDataLegacy: () -> Unit = { WebStorage.getInstance().deleteAllData() },
--    complete: (Result<Unit>) -> Unit,
--) {
--    try {
--        removeAllCookies {
--            try {
--                flushCookies()
--                if (!supportsDeleteBrowsingData()) {
--                    // 旧版系统 WebView 不支持带完成回调的 DELETE_BROWSING_DATA，仍调用旧接口尽力清理。
--                    deleteAllDataLegacy()
--                    throw WebViewCleanupUnsupportedException(
--                        "当前 Android 系统 WebView 不支持确认存储清理完成，请更新系统 WebView 后重试。",
--                    )
--                }
--                deleteBrowsingDataCompat(Runnable { complete(Result.success(Unit)) })
--            } catch (error: Exception) { complete(Result.failure(error)) }
--        }
--    } catch (error: Exception) { complete(Result.failure(error)) }
--}
--
- /** Publish before identity changes. The callback-less framework deletion cannot release this barrier. */
- internal object WebViewAccountStorage {
-     private var guard: WebViewStorageGuard? = null
-     @Volatile private var initializationFailure: Exception? = null
-     private val barrier = WebViewClearBarrier { complete ->
-         Handler(Looper.getMainLooper()).post {
--            clearWebViewBrowsingData(complete = complete)
-+            try {
-+                CookieManager.getInstance().removeAllCookies {
-+                    try {
-+                        CookieManager.getInstance().flush()
-+                        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
-+                            throw WebViewCleanupUnsupportedException(
-+                                "当前 Android 系统 WebView 不支持确认存储清理完成，请更新系统 WebView 后重试。",
-+                            )
-+                        }
-+                        WebStorageCompat.deleteBrowsingData(WebStorage.getInstance()) { complete(Result.success(Unit)) }
-+                    } catch (error: Exception) { complete(Result.failure(error)) }
-+                }
-+            } catch (error: Exception) { complete(Result.failure(error)) }
-         }
-     }
-     val isClearing: Boolean get() = barrier.isClearing
++    /**
++     * 选中文字点「小岱」（ACTION_PROCESS_TEXT）：选中的内容里有网页链接就按「读这篇文章」准备草稿；
++     * 没有链接就把选中的文字原样填进小岱输入框，等用户自己补问题。一律只填草稿、不自动发送。
++     */
++    internal fun processTextTarget(text: String?): DeepLinkTarget? {
++        val raw = text?.trim().orEmpty()
++        if (raw.isEmpty()) return null
++        val url = AgentArticleLink.fromText(raw)
++        val prompt = if (url != null) AgentArticleLink.prompt(url) else raw.take(PROCESS_TEXT_MAX_CHARS)
++        return DeepLinkTarget(AppRoute.Agent, prompt, autoSend = false)
++    }
++
++    private const val PROCESS_TEXT_MAX_CHARS = 30_000
++
+     internal fun imageTarget(component: String?, action: String?, mime: String?, uris: List<String>): DeepLinkTarget? {
+         if (component != PIDAI_LINK_ALIAS || mime?.startsWith("image/", ignoreCase = true) != true ||
+             action !in setOf(Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return null
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt
 new file mode 100644
 index 000000000..d6a9e4a72
@@ -1640,6 +1550,152 @@ index 000000000..9d5ba388d
 +        assertNull(schoolLinkTarget(pay))
 +    }
 +}
+diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
+index a2c971d3a..2f3f01d03 100644
+--- a/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
++++ b/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
+@@ -56,4 +56,37 @@ class ArticleEntryTest {
+         assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_VIEW, "file:///a.html"))
+         assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_SEND, null, listOf("只有标题")))
+     }
++
++    // ── 选中文字入口（ACTION_PROCESS_TEXT，#1056 起替代「用其他方式打开」承接文本） ──
++
++    @Test fun selectedTextWithLinkBecomesDraftReadingRequest() {
++        val target = DeepLinkRouter.processTextTarget("推荐看看 https://mp.weixin.qq.com/s?__biz=abc&sn=xyz 这篇文章")!!
++        assertEquals(AppRoute.Agent, target.route)
++        assertFalse(target.autoSend)
++        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://mp.weixin.qq.com/s?__biz=abc&sn=xyz", target.prompt)
++    }
++
++    @Test fun selectedTextWithoutLinkIsFilledAsDraftOnly() {
++        val target = DeepLinkRouter.processTextTarget("  明天下午三点开组会  ")!!
++        assertEquals(AppRoute.Agent, target.route)
++        assertFalse(target.autoSend)
++        assertEquals("明天下午三点开组会", target.prompt)
++        assertNull(DeepLinkRouter.processTextTarget("   "))
++        assertNull(DeepLinkRouter.processTextTarget(null))
++        // 超长选中文本截断，和分享材料同一个上限
++        assertEquals(30_000, DeepLinkRouter.processTextTarget("字".repeat(40_000))!!.prompt!!.length)
++    }
++
++    @Test fun processTextIntentFromSystemIsResolvedThroughTheReaderAlias() {
++        val intent = Intent(Intent.ACTION_PROCESS_TEXT).apply {
++            component = android.content.ComponentName("com.xjtu.toolbox", DeepLinkRouter.PIDAI_LINK_ALIAS)
++            type = "text/plain"
++            putExtra(Intent.EXTRA_PROCESS_TEXT, "看看这个 https://example.com/a")
++            putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
++        }
++        val target = DeepLinkRouter.resolve(intent)!!
++        assertEquals(AppRoute.Agent, target.route)
++        assertFalse(target.autoSend)
++        assertTrue(target.prompt!!.endsWith("https://example.com/a"))
++    }
+ }
+diff --git a/app/src/test/java/com/xjtu/toolbox/nav/BrowserClassManifestGuardTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/BrowserClassManifestGuardTest.kt
+new file mode 100644
+index 000000000..9ad933fff
+--- /dev/null
++++ b/app/src/test/java/com/xjtu/toolbox/nav/BrowserClassManifestGuardTest.kt
+@@ -0,0 +1,98 @@
++package com.xjtu.toolbox.nav
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import org.w3c.dom.Element
++import org.w3c.dom.Node
++import java.io.File
++import javax.xml.parsers.DocumentBuilderFactory
++
++/**
++ * 清单守卫（#1056）：整个包不能再被系统当成「浏览器类应用」。
++ *
++ * 背景：Android 的 `IntentFilter.handleAllWebDataURI()` 把「ACTION_VIEW + CATEGORY_BROWSABLE + http/https
++ * 且不带 host」的过滤器视为「处理全部网页」，`AppUtils.isBrowserApp()` 据此把整个包判成浏览器候选。
++ * 原生 Android 随后直接隐藏应用信息里的「默认打开」项，MagicOS 则把「在应用中打开支持的链接」整项置灰、
++ * 详情页不列任何域名——于是 `MainActivity` 上声明接管的 xjtu.edu.cn 过滤器永远没法手动开启。
++ * 编译器、lint、单测都发现不了这件事（只有真机设置页看得见），所以在这里扫源清单拦一道。
++ */
++class BrowserClassManifestGuardTest {
++
++    private val manifest: Element = DocumentBuilderFactory.newInstance().newDocumentBuilder()
++        .parse(File("src/main/AndroidManifest.xml"))
++        .documentElement
++
++    private fun Element.children(tag: String): List<Element> =
++        (0 until childNodes.length).map { childNodes.item(it) }
++            .filter { it.nodeType == Node.ELEMENT_NODE && (it as Element).tagName == tag }
++            .map { it as Element }
++
++    private fun Element.dataValues(attr: String): List<String> =
++        children("data").mapNotNull { it.getAttribute(attr).takeIf(String::isNotEmpty) }
++
++    private fun Element.hasCategory(name: String): Boolean =
++        children("category").any { it.getAttribute("android:name") == name }
++
++    private fun Element.actions(): List<String> = children("action").map { it.getAttribute("android:name") }
++
++    /** 清单里所有带 intent-filter 的导出组件（activity 与 activity-alias），连同它们的过滤器。 */
++    private fun exportedFilters(): List<Pair<String, Element>> =
++        manifest.children("application").flatMap { app ->
++            (app.children("activity") + app.children("activity-alias"))
++                .filter { it.getAttribute("android:exported") == "true" }
++                .flatMap { component ->
++                    component.children("intent-filter").map { component.getAttribute("android:name") to it }
++                }
++        }
++
++    @Test
++    fun `没有任何导出组件声明不带 host 的 http 或 https VIEW 过滤器`() {
++        val offenders = exportedFilters().filter { (_, filter) ->
++            val schemes = filter.dataValues("android:scheme").map { it.lowercase() }
++            val hosts = filter.dataValues("android:host")
++            val web = schemes.any { it == "http" || it == "https" }
++            web &&
++                Intent.ACTION_VIEW in filter.actions() &&
++                filter.hasCategory(Intent.CATEGORY_BROWSABLE) &&
++                hosts.isEmpty()
++        }.map { (component, _) -> component }
++        assertTrue(
++            "这些导出组件声明了不带 host 的 http/https VIEW+BROWSABLE 过滤器，整个包会被系统判成浏览器，" +
++                "「打开支持的链接」将无法开启（见 AndroidManifest.xml 里 ReadWithPidai 的注释）：$offenders",
++            offenders.isEmpty(),
++        )
++    }
++
++    @Test
++    fun `学校域名过滤器仍带 DEFAULT、BROWSABLE 与主机白名单，且不写 autoVerify`() {
++        val school = exportedFilters().map { it.second }.singleOrNull { filter ->
++            "https" in filter.dataValues("android:scheme").map { it.lowercase() } && "xjtu.edu.cn" in filter.dataValues("android:host")
++        }
++        assertNotNull("清单里找不到 xjtu.edu.cn 的 https 过滤器", school)
++        school!!
++        assertEquals(listOf(Intent.ACTION_VIEW), school.actions())
++        // 缺 CATEGORY_DEFAULT 系统不会把隐式链接交给它；BROWSABLE 是网页链接必需
++        assertTrue(school.hasCategory(Intent.CATEGORY_DEFAULT))
++        assertTrue(school.hasCategory(Intent.CATEGORY_BROWSABLE))
++        assertEquals(setOf("xjtu.edu.cn", "*.xjtu.edu.cn"), school.dataValues("android:host").toSet())
++        assertEquals(listOf("https"), school.dataValues("android:scheme").map { it.lowercase() }.distinct())
++        // 学校不放 assetlinks.json，autoVerify 必然失败；刻意不写，靠用户手动批准
++        assertTrue(school.getAttribute("android:autoVerify").isEmpty())
++    }
++
++    @Test
++    fun `小岱的选中文字入口用 PROCESS_TEXT 而不是通配网页的 VIEW`() {
++        val reader = exportedFilters().filter { it.first == ".agent.ReadWithPidai" }.map { it.second }
++        val processText = reader.singleOrNull { Intent.ACTION_PROCESS_TEXT in it.actions() }
++        assertNotNull("小岱缺少选中文字的 PROCESS_TEXT 入口", processText)
++        processText!!
++        assertTrue(processText.hasCategory(Intent.CATEGORY_DEFAULT))
++        assertEquals(listOf("text/plain"), processText.dataValues("android:mimeType"))
++        // 分享入口仍由「小岱收纳」承接
++        val share = exportedFilters().filter { it.first == ".agent.ShareWithPidai" }.map { it.second }
++        assertTrue(share.any { Intent.ACTION_SEND in it.actions() })
++        assertTrue(share.any { Intent.ACTION_SEND_MULTIPLE in it.actions() })
++    }
++}
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 index 630588df4..83a320aef 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
@@ -1681,143 +1737,6 @@ index 630588df4..83a320aef 100644
 +        assertEquals(AppRoute.Schedule, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://schedule")))?.route)
 +    }
  }
-diff --git a/app/src/test/java/com/xjtu/toolbox/sports/SportsWebStorageTest.kt b/app/src/test/java/com/xjtu/toolbox/sports/SportsWebStorageTest.kt
-index db9814adc..7ad37d419 100644
---- a/app/src/test/java/com/xjtu/toolbox/sports/SportsWebStorageTest.kt
-+++ b/app/src/test/java/com/xjtu/toolbox/sports/SportsWebStorageTest.kt
-@@ -7,7 +7,6 @@ import com.xjtu.toolbox.browser.browserRequiresConfirmedStorage
- import com.xjtu.toolbox.util.WebViewClearBarrier
- import com.xjtu.toolbox.util.WebViewCleanupUnsupportedException
- import com.xjtu.toolbox.util.WebViewStorageGuard
--import com.xjtu.toolbox.util.clearWebViewBrowsingData
- import kotlinx.coroutines.CoroutineScope
- import kotlinx.coroutines.Dispatchers
- import kotlinx.coroutines.ExperimentalCoroutinesApi
-@@ -202,8 +201,9 @@ class SportsWebStorageTest {
-         })
-         guard.clear()
-         assertFalse(runBlocking { guard.awaitReady(browserRequiresConfirmedStorage("https://example.org/")) })
--        // 旧版 WebView 不支持 DELETE_BROWSING_DATA 时，降级返回 false 放行而非抛异常阻断页面
--        assertFalse(runBlocking { guard.awaitReady(browserRequiresConfirmedStorage("", module)) })
-+        assertTrue(runCatching {
-+            runBlocking { guard.awaitReady(browserRequiresConfirmedStorage("", module)) }
-+        }.exceptionOrNull() is WebViewCleanupUnsupportedException)
-     }
- 
-     private fun until(check: () -> Boolean) {
-@@ -335,97 +335,8 @@ class SportsWebStorageTest {
-         })
-         unsupported.clear()
-         assertFalse(runBlocking { unsupported.awaitReady(requireConfirmed = false) })
--        assertFalse(runBlocking { unsupported.awaitReady() })
-+        val strict = runCatching { runBlocking { unsupported.awaitReady() } }.exceptionOrNull()
-+        assertTrue(strict is WebViewCleanupUnsupportedException)
-         assertTrue(prefs.getBoolean("required", false))
-     }
--
--    @Test fun unsupportedWebViewRunsLegacyCleanupAndAdmitsCampusPagesAfterCookiesClear() = runTest {
--        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
--            "webview-legacy-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
--        val cookieCallbacks = mutableListOf<(Boolean) -> Unit>()
--        var flushed = 0
--        var legacyDeletes = 0
--        val barrier = WebViewClearBarrier { complete ->
--            clearWebViewBrowsingData(
--                removeAllCookies = { cb -> cookieCallbacks.add(cb) },
--                flushCookies = { flushed++ },
--                supportsDeleteBrowsingData = { false },
--                deleteAllDataLegacy = { legacyDeletes++ },
--                complete = complete,
--            )
--        }
--        val guard = WebViewStorageGuard(prefs, barrier)
--
--        // 首次打开校内网页（m-class.xjtu.edu.cn）时，等 removeAllCookies 与旧版 deleteAllData 执行完后降级放行
--        val firstLoad = async {
--            guard.awaitReady(browserRequiresConfirmedStorage("https://m-class.xjtu.edu.cn/"))
--        }
--        runCurrent()
--        assertEquals(1, cookieCallbacks.size)
--        assertFalse("Cookie 清理完成前不应放行", firstLoad.isCompleted)
--        cookieCallbacks[0](true)
--        runCurrent()
--        assertFalse(firstLoad.await())
--        assertEquals(1, flushed)
--        assertEquals(1, legacyDeletes)
--
--        // 后续再次打开校内网页直接降级放行，不重复阻塞或卡死
--        assertFalse(guard.awaitReady(browserRequiresConfirmedStorage("https://jwxt.xjtu.edu.cn/")))
--        assertEquals(1, cookieCallbacks.size)
--
--        // 切号再次触发 clear() 时，仍会执行新一轮 Cookie 与旧版 WebStorage 清理，且等待 Cookie 清理完成
--        guard.clear()
--        val afterSwitch = async {
--            guard.awaitReady(browserRequiresConfirmedStorage("https://m-class.xjtu.edu.cn/"))
--        }
--        runCurrent()
--        assertEquals(2, cookieCallbacks.size)
--        assertFalse(afterSwitch.isCompleted)
--        cookieCallbacks[1](true)
--        runCurrent()
--        assertFalse(afterSwitch.await())
--        assertEquals(2, flushed)
--        assertEquals(2, legacyDeletes)
--    }
--
--    @Test fun unsupportedFailureOnOlderCleanupWaitsForQueuedNewerCleanupBeforeDowngrading() = runTest {
--        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
--            "webview-legacy-race-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
--        val cookieCallbacks = mutableListOf<(Boolean) -> Unit>()
--        var flushed = 0
--        var legacyDeletes = 0
--        val barrier = WebViewClearBarrier { complete ->
--            clearWebViewBrowsingData(
--                removeAllCookies = { cb -> cookieCallbacks.add(cb) },
--                flushCookies = { flushed++ },
--                supportsDeleteBrowsingData = { false },
--                deleteAllDataLegacy = { legacyDeletes++ },
--                complete = complete,
--            )
--        }
--        val guard = WebViewStorageGuard(prefs, barrier)
--
--        // 先排队两次清理：A 与 B
--        guard.clear()
--        guard.clear()
--        val admission = async {
--            guard.awaitReady(browserRequiresConfirmedStorage("https://m-class.xjtu.edu.cn/"))
--        }
--        runCurrent()
--        assertEquals(1, cookieCallbacks.size)
--        assertFalse(admission.isCompleted)
--
--        // A 因不支持 DELETE_BROWSING_DATA 结束时，B 仍在等待 Cookie 回调，此时不得提前降级放行
--        cookieCallbacks[0](true)
--        runCurrent()
--        assertEquals(2, cookieCallbacks.size)
--        assertFalse("仍有更新的清理排队时，不应因旧清理的降级异常提前放行", admission.isCompleted)
--
--        // 等到 B 的 Cookie 与旧版存储清理完成后才降级放行
--        cookieCallbacks[1](true)
--        runCurrent()
--        assertFalse(admission.await())
--        assertEquals(2, flushed)
--        assertEquals(2, legacyDeletes)
--    }
- }
-diff --git a/desktop/build.gradle.kts b/desktop/build.gradle.kts
-index dc088715b..9dc66a242 100644
---- a/desktop/build.gradle.kts
-+++ b/desktop/build.gradle.kts
-@@ -7,7 +7,7 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
-  * 桌面包的版本号（jpackage 的 `--app-version`）。⚠️ 必须与 `:app` 的 `versionName` 逐字相同：
-  * 两个手抄本会漂（App 5.2.0 / 安装包 5.1.1 就是这么来的），`DesktopPackageVersionJvmTest` 盯着这件事。
-  */
--val desktopPackageVersion = "6.6.7"
-+val desktopPackageVersion = "6.6.6"
- 
- /** 打包机是不是 Windows：jpackage 不能交叉构建，安装包与 app-image 都在本机系统上产出。 */
- val isWindowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
 diff --git a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt
 index 478e4d739..aa88a3630 100644
 --- a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt
@@ -1831,6 +1750,19 @@ index 478e4d739..aa88a3630 100644
  
          // 插件系统整块在 :app：dex 加载、内置浏览器、本机文件与通知都是安卓专属，桌面端没有这一套。
          AppRoute.Plugins -> NotPortedScreen(onNavigate)
+diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt
+index da263c7c9..cf5456deb 100644
+--- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt
++++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt
+@@ -20,7 +20,7 @@ val APP_GUIDE: String by lazy {
+         append("- 小岱支持多会话、图片提问、工具结果卡片、记忆偏好；内置工具能否执行以本端实际提供的工具清单为准。\n")
+         append("- 反馈与建议：首页「社区」（基于 GitHub Discussions，发帖需登录 GitHub，找不到可全局搜索）或 GitHub https://github.com/xjtu-dzhz/dzhz 提 Issue。App 由交大学生维护、开源公益，开发者会看反馈但不保证排期。\n")
+         append("- 对话标题：首条消息发出后自动起名；聊着聊着话题明显换了，小岱会自己改标题；用户在侧栏手动改过名的不再自动改；用户也可以直接让小岱改（rename_conversation）。\n")
+-        append("- Android 阅读文章和图片：在微信等应用的「使用其他方式打开」或系统「分享」中选择「小岱」，自动新开对话阅读链接或识别图片，每次最多 4 张图片。\n")
++        append("- Android 阅读文章和图片：在微信等应用的「分享」里选「小岱收纳」，链接、文字和图片先收进分享材料，预览确认后发给小岱；在任意应用里选中文字后点「小岱」，选中的是网页链接会直接准备阅读草稿，否则把文字填进输入框；在相册里选「使用其他方式打开 → 小岱」可直接识别图片，每次最多 4 张图片。\n")
+         append("- 日程页支持手动添加、编辑和删除自建日程，也可让小岱按明确要求添加；有截止时间、不占时段的事项记进「消息 → 待办」（收纳页右上角 ＋ 手建，可挑颜色、标重要程度）。\n")
+         append("- 我的：账号管理（切换或添加账号）、下载管理（课件和回放），右上角是扫一扫。在读证明、学籍证明、学信网材料在首页「证明材料」里，学业进度、成绩单也在首页。我的 → 设置：外观（主题、首页内容、底栏）、通用（连接模式、课表来源等）、通知与提醒（Android）、小岱、关于（更新日志、清除缓存、崩溃上报、导出/导入数据存档）。校园账号凭据保存在本机；对话和工具结果会发给用户配置的模型服务，MCP 调用会把确认的参数发给对应服务。\n")
+         append("功能目录（名称：说明）：\n")
 diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardTint.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardTint.kt
 index eb46ed680..0b0b67647 100644
 --- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardTint.kt
@@ -1936,9 +1868,18 @@ index 44690ec0d..abc513bc9 100644
          path.startsWith("plugin-web/") -> path.removePrefix("plugin-web/")
              .takeIf { it.isNotBlank() }
 diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/tips/Tips.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/tips/Tips.kt
-index 8a5ba8ebb..f94723f06 100644
+index 8a5ba8ebb..672e03b3e 100644
 --- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/tips/Tips.kt
 +++ b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/tips/Tips.kt
+@@ -47,7 +47,7 @@ object Tips {
+             "长按顶部卡片可以换配色和流动速度，背景有液体、森林、像素、纯色，也能用自己的图片。",
+             newcomer = true),
+         Tip("pidai-share", TipKind.FEATURE, "文章和图片，交给小岱读",
+-            "在微信、浏览器或相册里选「使用其他方式打开 → 小岱」或「分享 → 小岱收纳」，会新开对话阅读链接或识别图片，每次最多 4 张。",
++            "在微信、浏览器或相册里选「分享 → 小岱收纳」，链接、文字和图片会先收进分享材料，确认后发给小岱；在相册里选「使用其他方式打开 → 小岱」可直接识别图片；在任意应用里选中文字后点「小岱」，能读选中的链接或把文字填进输入框。每次最多 4 张图片。",
+             newcomer = true, androidOnly = true),
+         Tip("widgets", TipKind.FEATURE, "不打开 App 也能看日程和待办",
+             "长按桌面空白处添加小组件：日程、校园卡余额、教务通知、待办，还有智能卡片——课前显示这节课和考勤入口，饭点显示余额和付款码。",
 @@ -92,6 +92,9 @@ object Tips {
              "「匹配交友」比对课表，找共同空闲一起自习，也能扫码匹配。", AppRoute.Match),
          Tip("submit-homework", TipKind.FEATURE, "作业在哪交",
