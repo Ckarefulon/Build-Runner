@@ -104,11 +104,57 @@ index 39f8f1035..2f571fb89 100644
      /**
       * 只在 debug 包生效的插件调试入口：不用点设置页，命令行一步到位。
       *
+diff --git a/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt b/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
+index e21502535..0e05e786a 100644
+--- a/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
++++ b/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
+@@ -7,11 +7,30 @@ internal object AgentArticleLink {
+ 
+     fun fromUrl(raw: String?): String? = raw?.trim()?.toHttpUrlOrNull()?.toString()
+ 
++    /**
++     * 从分享文本 / 选中文字里取第一条网页链接。
++     *
++     * 末尾多余的右括号是 Markdown、维基或「（链接）」包住网址时常见的：只去掉「比左括号多出来的」那些 `)`。
++     * 早先每去掉一个 `)` 就重数整串括号并复制整串，选择文字里一个链接后面跟着上万个 `)` 时是 O(n²)；
++     * 现在先一次性数完括号，再按索引裁，语义不变。
++     */
+     fun fromText(text: CharSequence?): String? = links.findAll(text?.toString().orEmpty())
+         .mapNotNull { match ->
+             var candidate = match.value.trimEnd('。', '，', '；', '！', '？', '、', '）', '】', '》', '」', '』', ',', '.', ';')
+-            while (candidate.endsWith(')') && candidate.count { it == ')' } > candidate.count { it == '(' }) {
+-                candidate = candidate.dropLast(1)
++            // 原来的写法是 `while (endsWith(")") && count(')') > count('(')) dropLast(1)`：每去掉一个末尾右括号都重数整串，
++            // 链接后面跟上万个 `)`（Markdown、聊天记录里很常见）时是 O(n²)。等价改写：一次数清末尾右括号数 T、
++            // 全部右括号数 C、全部左括号数 O，会去掉的个数就是 min(T, max(0, C − O))——每去掉一个 C 减一，直到不再大于 O
++            // 或末尾右括号去完为止，所以结果与逐个 dropLast 完全相同，复杂度降为 O(n)。
++            var trailingClose = 0
++            while (trailingClose < candidate.length && candidate[candidate.length - 1 - trailingClose] == ')') trailingClose++
++            if (trailingClose > 0) {
++                var close = 0
++                var open = 0
++                for (ch in candidate) {
++                    if (ch == ')') close++ else if (ch == '(') open++
++                }
++                val removed = minOf(trailingClose, (close - open).coerceAtLeast(0))
++                if (removed > 0) candidate = candidate.substring(0, candidate.length - removed)
+             }
+             fromUrl(candidate.replace("&amp;", "&"))
+         }.firstOrNull()
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index c0bc6f54d..062c880f8 100644
+index c0bc6f54d..76b33c30a 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-@@ -82,12 +82,16 @@ import kotlinx.coroutines.Job
+@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextOverflow
+ 
+ import android.annotation.SuppressLint
++import android.content.ComponentName
++import android.content.Intent
+ import android.graphics.Bitmap
+ import android.net.Uri
+ import android.util.Log
+@@ -82,12 +84,16 @@ import kotlinx.coroutines.Job
  import kotlinx.coroutines.isActive
  import kotlinx.coroutines.launch
  import kotlinx.coroutines.withContext
@@ -125,7 +171,7 @@ index c0bc6f54d..062c880f8 100644
  /**
   * 将 OkHttp CookieJar 中的 cookies 同步到 Android WebView CookieManager
   * 兼容 PersistentCookieJar 和 java.net.CookieManager
-@@ -142,16 +146,25 @@ internal fun expireCookieForWebView(cookie: okhttp3.Cookie): String = buildStrin
+@@ -142,16 +148,25 @@ internal fun expireCookieForWebView(cookie: okhttp3.Cookie): String = buildStrin
      if (cookie.secure) append("; Secure")
  }
  
@@ -154,7 +200,7 @@ index c0bc6f54d..062c880f8 100644
  ) {
      if (client == null) return
      val webCookieManager = android.webkit.CookieManager.getInstance()
-@@ -160,8 +173,8 @@ internal fun syncCookiesToWebView(
+@@ -160,8 +175,8 @@ internal fun syncCookiesToWebView(
      try {
          val jar = client.cookieJar
          if (jar is com.xjtu.toolbox.network.PersistentCookieJar) {
@@ -165,7 +211,7 @@ index c0bc6f54d..062c880f8 100644
                  "login.xjtu.edu.cn", "cas.xjtu.edu.cn", "org.xjtu.edu.cn",
                  "jwxt.xjtu.edu.cn", "ywtb.xjtu.edu.cn",
                  // 考勤：门户 kq，本科业务 bk-kq，研究生业务 yjs-kq
-@@ -170,7 +183,8 @@ internal fun syncCookiesToWebView(
+@@ -170,7 +185,8 @@ internal fun syncCookiesToWebView(
                  "lg.xjtu.edu.cn", "lms-new.xjtu.edu.cn", "lms-h5.xjtu.edu.cn", "webvpn.xjtu.edu.cn",
                  // 学堂（含 h5 作业提交页）的统一认证经 identity1 中转，它自己的 SSO 会话 cookie 也要带上
                  "identity1.xjtu.edu.cn",
@@ -175,7 +221,7 @@ index c0bc6f54d..062c880f8 100644
              var count = 0
              for (domain in domains) {
                  // 用 loadAllForHost 而不是 loadForRequest：后者会按请求路径过滤，而这里只能
-@@ -224,6 +238,13 @@ fun BrowserScreen(
+@@ -224,6 +240,13 @@ fun BrowserScreen(
       * null = 不补新（插件页、受控站点等入口行为不变）。
       */
      prepareWebSso: (suspend () -> Unit)? = null,
@@ -189,7 +235,7 @@ index c0bc6f54d..062c880f8 100644
      /** 地址还没备好（[initialUrl] 为空）：先出空白页和进度条，等 [initialUrl] 有值再加载。 */
      waiting: Boolean = false,
      /** 只允许停留的站点（scheme + host）；空 = 不限制。只查主框架导航，子资源不管。 */
-@@ -239,19 +260,26 @@ fun BrowserScreen(
+@@ -239,19 +262,26 @@ fun BrowserScreen(
  ) {
      com.xjtu.toolbox.main.PidaiAvoidWebView()
      var currentUrl by remember { mutableStateOf(initialUrl) }
@@ -219,7 +265,7 @@ index c0bc6f54d..062c880f8 100644
          return true
      }
      if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
-@@ -379,12 +407,20 @@ fun BrowserScreen(
+@@ -379,12 +409,20 @@ fun BrowserScreen(
  
      // 进页先把统一认证的登录态补新（#1020，网站导航）：补完把新 TGC 重新注进 WebView。
      // 初始注入的那份可能早就过期了——App 各站点会话比统一认证活得久（#454、#918）。
@@ -242,7 +288,7 @@ index c0bc6f54d..062c880f8 100644
              try {
                  prepare()
              } catch (e: CancellationException) {
-@@ -394,27 +430,34 @@ fun BrowserScreen(
+@@ -394,27 +432,34 @@ fun BrowserScreen(
                  Log.w(TAG, "web SSO warm-up failed: ${e.message}")
              }
              if (!storageReady) return@launch
@@ -283,7 +329,7 @@ index c0bc6f54d..062c880f8 100644
          syncExtraCookies(cookieDomains)
          web.loadUrl(normalizeUrl(initialUrl))
      }
-@@ -443,7 +486,7 @@ fun BrowserScreen(
+@@ -443,7 +488,7 @@ fun BrowserScreen(
          val backend = site?.backend
          val target = campusLoadTarget(url, backend?.accessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN)
          val domains = listOfNotNull(hostOf(target))
@@ -292,7 +338,7 @@ index c0bc6f54d..062c880f8 100644
          if (!syncExtraCookies(domains)) {
              isLoading = false
              com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
-@@ -531,7 +574,7 @@ fun BrowserScreen(
+@@ -531,7 +576,7 @@ fun BrowserScreen(
                                      overflow = TextOverflow.Ellipsis,
                                  )
                                  if (host.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -301,7 +347,7 @@ index c0bc6f54d..062c880f8 100644
                                          Icon(
                                              Icons.Default.Lock, contentDescription = null,
                                              tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-@@ -566,7 +609,7 @@ fun BrowserScreen(
+@@ -566,7 +611,7 @@ fun BrowserScreen(
                                  onExpandedChange = { menuOpen = it },
                                  icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
                              ) {
@@ -310,17 +356,35 @@ index c0bc6f54d..062c880f8 100644
                                  // 点任一项都由菜单自己先收起，再走动作
                                  option("刷新", icon = Icons.Default.Refresh) { guarded { webViewRef?.reload() } }
                                  option(
-@@ -608,6 +651,9 @@ fun BrowserScreen(
+@@ -608,13 +653,22 @@ fun BrowserScreen(
                                      }
                                      // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
                                      if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
+-                                        webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
 +                                        // 首载还在等统一认证补新（#1056）时用户自己选了去处：作废这次延迟首载，
-+                                        // 否则补新一结束，LaunchedEffect 会把网关页换回 initialUrl
-+                                        initialLoaded = true
-                                         webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
++                                        // 否则补新一结束，LaunchedEffect 会把网关页换回 initialUrl。
++                                        // 只有真把网关地址交给 WebView 了才作废——存储还没就绪时 WebView 尚未创建（webViewRef 为 null），
++                                        // 这时置位会让工厂和延迟首载都跳过加载，页面永远空白；那种情况下保持延迟首载，用户首载原地址。
++                                        val web = webViewRef
++                                        if (web != null) {
++                                            initialLoaded = true
++                                            web.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
++                                        }
                                      }
++                                    // 「在外部浏览器打开」：把网页交给另一个 App。本应用现在可能已被用户设为学校链接的默认处理者，
++                                    // 裸 ACTION_VIEW 会被系统解析回自己（MainActivity 又会接住 https 学校链接），等于点了没反应。
++                                    // openInExternalBrowser 会在默认解析回本应用时排除自己另选浏览器；返回 false = 没有别的浏览器。
                                      option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
-@@ -696,6 +742,7 @@ fun BrowserScreen(
+-                                        runCatching {
+-                                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+-                                                android.net.Uri.parse(browserActionUrl(currentUrl))))
+-                                        }.onFailure { com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器") }
++                                        val opened = runCatching { openInExternalBrowser(context, browserActionUrl(currentUrl)) }.getOrDefault(false)
++                                        if (!opened) com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
+                                     }
+                                 }
+                             }
+@@ -696,6 +750,7 @@ fun BrowserScreen(
                          override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                              super.onPageStarted(view, url, favicon)
                              isLoading = true
@@ -328,7 +392,7 @@ index c0bc6f54d..062c880f8 100644
                              // 页面自己跳走了（后退、点别的链接、脚本跳转）：等补新的那次点击作废
                              cancelPendingCampusOpen()
                              url?.let {
-@@ -704,7 +751,7 @@ fun BrowserScreen(
+@@ -704,7 +759,7 @@ fun BrowserScreen(
                                  if (host == "servicewechat.com" || host?.endsWith(".servicewechat.com") == true) {
                                      com.xjtu.toolbox.platform.showBriefMessage("小程序链接请用外部浏览器打开")
                                  }
@@ -337,7 +401,7 @@ index c0bc6f54d..062c880f8 100644
                                  if (!syncExtraCookies(listOfNotNull(host))) {
                                      view?.stopLoading()
                                      com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
-@@ -716,6 +763,26 @@ fun BrowserScreen(
+@@ -716,6 +771,26 @@ fun BrowserScreen(
                              view?.let { WebViewNightMode.prepare(it, url, darkState.value) }
                          }
  
@@ -364,7 +428,7 @@ index c0bc6f54d..062c880f8 100644
                          override fun onPageFinished(view: WebView?, url: String?) {
                              super.onPageFinished(view, url)
                              isLoading = false
-@@ -902,14 +969,14 @@ fun BrowserScreen(
+@@ -902,14 +977,14 @@ fun BrowserScreen(
                          saveHttpDownload.value(url, name, userAgent)
                      }
  
@@ -382,7 +446,7 @@ index c0bc6f54d..062c880f8 100644
                          syncExtraCookies(cookieDomains)
                          Log.d(TAG, "load initialUrl=${normalizedInitialUrl.redactUrl()}")
                          loadUrl(normalizedInitialUrl)
-@@ -945,6 +1012,32 @@ fun BrowserScreen(
+@@ -945,6 +1020,33 @@ fun BrowserScreen(
                      )
                  }
              }
@@ -399,10 +463,11 @@ index c0bc6f54d..062c880f8 100644
 +                            isLoading = true
 +                            val web = webViewRef
 +                            val failed = failedUrl
-+                            // 首载失败时 WebView 的当前地址可能还是空的：有失败地址就明确重载它，
-+                            // 只有地址对得上（或拿不到失败地址）才用 reload()，保留网页自己的历史与 POST 重放语义
++                            // 首载失败时 WebView 的当前地址可能还是空的（或 about:blank），reload() 没有可重载的，
++                            // 这时明确 loadUrl 失败地址；当前地址已经是失败地址就走 reload()，保留原始请求
++                            // （POST 体、referer 等）不被丢掉。
 +                            val current = runCatching { web?.url }.getOrNull().orEmpty().trim()
-+                            if (web != null && !failed.isNullOrEmpty() && (current.isEmpty() || current == "about:blank" || current == failed)) {
++                            if (web != null && !failed.isNullOrEmpty() && (current.isEmpty() || current == "about:blank")) {
 +                                web.loadUrl(failed)
 +                            } else {
 +                                web?.reload()
@@ -415,7 +480,69 @@ index c0bc6f54d..062c880f8 100644
          }
          top.yukonga.miuix.kmp.overlay.OverlayDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
              onDismissRequest = { confirmLeave = null }) {
-@@ -1118,9 +1211,20 @@ internal fun acceptTypesToMimeTypes(
+@@ -959,6 +1061,61 @@ fun BrowserScreen(
+ /** 默认按桌面版打开的站点：电子凭证平台的表单只按桌面宽度排，手机宽度下文字挤成竖排。 */
+ private val DESKTOP_HOSTS = listOf("dzpz.xjtu.edu.cn")
+ 
++/**
++ * 「在外部浏览器打开」（#1056 审查）把 [url] 交给本应用之外的浏览器。
++ *
++ * 本应用现在声明了学校域名的 https 接管，用户把本应用设为默认处理者后，裸的 `Intent(ACTION_VIEW, url)`
++ * 会被系统解析回 `MainActivity`（又接住学校链接重新进内置浏览器，等于点了没反应）。
++ * [externalBrowserChooser] 挑出「别的应用」能打开这条 URL 的入口：默认解析结果不是本应用就直接交给它；
++ * 解析回本应用（或没有默认）时过滤掉本包候选——只剩一个外部候选就显式启动它，多个则用 `createChooser`
++ * 并带上 `EXTRA_EXCLUDE_COMPONENTS` 把本包组件全排除。没有外部候选返回 null（调用方提示「没有可用的浏览器」）。
++ */
++internal fun openInExternalBrowser(context: android.content.Context, url: String): Boolean {
++    val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
++    val pm = context.packageManager
++    val own = context.packageName
++    val all = runCatching { pm.queryIntentActivities(view, 0) }.getOrDefault(emptyList())
++    val defaultTarget = runCatching { pm.resolveActivity(view, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY) }.getOrNull()
++    val candidates = all.mapNotNull { ri -> ri.activityInfo?.let { ai -> ai.packageName to ai.name } }
++    val intent = externalBrowserChooser(view, defaultTarget?.activityInfo?.packageName, own, candidates)
++    if (intent == null) return false
++    // 显式指定外部浏览器失败（比如该组件在查询后被卸载/停用）时，退回带本包排除列表的 chooser 再试一次
++    if (intent.component != null) {
++        if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
++        val chooser = Intent.createChooser(view, null).putParcelableArrayListExtra(
++            Intent.EXTRA_EXCLUDE_COMPONENTS, ArrayList(ownComponents(candidates, own)),
++        )
++        return runCatching { context.startActivity(chooser); true }.getOrDefault(false)
++    }
++    return runCatching { context.startActivity(intent); true }.getOrDefault(false)
++}
++
++/** 候选里属于本包的组件（本包的所有入口都排除，不只 MainActivity：别名目标也算）。 */
++private fun ownComponents(candidates: List<Pair<String, String>>, ownPackage: String): List<ComponentName> =
++    candidates.filter { it.first == ownPackage }.map { ComponentName(it.first, it.second) }.distinct()
++
++/**
++ * 可单测的纯构造：给定原始 VIEW Intent、默认解析到的包、本包包名、以及能处理该 URL 的候选（包 → 组件名），
++ * 返回要 startActivity 的 Intent；只有本应用或没有外部候选时返回 null。
++ *
++ * - 默认解析到别的应用（用户已把 Chrome 等设为浏览器）→ 原样返回 [view]；
++ * - 默认解析到本应用 / 没有默认：过滤掉本包组件；剩一个显式启动它，多个用 chooser 排除本包组件。
++ */
++internal fun externalBrowserChooser(
++    view: Intent,
++    defaultPackage: String?,
++    ownPackage: String,
++    candidates: List<Pair<String, String>>,
++): Intent? {
++    if (defaultPackage != null && defaultPackage != ownPackage) return view
++    val others = candidates.filter { it.first != ownPackage }.distinct()
++    if (others.isEmpty()) return null
++    if (others.size == 1) return Intent(view).setComponent(ComponentName(others.single().first, others.single().second))
++    return Intent.createChooser(view, null).putParcelableArrayListExtra(
++        Intent.EXTRA_EXCLUDE_COMPONENTS, ArrayList(ownComponents(candidates, ownPackage)),
++    )
++}
++
+ /** 把 viewport 改成 1280 宽；配合 useWideViewPort / loadWithOverviewMode 缩到整屏，可双指放大。 */
+ private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelector('meta[name=viewport]');
+ if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
+@@ -1118,9 +1275,20 @@ internal fun acceptTypesToMimeTypes(
  }
  
  
@@ -440,10 +567,10 @@ index c0bc6f54d..062c880f8 100644
  }
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
 new file mode 100644
-index 000000000..4b44f6596
+index 000000000..859c522f7
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
-@@ -0,0 +1,357 @@
+@@ -0,0 +1,364 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.content.Context
@@ -602,27 +729,34 @@ index 000000000..4b44f6596
 +        get() = status == SchoolLinksStatus.INACTIVE || status == SchoolLinksStatus.PARTIAL
 +}
 +
-+/** 清单里声明的学校主机条数：根域 `xjtu.edu.cn` + 通配 `*.xjtu.edu.cn`。 */
-+internal const val SCHOOL_LINK_HOST_COUNT = 2
++/** 清单里声明的学校主机键：根域 `xjtu.edu.cn` + 通配 `*.xjtu.edu.cn`（与 [SchoolLinkGate] 查键、AndroidManifest 的 `<data android:host>` 一致）。 */
++internal val SCHOOL_LINK_HOST_KEYS = listOf(SCHOOL_ROOT, "*.$SCHOOL_ROOT")
 +
-+/** 系统返回的 host 键是否是本应用声明的学校主机（通配键 `*.xjtu.edu.cn` 也认）。 */
-+internal fun isSchoolLinkHostKey(key: String): Boolean = isSchoolHost(key.removePrefix("*."))
++/** 清单里声明的学校主机条数：根域 + 通配。 */
++internal const val SCHOOL_LINK_HOST_COUNT = 2
 +
 +/**
 + * 把系统的 `isLinkHandlingAllowed` 与 `hostToStateMap` 归纳成页面状态。
 + *
-+ * 口径：只有 `SELECTED`（用户手动选的本应用）或 `VERIFIED`（自动验证通过）算获准；`NONE` 不算。
-+ * `isLinkHandlingAllowed == false`（应用级总开关关了）时即使某个域名记着选中也不算生效。
-+ * 只统计学校主机；map 为空但总开关开着 = 还没启用（或读不到逐域状态），按未生效提示。
++ * 口径：只有 `SELECTED`（用户手动选的本应用）或 `VERIFIED`（自动验证通过）算获准；`NONE` 不算，
++ * 系统没返回的键也按「未获准」算（不能当作已批准）。`isLinkHandlingAllowed == false`（应用级总开关关了）
++ * 时即使某个域名记着选中也不算生效。分母固定是清单声明的两条学校主机 [SCHOOL_LINK_HOST_KEYS]——
++ * 个别 ROM 的 `hostToStateMap` 只返回其中一条（比如只回根域），若拿「回来的条数」作分母就会把 1/1
++ * 判成全部批准、显示「已设为默认打开方式」，可另一类链接（通配子域或根域）并没有被批准（#1056 审查）。
++ * 只统计学校主机，别的主机即使获批也不影响结论。
 + */
 +internal fun summarizeSchoolLinks(
 +    linkHandlingAllowed: Boolean?,
 +    hostStates: Map<String, Int>?,
 +): SchoolLinksSummary {
 +    if (linkHandlingAllowed == null || hostStates == null) return SchoolLinksSummary(SchoolLinksStatus.UNKNOWN)
-+    val school = hostStates.filterKeys(::isSchoolLinkHostKey)
-+    val total = school.size.takeIf { it > 0 } ?: SCHOOL_LINK_HOST_COUNT
-+    val approved = school.values.count { it == SchoolDomainState.SELECTED || it == SchoolDomainState.VERIFIED }
++    // 系统键大小写不敏感匹配（个别厂商返回的键带大写）；通配与根域分开计数
++    val normalized = hostStates.entries.associate { (k, v) -> k.trim().lowercase() to v }
++    val approved = SCHOOL_LINK_HOST_KEYS.count { key ->
++        val state = normalized[key]
++        state == SchoolDomainState.SELECTED || state == SchoolDomainState.VERIFIED
++    }
++    val total = SCHOOL_LINK_HOST_COUNT
 +    val status = when {
 +        !linkHandlingAllowed || approved == 0 -> SchoolLinksStatus.INACTIVE
 +        approved >= total -> SchoolLinksStatus.ACTIVE
@@ -1249,7 +1383,7 @@ index 000000000..c8587ed2a
 +    }
 +}
 diff --git a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
-index bfa68e8be..e5d5331c0 100644
+index bfa68e8be..5a458f9de 100644
 --- a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
 @@ -49,6 +49,10 @@ import com.xjtu.toolbox.auth.ensureLmsWebSso
@@ -1303,10 +1437,10 @@ index bfa68e8be..e5d5331c0 100644
              // 「网站导航」（xjtu-links.com）里点开的都是校内服务：进页时先把统一认证的登录态补新，
              // 点开时注进 WebView 的 TGC 才是活的；补不上（没网、取消短信验证、未登录）也照常打开，
              // 页里点开时网页还能自己登录。与「官方服务」同一条路，见 ensureYwtbWebSso（#1020、#918）。
-+            // #1056：学校链接（系统「默认打开」/粘贴进学校网址）首载就是校内页面，同样先补新、并等它跑完再加载；
-+            // 普通外链（非学校域、非 xjtu-links）不碰统一认证，不因为打开一个外链就触发补新或短信验证。
-+            // 场馆预订（org.xjtu.edu.cn → 场馆 IP 支付页）是应用内受控流程，有自己的会话，不额外补新。
-+            val schoolEntry = campusBrowser && !venueFlow
++            // #1056：只有学校链接的**外部入口**（系统「默认打开」/页内粘贴，external = true）首载前才补新并等待；
++            // 普通内置浏览器路由（学籍证明 dzpz、学堂作业提交等应用内页面）保持基线——不额外启动前台补新
++            // （可能弹短信验证或拖慢首载），也不改变它们原来的首载时序。场馆预订有自己的会话，不额外补新。
++            val schoolEntry = browser.external && campusBrowser && !venueFlow
              val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo) {
                  val m = manager
 -                if (demo != null || m == null || !isXjtuLinksNavigation(browser.url)) {
@@ -1426,6 +1560,25 @@ index d30d4ee55..60f142125 100644
      internal fun imageTarget(component: String?, action: String?, mime: String?, uris: List<String>): DeepLinkTarget? {
          if (component != PIDAI_LINK_ALIAS || mime?.startsWith("image/", ignoreCase = true) != true ||
              action !in setOf(Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return null
+diff --git a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt b/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
+index 5ed449185..f0d233ec7 100644
+--- a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
++++ b/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
+@@ -22,4 +22,14 @@ class AgentArticleLinkTest {
+         listOf(null, "", "文章标题", "file:///sdcard/a.html", "javascript:alert(1)", "content://provider/article", "xjtu://agent?q=hello")
+             .forEach { assertNull(AgentArticleLink.fromUrl(it)); assertNull(AgentArticleLink.fromText(it)) }
+     }
++
++    @Test fun longParenthesisTailIsTrimmedLinearlyAndKeepsUnbalancedOnesExactly() {
++        // 原先 while + count + dropLast 是 O(n²)：10 万个 `)` 会卡住主线程。改成一次计数按索引裁后，输出必须与原先逐个 dropLast 相同
++        val url = "https://example.com/a"
++        assertTrue(AgentArticleLink.fromText("$url" + ")".repeat(100_000)) == url)
++        // 有配对的左括号：只去掉「多出来」的右括号（与原先语义一致）
++        assertEquals("https://example.com/a(b)", AgentArticleLink.fromText("见 $url(b))) 结尾"))
++        // 无链接时仍是 null，且不会因为长串括号变慢
++        assertNull(AgentArticleLink.fromText(")".repeat(100_000) + " 只是一串括号"))
++    }
+ }
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt
 new file mode 100644
 index 000000000..2d6445bd6
@@ -1559,10 +1712,10 @@ index 000000000..2d6445bd6
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
 new file mode 100644
-index 000000000..c566dbccb
+index 000000000..ec68f3947
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
-@@ -0,0 +1,287 @@
+@@ -0,0 +1,347 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.content.Intent
@@ -1724,6 +1877,34 @@ index 000000000..c566dbccb
 +        assertEquals(SchoolLinksStatus.UNKNOWN, summary.status)
 +    }
 +
++    // ── 状态分母固定为清单声明的两条学校主机（#1056 审查：ROM 只回一条时不能误报「已设为默认打开方式」） ──
++
++    @Test fun partialSystemReportNeverClaimsFullyActive() {
++        // 系统只回了根域且已选中：1/2，只能报「已部分开启」，不能 1/1 冒充全部批准
++        val onlyRoot = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 1))
++        assertEquals(SchoolLinksStatus.PARTIAL, onlyRoot.status)
++        assertEquals(1, onlyRoot.approvedHosts)
++        assertEquals(2, onlyRoot.totalHosts)
++        assertNotEquals("已设为默认打开方式", schoolLinksCopy(onlyRoot).title)
++        // 只回了通配且已验证：同样 1/2
++        val onlyWildcard = summarizeSchoolLinks(true, mapOf("*.xjtu.edu.cn" to 2))
++        assertEquals(SchoolLinksStatus.PARTIAL, onlyWildcard.status)
++        assertEquals(1, onlyWildcard.approvedHosts)
++        assertEquals(2, onlyWildcard.totalHosts)
++        // 只回了一条没批准的（NONE）：0/2，仍是未生效
++        val oneNone = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 0))
++        assertEquals(SchoolLinksStatus.INACTIVE, oneNone.status)
++        assertEquals(0, oneNone.approvedHosts)
++        // 系统键带大小写也能正确对上
++        val mixedCase = summarizeSchoolLinks(true, mapOf("XJTU.EDU.CN" to 1, "*.XJTU.EDU.CN" to 1))
++        assertEquals(SchoolLinksStatus.ACTIVE, mixedCase.status)
++        // 多返回了别的主机也不影响分母：仍是两条学校主机
++        val withExtra = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 1, "evil.example" to 2, "www.xjtu.edu.cn" to 1))
++        assertEquals(SchoolLinksStatus.ACTIVE, withExtra.status)
++        assertEquals(2, withExtra.approvedHosts)
++        assertEquals(2, withExtra.totalHosts)
++    }
++
 +    // ── 错误页文案 ──
 +
 +    @Test fun onlyMainFrameFailuresBecomeErrorPageWithWebViewClientCodes() {
@@ -1763,6 +1944,38 @@ index 000000000..c566dbccb
 +        assertEquals("https://example.com/?next=https://a", normalizeUrl("https://example.com/?next=https://a"))
 +    }
 +
++    // ── 「在外部浏览器打开」不再被自己的学校链接接管截胡（#1056 审查） ──
++
++    @Test fun externalBrowserChooserSkipsOwnPackageWhenItIsTheDefaultSchoolLinkHandler() {
++        val view = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://jwxt.xjtu.edu.cn/cjcx"))
++        val own = "com.xjtu.toolbox"
++        // 用户已把 Chrome 设为默认浏览器：原样交给它
++        assertEquals(view, externalBrowserChooser(view, "com.android.chrome", own, listOf(own to "com.xjtu.toolbox.MainActivity", "com.android.chrome" to "com.android.chrome.ChromeTabbedActivity")))
++        // 默认解析回自己（学校链接接管生效）：只剩 Chrome 一个外部候选 → 显式指定它，不弹选择器、不再回到自己
++        val onlyChrome = externalBrowserChooser(view, own, own, listOf(own to "com.xjtu.toolbox.MainActivity", "com.android.chrome" to "com.android.chrome.ChromeTabbedActivity"))!!
++        assertEquals("com.android.chrome", onlyChrome.component?.packageName)
++        assertEquals("com.android.chrome.ChromeTabbedActivity", onlyChrome.component?.className)
++        assertEquals(android.content.Intent.ACTION_VIEW, onlyChrome.action)
++        assertEquals("https://jwxt.xjtu.edu.cn/cjcx", onlyChrome.dataString)
++        // 多个外部浏览器且默认是自己：弹 chooser，并在 EXTRA_EXCLUDE_COMPONENTS 里排除本包组件（含别名）
++        val many = externalBrowserChooser(view, own, own, listOf(
++            own to "com.xjtu.toolbox.MainActivity",
++            own to "com.xjtu.toolbox.agent.ReadWithPidai",
++            "com.android.chrome" to "com.android.chrome.ChromeTabbedActivity",
++            "org.mozilla.firefox" to "org.mozilla.firefox.App",
++        ))!!
++        assertEquals(android.content.Intent.ACTION_CHOOSER, many.action)
++        @Suppress("DEPRECATION")
++        val excluded = androidx.core.content.IntentCompat.getParcelableArrayListExtra(many, android.content.Intent.EXTRA_EXCLUDE_COMPONENTS, android.content.ComponentName::class.java).orEmpty()
++        assertEquals(setOf("com.xjtu.toolbox.MainActivity", "com.xjtu.toolbox.agent.ReadWithPidai"), excluded.map { it.className }.toSet())
++        assertTrue(excluded.all { it.packageName == own })
++        // 没有默认浏览器、但除自己外有外部候选：同样走排除自己的路
++        val noDefault = externalBrowserChooser(view, null, own, listOf(own to "com.xjtu.toolbox.MainActivity", "com.android.chrome" to "com.android.chrome.ChromeTabbedActivity"))!!
++        assertEquals("com.android.chrome", noDefault.component?.packageName)
++        // 只有自己能处理：返回 null，调用方提示「没有可用的浏览器」，绝不回弹自己
++        assertNull(externalBrowserChooser(view, own, own, listOf(own to "com.xjtu.toolbox.MainActivity")))
++        assertNull(externalBrowserChooser(view, null, own, emptyList()))
++    }
 +    // ── cookie 注入范围（#1056 安全） ──
 +
 +    @Test fun genericBrowserOnlyInjectsCookiesForSchoolHostsAndVenue() {
