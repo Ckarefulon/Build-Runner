@@ -336,15 +336,15 @@ index 1e5f859cf..316de0aaa 100644
              onDismissRequest = { confirmLeave = null }) {
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
 new file mode 100644
-index 000000000..996bb2e4a
+index 000000000..9d75d9628
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,282 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.content.Context
 +import android.content.Intent
-+import android.content.pm.DomainVerificationManager
++import android.content.pm.verify.domain.DomainVerificationManager
 +import android.net.Uri
 +import android.provider.Settings
 +import com.xjtu.toolbox.nav.AppRoute
@@ -601,19 +601,17 @@ index 000000000..996bb2e4a
 + * 内置浏览器主框架加载失败时的错误页文案；null = 不当作错误。
 + *
 + * 子框架（iframe、统计脚本）失败不影响整页，不弹错误页。`onReceivedError(WebResourceRequest, WebResourceError)`
-+ * 给的 `errorCode` 是 Chromium 的 net error（`ERR_ABORTED = -3` 是页面自己 stopLoading 或被新跳转顶掉，
-+ * 属于正常过程），个别 ROM 会给 WebViewClient 的旧常量（-1…-16，-3 在那里是「不支持的认证方式」）。
-+ * 两套编号只在不冲突或语义接近的码上给具体原因，其余统一一句「网页打不开，请检查网络后重试」。
++ * 给的 `errorCode` 是 Chromium 的 net error（见 WebResourceError.getErrorCode 的说明）：`ERR_ABORTED = -3`
++ * 是页面自己 stopLoading 或被新跳转顶掉，属于正常过程。只对 net error 里有明确含义、不会和
++ * WebViewClient 旧常量（-1…-16）撞车的码给具体原因，其余统一一句「网页打不开，请检查网络后重试」。
 + */
 +internal fun browserLoadErrorMessage(isMainFrame: Boolean, errorCode: Int): String? {
 +    if (!isMainFrame) return null
 +    return when (errorCode) {
 +        -3 -> null // net::ERR_ABORTED：被新导航顶掉或主动停止
 +        -7, -118 -> "网页打不开：连接超时，请检查网络后重试。"
-+        -6, -13, -14 -> "网页打不开：找不到要打开的内容。"
-+        -11, -107 -> "网页打不开：安全连接（HTTPS）失败。"
-+        -15 -> "网页打不开：请求过于频繁，请稍后重试。"
-+        -22 -> "网页打不开：已被系统或管理员拦截。"
++        -107 -> "网页打不开：安全连接（HTTPS）失败。"
++        -20 -> "网页打不开：已被系统或管理员拦截。"
 +        -100, -101, -102, -103, -104 -> "网页打不开：连不上服务器，请检查网络后重试。"
 +        -105 -> "网页打不开：找不到服务器，请检查网址或网络连接后重试。"
 +        -106 -> "网页打不开：网络已断开，请检查网络连接后重试。"
@@ -1430,10 +1428,10 @@ index 000000000..d6a9e4a72
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
 new file mode 100644
-index 000000000..4633607c5
+index 000000000..9d5ba388d
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,208 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.content.Intent
@@ -1493,7 +1491,7 @@ index 000000000..4633607c5
 +    @Test fun pastedInputGetsHttpsAndKeepsPath() {
 +        assertEquals(SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/"), parseSchoolLinkInput("  jwxt.xjtu.edu.cn/  "))
 +        assertEquals(SchoolLinkInput.Open("https://ywtb.xjtu.edu.cn/a/b?x=1#f"), parseSchoolLinkInput("https://ywtb.xjtu.edu.cn/a/b?x=1#f"))
-+        assertEquals(SchoolLinkInput.Open("https://xjtu.edu.cn/"), parseSchoolLinkInput("xjtu.edu.cn"))
++        assertEquals(SchoolLinkInput.Open("https://xjtu.edu.cn"), parseSchoolLinkInput("xjtu.edu.cn"))
 +    }
 +
 +    @Test fun invalidInputExplainsWhyWithoutOpeningAnything() {
@@ -1601,13 +1599,14 @@ index 000000000..4633607c5
 +        assertNull(browserLoadErrorMessage(isMainFrame = false, errorCode = -2))
 +        assertNull(browserLoadErrorMessage(isMainFrame = false, errorCode = -105))
 +        assertNull(browserLoadErrorMessage(isMainFrame = true, errorCode = -3))
-+        listOf(-1, -2, -6, -7, -8, -9, -10, -11, -13, -14, -15, -20, -21, -100, -105, -106, -109, -118, -200, -310, -302).forEach { code ->
++        listOf(-1, -2, -6, -7, -8, -9, -10, -11, -13, -14, -15, -20, -100, -101, -104, -105, -106, -107, -109, -118, -200, -299, -301, -302, -310).forEach { code ->
 +            val message = browserLoadErrorMessage(isMainFrame = true, errorCode = code)
 +            assertNotNull("错误码 $code 应有文案", message)
 +            assertTrue("错误码 $code 的文案应是中文说明：$message", message!!.startsWith("网页打不开"))
 +        }
 +        assertTrue(browserLoadErrorMessage(true, -105)!!.contains("找不到服务器"))
-+        assertTrue(browserLoadErrorMessage(true, -8)!!.contains("超时"))
++        assertTrue(browserLoadErrorMessage(true, -118)!!.contains("超时"))
++        assertTrue(browserLoadErrorMessage(true, -102)!!.contains("连不上服务器"))
 +        assertTrue(browserLoadErrorMessage(true, -200)!!.contains("证书"))
 +    }
 +
