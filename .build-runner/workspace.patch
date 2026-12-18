@@ -142,7 +142,7 @@ index e21502535..0e05e786a 100644
              fromUrl(candidate.replace("&amp;", "&"))
          }.firstOrNull()
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index c0bc6f54d..76b33c30a 100644
+index c0bc6f54d..7e41007da 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 @@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
@@ -530,7 +530,7 @@ index c0bc6f54d..76b33c30a 100644
 +    ownPackage: String,
 +    candidates: List<Pair<String, String>>,
 +): Intent? {
-+    if (defaultPackage != null && defaultPackage != ownPackage) return view
++    if (defaultPackage != null && defaultPackage != ownPackage && defaultPackage != "android") return view
 +    val others = candidates.filter { it.first != ownPackage }.distinct()
 +    if (others.isEmpty()) return null
 +    if (others.size == 1) return Intent(view).setComponent(ComponentName(others.single().first, others.single().second))
