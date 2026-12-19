@@ -3299,10 +3299,10 @@ index 000000000..2d6445bd6
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
 new file mode 100644
-index 000000000..7729f91a0
+index 000000000..1aab34a38
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
-@@ -0,0 +1,516 @@
+@@ -0,0 +1,540 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.content.Intent
@@ -3525,6 +3525,30 @@ index 000000000..7729f91a0
 +        assertFalse(retriesExplicitly("", a))
 +    }
 +
++    // ── 原始主机必须用规范化后的形式查闸门（#1056 审查：`login。xjtu.edu.cn` 全角句点） ──
++
++    @Test fun originalHostIsCanonicalizedBeforeTheGateCheck() {
++        // 系统里只批了根域、没批通配：ASCII 写法与全角句点写法都该被拒
++        val rootOnly = mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 0)
++        val gate: (String?) -> SchoolLinkGate = { h -> schoolLinkGate(h, true, rootOnly) }
++        assertEquals(SchoolLinkGate.NOT_APPROVED, gate("login.xjtu.edu.cn"))
++        val ascii = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://xjtu.edu.cn/portal", "UTF-8")
++        assertNull(schoolLinkTarget(ascii, gate))
++        // 全角句点 U+3002：okhttp 规范化后就是 login.xjtu.edu.cn，同样拒绝（以前拿原始 Uri.host 查会得到 UNKNOWN 放行）
++        val fullwidth = ascii.replaceFirst("login.xjtu.edu.cn", "login\u3002xjtu.edu.cn")
++        assertNull(schoolLinkTarget(fullwidth, gate))
++        // 普通（非中转）学校链接在原始域名被明确拒绝时也不接
++        assertNull(schoolLinkTarget("https://login.xjtu.edu.cn/cas/login", gate))
++        // 通配已批时，全角写法同样按规范化主机放行
++        val wildcard = mapOf("xjtu.edu.cn" to 0, "*.xjtu.edu.cn" to 1)
++        val allow: (String?) -> SchoolLinkGate = { h -> schoolLinkGate(h, true, wildcard) }
++        val opened = schoolLinkTarget(fullwidth, allow)
++        assertNotNull(opened)
++        assertFalse(opened!!.url.contains("/cas/login"))
++        assertTrue(opened.url, opened.url.endsWith("/portal"))
++        // 读不到系统状态时仍不拦
++        assertNotNull(schoolLinkTarget(fullwidth) { SchoolLinkGate.UNKNOWN })
++    }
 +    // ── 输入框解析 ──
 +
 +    @Test fun pastedInputGetsHttpsAndKeepsPath() {
@@ -3974,7 +3998,7 @@ index 000000000..fdf8967bf
 +    }
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
-index 630588df4..6b5bea5e7 100644
+index 630588df4..248411d26 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 @@ -6,6 +6,7 @@ import android.net.Uri
@@ -3985,7 +4009,7 @@ index 630588df4..6b5bea5e7 100644
  import org.junit.Assert.assertNull
  import org.junit.Assert.assertTrue
  import org.junit.Test
-@@ -54,11 +55,125 @@ class ExternalEntrySecurityTest {
+@@ -54,11 +55,128 @@ class ExternalEntrySecurityTest {
                      "&body=%E7%82%B9%E5%87%BB%E9%A2%86%E5%8F%96&url=https://evil.example",
              ),
          )
@@ -4085,11 +4109,14 @@ index 630588df4..6b5bea5e7 100644
 +        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(ascii)), rootGate))
 +        val fullwidth = ascii.replaceFirst("login.xjtu.edu.cn", "login\u3002xjtu.edu.cn")
 +        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(fullwidth)), rootGate))
-+        // 通配已批时全角写法照常还原并打开（闸门按规范化后的主机放行；还原结果取自原始字符串，不含一次性票据）
++        // 通配已批时全角写法照常还原并打开（闸门按规范化后的主机放行；还原结果取自原始字符串，不含一次性票据）。
++        // 注意：Android 的 Uri.parse 对全角句点不做 IDN 规范化，而 okhttp 的 HttpUrl 会把 login。xjtu.edu.cn 规范成
++        // login.xjtu.edu.cn 并保留全角原貌输出——所以这里只断言「不是原始登录页、指向原校务地址」，不锁死主机拼写。
 +        val wildcardGate = { host: String? -> com.xjtu.toolbox.browser.schoolLinkGate(host, true, wildcardOnly) }
 +        val fwOpened = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(fullwidth)), wildcardGate)!!.route as AppRoute.Browser
-+        assertTrue(fwOpened.url, fwOpened.url.contains("xjtu.edu.cn/portal"))
 +        assertFalse(fwOpened.url, fwOpened.url.contains("/cas/login"))
++        assertTrue(fwOpened.url, fwOpened.url.endsWith("/portal"))
++        assertTrue(fwOpened.url, fwOpened.url.contains("xjtu.edu.cn"))
 +    }
 +
 +    @Test
