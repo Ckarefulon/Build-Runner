@@ -191,7 +191,7 @@ index b079c4495..9c79af524 100644
                                      option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
                                          val opened = runCatching { openInExternalBrowser(context, browserActionUrl(currentUrl)) }.getOrDefault(false)
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
-index 9decf6b90..ad1fa0619 100644
+index 9decf6b90..0da59e339 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
 @@ -12,7 +12,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -288,6 +288,15 @@ index 9decf6b90..ad1fa0619 100644
  
  /** 清单里声明的学校主机键：根域 `xjtu.edu.cn` + 通配 `*.xjtu.edu.cn`（与 [SchoolLinkGate] 查键、AndroidManifest 的 `<data android:host>` 一致）。 */
  internal val SCHOOL_LINK_HOST_KEYS = listOf(SCHOOL_ROOT, "*.$SCHOOL_ROOT")
+@@ -258,7 +263,7 @@ internal const val SCHOOL_LINK_HOST_COUNT = 2
+  * 系统没返回的键也按「未获准」算（不能当作已批准）。`isLinkHandlingAllowed == false`（应用级总开关关了）
+  * 时即使某个域名记着选中也不算生效。分母固定是清单声明的两条学校主机 [SCHOOL_LINK_HOST_KEYS]——
+  * 个别 ROM 的 `hostToStateMap` 只返回其中一条（比如只回根域），若拿「回来的条数」作分母就会把 1/1
+- * 判成全部批准、显示「已设为默认打开方式」，可另一类链接（通配子域或根域）并没有被批准（#1056 审查）。
++ * 判成全部批准、显示「已设为默认打开」，可另一类链接（通配子域或根域）并没有被批准（#1056 审查）。
+  * 只统计学校主机，别的主机即使获批也不影响结论。
+  */
+ internal fun summarizeSchoolLinks(
 @@ -281,39 +286,56 @@ internal fun summarizeSchoolLinks(
      return SchoolLinksSummary(status, approved, total)
  }
@@ -310,7 +319,7 @@ index 9decf6b90..ad1fa0619 100644
 + * 不再单开「开启后会怎样」卡片。http 升级、手动批准、部分开启等细节留在下方折叠项。
 + */
 +internal const val SCHOOL_LINKS_EFFECT =
-+    "开启后，点学校链接会直接用岱宗盒子打开，带着统一认证登录态，不用再输密码。" +
++    "学校链接直接用岱宗盒子打开，带着统一认证登录态，不用再输密码。" +
 +        "只对 xjtu.edu.cn 及子域名生效；没开启时仍走原来的浏览器。"
 +
 +/**
@@ -823,7 +832,7 @@ index 948f628fd..69fb76b45 100644
              // 全角句点写法规范化后是 `login.xjtu.edu.cn`）再查，不能拿 Uri.host 的原始字符串查——那样对不上系统里的键，
              // 会被误判成「读不到状态」而放行（#1056 审查）。明确未批准（NOT_APPROVED）时它直接返回 null，整个不接。
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt
-index 2d6445bd6..ce48a0ea1 100644
+index 2d6445bd6..729279bb1 100644
 --- a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt
 @@ -1,9 +1,11 @@
@@ -838,6 +847,17 @@ index 2d6445bd6..ce48a0ea1 100644
  import androidx.compose.ui.test.onNodeWithText
  import androidx.compose.ui.test.performClick
  import androidx.compose.ui.test.performScrollTo
+@@ -24,8 +26,8 @@ import org.robolectric.annotation.LooperMode
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
+ 
+ /**
+- * 「学校链接」功能页（#1056）的界面行为：一个输入框 + 说明 tip；粘贴链接直接打开，未授权时轻提示；
+- * 状态卡与占用指引；去系统设置。
++ * 「学校链接」功能页（#1056）的界面行为：一个输入框 + 状态卡；粘贴链接直接打开，未授权时轻提示；
++ * 状态卡常显效果说明与去系统设置按钮，开启步骤、厂商差异、开关打不开的排查收在同一张卡里默认折叠。
+  */
+ @RunWith(RobolectricTestRunner::class)
+ @Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
 @@ -83,43 +85,71 @@ class SchoolLinksScreenUiTest {
          assertTrue(briefs.single().contains("去系统设置"))
      }
@@ -913,23 +933,24 @@ index 2d6445bd6..ce48a0ea1 100644
  
      @Test fun enableStepsRequireApprovingTheSchoolDomainsNotJustTheMasterSwitch() {
          setScreen(SchoolLinksSummary(SchoolLinksStatus.INACTIVE, 0, 2))
-+        compose.onNodeWithText("怎么开启").performScrollTo().performClick()
-         // 只开总开关不会生效：必须把 xjtu.edu.cn 与 *.xjtu.edu.cn 逐条批准，状态才可能变成「已设为默认打开方式」
+-        // 只开总开关不会生效：必须把 xjtu.edu.cn 与 *.xjtu.edu.cn 逐条批准，状态才可能变成「已设为默认打开方式」
 -        compose.onNodeWithText("xjtu.edu.cn 和 *.xjtu.edu.cn 都加进来", substring = true).performScrollTo().assertExists()
 -        compose.onNodeWithText("只打开它还不够", substring = true).performScrollTo().assertExists()
 -        compose.onNodeWithText("两个域名都批准后才会显示「已设为默认打开方式」", substring = true).performScrollTo().assertExists()
 -        // 厂商差异说明里不能再出现「只有总开关，打开它即可」这种把总开关说成充分的说法
 -        compose.onNodeWithText("只开总开关不会生效", substring = true).performScrollTo().assertExists()
++        compose.onNodeWithText("怎么开启").performScrollTo().performClick()
++        // 只开总开关不会生效：必须把 xjtu.edu.cn 与 *.xjtu.edu.cn 逐条批准，状态才可能变成「已设为默认打开」
 +        compose.onNodeWithText("把 xjtu.edu.cn 和 *.xjtu.edu.cn 都交给岱宗盒子；只开总开关不够。").performScrollTo().assertExists()
 +        compose.onNodeWithText("返回本页，状态会自动刷新。").performScrollTo().assertExists()
      }
  }
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenshotTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenshotTest.kt
 new file mode 100644
-index 000000000..14b51253c
+index 000000000..f580981c2
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenshotTest.kt
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,91 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.graphics.Bitmap
@@ -940,6 +961,9 @@ index 000000000..14b51253c
 +import androidx.compose.ui.graphics.asAndroidBitmap
 +import androidx.compose.ui.test.captureToImage
 +import androidx.compose.ui.test.junit4.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
 +import androidx.compose.ui.test.onRoot
 +import com.xjtu.toolbox.testing.ComposeTestApplication
 +import com.xjtu.toolbox.ui.components.LocalReducedEffects
@@ -969,7 +993,7 @@ index 000000000..14b51253c
 +class SchoolLinksScreenshotTest {
 +    @get:Rule val compose = createComposeRule()
 +
-+    private fun shoot(name: String, dark: Boolean, summary: SchoolLinksSummary) {
++    private fun shoot(name: String, dark: Boolean, summary: SchoolLinksSummary, expand: Boolean = false) {
 +        val dir = System.getenv("SCHOOL_LINKS_SHOT_DIR")
 +        assumeTrue("没设 SCHOOL_LINKS_SHOT_DIR，跳过", !dir.isNullOrBlank())
 +        compose.setContent {
@@ -989,6 +1013,13 @@ index 000000000..14b51253c
 +            }
 +        }
 +        compose.waitForIdle()
++        if (expand) {
++            // 依次点开三个折叠项，看展开后的排版
++            listOf("怎么开启", "不同手机的入口和叫法", SCHOOL_LINKS_TROUBLESHOOT_TITLE).forEach {
++                compose.onNodeWithText(it).performScrollTo().performClick()
++            }
++            compose.waitForIdle()
++        }
 +        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
 +        val out = File(dir!!).apply { mkdirs() }
 +        File(out, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -1001,9 +1032,18 @@ index 000000000..14b51253c
 +    @Test fun activeLight() = shoot("active-light", false, SchoolLinksSummary(SchoolLinksStatus.ACTIVE, 2, 2))
 +
 +    @Test fun partialLight() = shoot("partial-light", false, SchoolLinksSummary(SchoolLinksStatus.PARTIAL, 1, 2))
++
++    /** 三项全部展开：用一块更高的画布一次截完，检查折叠内容的排版与措辞。 */
++    @Test
++    @Config(qualifiers = "w360dp-h2200dp-xhdpi")
++    fun expandedLight() = shoot("expanded-light", false, SchoolLinksSummary(SchoolLinksStatus.INACTIVE, 0, 2), expand = true)
++
++    @Test
++    @Config(qualifiers = "w360dp-h2200dp-xhdpi")
++    fun expandedDark() = shoot("expanded-dark", true, SchoolLinksSummary(SchoolLinksStatus.ACTIVE, 2, 2), expand = true)
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
-index 297856a28..505789b05 100644
+index 297856a28..c5e391f43 100644
 --- a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
 @@ -34,7 +34,7 @@ class SchoolLinksTest {
@@ -1118,6 +1158,15 @@ index 297856a28..505789b05 100644
  
          // 只统计学校主机；别的主机即使获批也不影响结论
          val otherOnly = summarizeSchoolLinks(true, mapOf("evil.example" to 2))
+@@ -351,7 +382,7 @@ class SchoolLinksTest {
+         assertEquals(SchoolLinksStatus.UNKNOWN, summary.status)
+     }
+ 
+-    // ── 状态分母固定为清单声明的两条学校主机（#1056 审查：ROM 只回一条时不能误报「已设为默认打开方式」） ──
++    // ── 状态分母固定为清单声明的两条学校主机（#1056 审查：ROM 只回一条时不能误报「已设为默认打开」） ──
+ 
+     @Test fun partialSystemReportNeverClaimsFullyActive() {
+         // 系统只回了根域且已选中：1/2，只能报「已部分开启」，不能 1/1 冒充全部批准
 @@ -359,7 +390,7 @@ class SchoolLinksTest {
          assertEquals(SchoolLinksStatus.PARTIAL, onlyRoot.status)
          assertEquals(1, onlyRoot.approvedHosts)
