@@ -450,10 +450,10 @@ index 207a25702..6c48294ed 100644
          // `:data` 的平台缝取，Android 那份 actual 同样需要进程级 Context。
          com.xjtu.toolbox.platform.initDataPlatform(this)
 diff --git a/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt b/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
-index e21502535..41d56e893 100644
+index e21502535..46e3b551f 100644
 --- a/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
-@@ -5,16 +5,87 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+@@ -5,16 +5,97 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  internal object AgentArticleLink {
      private val links = Regex("https?://[^\\s<>\\\"'\\u0000-\\u0020]+", RegexOption.IGNORE_CASE)
  
@@ -461,14 +461,17 @@ index e21502535..41d56e893 100644
 +     * 不带协议的链接候选（#1056 审查：选中文字里只有 `mp.weixin.qq.com/s/abc` 这种不带 `https://` 的链接时，
 +     * 点「小岱」也要能按「读这篇文章」准备草稿）。匹配「主机名以点分隔 + 可选端口 + 可选后缀」的 ASCII 片段：
 +     * 后缀可以直接以 `/`、`?` 或 `#` 开头（`example.com?article=123#section` 这种没写 `/` 的查询串 / 锚点不能丢）。
-+     * 前后不能贴着字母数字、`@`、`/`：`@` 挡在两侧，`help.org@xjtu.edu.cn` 这种邮箱的本地部分（`help.org`）与域名
-+     * （`xjtu.edu.cn`）都不会被当成链接。
++     * 前后不能贴着字母数字、`@`、`/`。邮箱在 [bareLinkUrl] 之前先由 [emailTokens] 整段剔掉（#1056 审查）：
++     * `help.org.uk@xjtu.edu.cn`、`help.org+tag@xjtu.edu.cn` 这类本地部分带点 / 加号的地址，光靠边界字符挡不住。
 +     */
 +    private val bareLinks = Regex(
 +        """(?<![A-Za-z0-9_.@/:-])([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+(?::\d{1,5})?(?:/[^\s<>"'，。；！？、）】》」』]*|[?#][^\s<>"'，。；！？、）】》」』]+)?)(?![A-Za-z0-9_@])""",
 +    )
 +
-+    /** 常见的网页顶级域 / 国别域；只用来裁决**有歧义的裸名**（没有 `www.`、端口、路径/查询/锚点）——排除 `README.md`、`main.py`、`report.pdf` 这类文件名。 */
++    /** 完整的邮箱地址（本地部分可含点、加号、下划线、百分号、连字符；域名至少两段）。剔掉整段后剩下的才是候选链接。 */
++    private val emailTokens = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+""")
++
++    /** 常见的网页顶级域 / 国别域；只用来裁决**有歧义的裸名**（没有 `www.`、没有 `/ ? #` 后缀，含带端口的）——排除 `README.md`、`main.py`、`build.gradle.kts:12` 这类文件名 / 行号引用。 */
 +    private val webTlds = setOf(
 +        "com", "cn", "org", "net", "edu", "gov", "io", "cc", "me", "tv", "co", "info", "top", "xyz",
 +        "app", "dev", "ai", "tech", "vip", "site", "online", "link", "cloud", "club", "work", "live", "life",
@@ -520,9 +523,16 @@ index e21502535..41d56e893 100644
 +     * 补成 `https://` 后按 [fromUrl] 校验；不是网页链接（纯中文、小数、文件名、邮箱、IP）返回 null。
 +     * 只在 [fromText] 没找到带协议链接时由选中文字入口调用（#1056 审查）。
 +     */
-+    fun fromBareText(text: CharSequence?): String? = bareLinks.findAll(text?.toString().orEmpty())
-+        .mapNotNull { match -> bareLinkUrl(match.value) }
-+        .firstOrNull()
++    fun fromBareText(text: CharSequence?): String? {
++        val raw = text?.toString().orEmpty()
++        if (raw.isEmpty()) return null
++        // 先把整段邮箱换成等长空白再找链接：`help.org.uk@xjtu.edu.cn`、`help.org+tag@xjtu.edu.cn` 的本地部分
++        // （`help.org.uk`、`help.org`）就不会被当成独立链接；单独出现的 `help.org` 不受影响（#1056 审查）。
++        val cleaned = emailTokens.replace(raw) { m -> " ".repeat(m.value.length) }
++        return bareLinks.findAll(cleaned)
++            .mapNotNull { match -> bareLinkUrl(match.value) }
++            .firstOrNull()
++    }
 +
 +    private fun bareLinkUrl(raw: String): String? {
 +        val candidate = trimCandidate(raw).replace("&amp;", "&")
@@ -533,13 +543,13 @@ index e21502535..41d56e893 100644
 +        if (labels.any { it.isEmpty() || it.length > 63 || it.startsWith('-') || it.endsWith('-') }) return null
 +        val tld = labels.last().lowercase()
 +        if (tld.length < 2 || tld.any { !it.isLetter() }) return null
-+        // 有歧义的裸名（没有 www. 前缀、没有端口、也没有路径/查询/锚点）最容易和文件名撞车，要求顶级域在白名单里：
-+        // `README.md`、`main.py`、`report.pdf` 都不是链接。带了 www.、端口或 `/ ? #` 后缀的已经是明确的网址形态，
-+        // 不再卡白名单——`www.example.museum/article` 这种冷门顶级域也要能认出来（#1056 审查）。
-+        val hasPort = hostPart.contains(':')
++        // 有歧义的裸名（没有 www. 前缀、也没有路径/查询/锚点后缀）最容易和文件名、代码位置引用撞车，要求顶级域在白名单里：
++        // `README.md`、`main.py`、`build.gradle.kts:12` 都不是链接。带端口的 `example.com:8080` 同样要过白名单
++        // （`com` 在白名单里，照常放行）；只有 `www.` 前缀或 `/ ? #` 后缀这种明确的网址形态才不再卡白名单——
++        // `www.example.museum/article` 这种冷门顶级域也要能认出来（#1056 审查）。
 +        val hasSuffix = candidate.any { it == '/' || it == '?' || it == '#' }
 +        val hasWww = host.lowercase().startsWith("www.")
-+        val ambiguous = !hasWww && !hasPort && !hasSuffix
++        val ambiguous = !hasWww && !hasSuffix
 +        if (ambiguous && tld !in webTlds) return null
 +        val url = fromUrl("https://$candidate") ?: return null
 +        if (url.substringBefore("://") != "https") return null
@@ -549,7 +559,7 @@ index e21502535..41d56e893 100644
      fun prompt(url: String): String = "请阅读这篇文章，概括主要内容和要点：\n$url"
  }
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index 1e5f859cf..3bc087dea 100644
+index 1e5f859cf..2bfb0c369 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 @@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
@@ -905,7 +915,7 @@ index 1e5f859cf..3bc087dea 100644
                      shape = RoundedCornerShape(14.dp),
                      color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
                  ) {
-@@ -953,6 +1043,43 @@ fun BrowserScreen(
+@@ -953,6 +1043,44 @@ fun BrowserScreen(
                      )
                  }
              }
@@ -932,11 +942,12 @@ index 1e5f859cf..3bc087dea 100644
 +                            retryPending = true
 +                            isLoading = true
 +                            val failed = failedUrl
-+                            // 首载失败时 WebView 的当前地址可能还是空的（或 about:blank），reload() 没有可重载的，
-+                            // 这时明确 loadUrl 失败地址；当前地址已经是失败地址就走 reload()，保留原始请求
-+                            // （POST 体、referer 等）不被丢掉。
++                            // 重试的是「失败的那个地址」，不是 WebView 此刻报出来的页面（#1056 审查）：从页面 A 点向 B 失败时
++                            // view.url 可能仍是 A（内核还没换），以前只在 current 为空 / about:blank 时才 loadUrl(failed)，
++                            // 结果 reload() 重载的是 A、把 B 的失败页撤掉却根本没重试 B。现在只有「当前地址就是失败地址」
++                            // 才走 reload()（保留原始请求 / POST 语义），否则明确 loadUrl 失败地址。
 +                            val current = runCatching { web.url }.getOrNull().orEmpty().trim()
-+                            if (!failed.isNullOrEmpty() && (current.isEmpty() || current == "about:blank")) {
++                            if (!failed.isNullOrEmpty() && current != failed) {
 +                                web.loadUrl(failed)
 +                            } else {
 +                                web.reload()
@@ -949,7 +960,7 @@ index 1e5f859cf..3bc087dea 100644
          }
          top.yukonga.miuix.kmp.overlay.OverlayDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
              onDismissRequest = { confirmLeave = null }) {
-@@ -967,6 +1094,88 @@ fun BrowserScreen(
+@@ -967,6 +1095,90 @@ fun BrowserScreen(
  /** 默认按桌面版打开的站点：电子凭证平台的表单只按桌面宽度排，手机宽度下文字挤成竖排。 */
  private val DESKTOP_HOSTS = listOf("dzpz.xjtu.edu.cn")
  
@@ -960,12 +971,14 @@ index 1e5f859cf..3bc087dea 100644
 + * @param current 回调这一刻 `WebView.url`（可能还是旧页 A，也可能已换成新页，因厂商内核而异）
 + * @param started 本次页面里按时间先后记录的主框架 `onPageStarted` 地址（最近的在后）
 + *
-+ * 口径：
-+ * - 失败地址就是最近一次开始加载的地址（或没记录过时等于当前地址）→ 当前失败，要报错；
++ * 口径（据 Chromium 源码 `AwWebContentsObserver` / `AwContentsClientBridge`：`onPageStarted` 只在导航**提交**时发，
++ * 被取消 / 被顶掉的旧导航不回调 `onReceivedError`；而失败时会在 `onReceivedError` 之前先补发一次 `onPageStarted(failing)`）：
++ * - 失败地址就是最近一次开始加载的地址 → 当前失败，要报错；
 + * - 失败地址是更早开始加载过的页面（`started` 里排在最近一次之前的地址）→ 过期回调，忽略；
 + * - 失败地址从未开始加载过（如最近地址重定向到 C 后 C 失败）→ 当前失败，要报错；
 + * - 没有 `onPageStarted` 记录时退回老口径：`WebView.url` 已换成别的非空地址才当过期。
 + * 典型场景：页面 A 已显示，点向 B，B 是最近开始加载的地址而 `view.url` 仍是 A → 不忽略，出中文错误页（以前会被丢掉）。
++ * 「B 重定向回 A 后失败」在真机上会先收到 `onPageStarted(A)`，`started` 末尾就是 A，不会被误判成过期。
 + */
 +internal fun isStaleMainFrameFailure(failing: String, current: String, started: List<String>): Boolean {
 +    val f = failing.trim()
@@ -1038,7 +1051,7 @@ index 1e5f859cf..3bc087dea 100644
  /** 把 viewport 改成 1280 宽；配合 useWideViewPort / loadWithOverviewMode 缩到整屏，可双指放大。 */
  private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelector('meta[name=viewport]');
  if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
-@@ -1126,9 +1335,20 @@ internal fun acceptTypesToMimeTypes(
+@@ -1126,9 +1338,20 @@ internal fun acceptTypesToMimeTypes(
  }
  
  
@@ -1063,10 +1076,10 @@ index 1e5f859cf..3bc087dea 100644
  }
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
 new file mode 100644
-index 000000000..e291a7a0b
+index 000000000..9decf6b90
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
-@@ -0,0 +1,456 @@
+@@ -0,0 +1,459 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.content.Context
@@ -1131,6 +1144,9 @@ index 000000000..e291a7a0b
 +    if (url.scheme != "https") return null
 +    if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
 +    if (!isSchoolHost(url.host)) return null
++    // 原始链接与还原后的目标都按 okhttp 规范化后的主机查闸门（#1056 审查：`login。xjtu.edu.cn` 这种全角句点写法
++    // 经 HttpUrl 规范化后就是 `login.xjtu.edu.cn`，拿原始字符串查会对不上系统里的键而误判成「读不到状态」放行）。
++    if (gateFor(url.host) == SchoolLinkGate.NOT_APPROVED) return null
 +    // 中转还原会换掉去处（例如 login 子域 → 根域或别的子域）：还原后的目标域名也必须没有被系统明确拒绝授权，
 +    // 否则只批了通配 `*.xjtu.edu.cn`、没批根域 `xjtu.edu.cn` 时，一条 login 子域上的中转链接会被改写成
 +    // 根域链接并以带统一认证会话的浏览器打开（#1056 审查）。目标明确未批准就不还原，按原 URL 打开。
@@ -2000,7 +2016,7 @@ index a83ac36f1..4d80254dc 100644
  
      val notices = if (demo == null) rememberLaunchNotices(credentialStore) else null
 diff --git a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
-index bfa68e8be..5a458f9de 100644
+index bfa68e8be..8ffd8259d 100644
 --- a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
 @@ -49,6 +49,10 @@ import com.xjtu.toolbox.auth.ensureLmsWebSso
@@ -2046,7 +2062,7 @@ index bfa68e8be..5a458f9de 100644
              // 这个站点走着 WebVPN（「校外全部经 WebVPN」）时，它的登录态在网关会话里，直连地址上一个 cookie 都没有，
              // 浏览器打开直连地址就得重新登录（#1015）。改成网关地址打开，cookie 用网关那份
              val viaGateway = site?.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN
-@@ -1059,13 +1077,16 @@ private class PageEnv(
+@@ -1059,16 +1077,26 @@ private class PageEnv(
              }
              val url = remember(browser.url, viaGateway) { throughGateway(browser.url) }
              val thenUrl = remember(browser.then, viaGateway) { throughGateway(browser.then) }
@@ -2054,18 +2070,30 @@ index bfa68e8be..5a458f9de 100644
              // 「网站导航」（xjtu-links.com）里点开的都是校内服务：进页时先把统一认证的登录态补新，
              // 点开时注进 WebView 的 TGC 才是活的；补不上（没网、取消短信验证、未登录）也照常打开，
              // 页里点开时网页还能自己登录。与「官方服务」同一条路，见 ensureYwtbWebSso（#1020、#918）。
+-            val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo) {
 +            // #1056：只有学校链接的**外部入口**（系统「默认打开」/页内粘贴，external = true）首载前才补新并等待；
 +            // 普通内置浏览器路由（学籍证明 dzpz、学堂作业提交等应用内页面）保持基线——不额外启动前台补新
 +            // （可能弹短信验证或拖慢首载），也不改变它们原来的首载时序。场馆预订有自己的会话，不额外补新。
 +            val schoolEntry = browser.external && campusBrowser && !venueFlow
-             val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo) {
++            // 学校链接外部入口要补的是**目标页真正要用的那一份**登录态（#1056 审查）：「校外全部经 WebVPN」关着时，
++            // 一网通办 / 教务钉死直连，图书馆、考勤却绑在网关后端——只跑 ensureYwtbWebSso 补的是直连那份，
++            // 校外打开图书馆 / 考勤的链接时网关会话过期了照样落到网关登录页。目标站点此刻在网关后端（viaGateway，
++            // 取自同一份 site 快照）时改补网关会话（ensureWebVpnLogin：探活 / 续票 / 必要时重登，顺带覆盖网关背后
++            // 那份统一认证登录态）；直连目标仍走 ensureYwtbWebSso（同一 NORMAL backend 的 TGC 各站点共用）。
++            val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo, viaGateway) {
                  val m = manager
 -                if (demo != null || m == null || !isXjtuLinksNavigation(browser.url)) {
 +                if (demo != null || m == null || !(isXjtuLinksNavigation(browser.url) || schoolEntry)) {
                      null
                  } else {
-                     val prepare: suspend () -> Unit = { m.ensureYwtbWebSso() }
-@@ -1077,8 +1098,13 @@ private class PageEnv(
+-                    val prepare: suspend () -> Unit = { m.ensureYwtbWebSso() }
++                    val prepare: suspend () -> Unit = {
++                        if (schoolEntry && viaGateway) m.ensureWebVpnLogin() else m.ensureYwtbWebSso()
++                    }
+                     prepare
+                 }
+             }
+@@ -1077,8 +1105,13 @@ private class PageEnv(
                  thenUrl = thenUrl,
                  site = site,
                  cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
@@ -2080,7 +2108,7 @@ index bfa68e8be..5a458f9de 100644
                  onAskAgent = { sendToPidai(it, router::open) },
                  onBack = back,
              )
-@@ -1095,6 +1121,15 @@ private class PageEnv(
+@@ -1095,6 +1128,15 @@ private class PageEnv(
                  )
              }
          }
@@ -2097,7 +2125,7 @@ index bfa68e8be..5a458f9de 100644
              val context = androidx.compose.ui.platform.LocalContext.current
              val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt b/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
-index d30d4ee55..1d50066bf 100644
+index d30d4ee55..948f628fd 100644
 --- a/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
 @@ -4,6 +4,7 @@ import android.content.Intent
@@ -2150,7 +2178,7 @@ index d30d4ee55..1d50066bf 100644
              if (intent.type?.startsWith("image/", ignoreCase = true) == true) {
                  val streams = when (intent.action) {
                      Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
-@@ -56,6 +83,14 @@ object DeepLinkRouter {
+@@ -56,6 +83,17 @@ object DeepLinkRouter {
                  listOfNotNull(intent.getCharSequenceExtra(Intent.EXTRA_TEXT), item?.text, item?.uri?.toString()))
          }
          val uri: Uri = intent.data ?: return null
@@ -2159,13 +2187,16 @@ index d30d4ee55..1d50066bf 100644
 +        // 第三方 Intent 不是系统派发，也不在用户批准范围内——只认 ACTION_VIEW + 已获批准（见 resolve 重载）。
 +        // 注意顺序：上面处理分享 / 选中文字别名时已经先返回，这里不会拦到那些入口（它们不受闸门影响）。
 +        if (uri.scheme.equals("https", ignoreCase = true)) {
-+            if (intent.action != Intent.ACTION_VIEW || schoolLinkGate(uri.host) == com.xjtu.toolbox.browser.SchoolLinkGate.NOT_APPROVED) return null
++            // 原始链接的闸门交给 schoolLinkTarget：它用 okhttp 的 HttpUrl 规范化主机（`login。xjtu.edu.cn` 这种
++            // 全角句点写法规范化后是 `login.xjtu.edu.cn`）再查，不能拿 Uri.host 的原始字符串查——那样对不上系统里的键，
++            // 会被误判成「读不到状态」而放行（#1056 审查）。明确未批准（NOT_APPROVED）时它直接返回 null，整个不接。
++            if (intent.action != Intent.ACTION_VIEW) return null
 +            return schoolLinkTarget(uri.toString(), schoolLinkGate)?.let { DeepLinkTarget(it) }
 +        }
          if (uri.scheme != SCHEME) return null
          // 白名单与解析在 `:shared:navigation`（桌面通知点击、命令行参数同用）
          return XjtuDeepLink.parse(uri.toString())?.let { DeepLinkTarget(it.route, it.prompt) }
-@@ -86,6 +121,23 @@ object DeepLinkRouter {
+@@ -86,6 +124,23 @@ object DeepLinkRouter {
          return DeepLinkTarget(AppRoute.Agent, AgentArticleLink.prompt(url), autoSend = false)
      }
  
@@ -3050,10 +3081,10 @@ index 4828faf9f..446c84d33 100644
      </device-transfer>
  </data-extraction-rules>
 diff --git a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt b/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
-index 5ed449185..0b4bd807d 100644
+index 5ed449185..a5cbed64f 100644
 --- a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
-@@ -22,4 +22,61 @@ class AgentArticleLinkTest {
+@@ -22,4 +22,81 @@ class AgentArticleLinkTest {
          listOf(null, "", "文章标题", "file:///sdcard/a.html", "javascript:alert(1)", "content://provider/article", "xjtu://agent?q=hello")
              .forEach { assertNull(AgentArticleLink.fromUrl(it)); assertNull(AgentArticleLink.fromText(it)) }
      }
@@ -3098,6 +3129,26 @@ index 5ed449185..0b4bd807d 100644
 +        assertNull(AgentArticleLink.fromBareText("help.org@xjtu.edu.cn"))
 +        assertNull(AgentArticleLink.fromBareText("xjtu@mail.xjtu.edu.cn"))
 +        assertNull(AgentArticleLink.fromBareText("first.last@example.com"))
++        // #1056 审查：本地部分带点 / 加号的完整邮箱（help.org.uk@…、help.org+tag@…）整段剔掉，不再漏出 help.org
++        assertNull(AgentArticleLink.fromBareText("help.org.uk@xjtu.edu.cn"))
++        assertNull(AgentArticleLink.fromBareText("help.org+tag@xjtu.edu.cn"))
++        assertNull(AgentArticleLink.fromBareText("发到 help.org.uk@xjtu.edu.cn 就行"))
++        // 但独立出现的 help.org 仍然照常认作链接；同一段文字里邮箱被剔掉、真正的链接照样能找到
++        assertEquals("https://help.org/", AgentArticleLink.fromBareText("help.org"))
++        assertEquals("https://mp.weixin.qq.com/s/abc", AgentArticleLink.fromBareText("发到 help.org.uk@xjtu.edu.cn，或看 mp.weixin.qq.com/s/abc"))
++    }
++
++    @Test fun portBearingFileLineReferencesAreNotMistakenForLinks() {
++        // #1056 审查：带端口的裸名也要过顶级域白名单，`build.gradle.kts:12`、`README.md:80` 这种文件名:行号 不是链接
++        assertNull(AgentArticleLink.fromBareText("build.gradle.kts:12"))
++        assertNull(AgentArticleLink.fromBareText("README.md:80"))
++        assertNull(AgentArticleLink.fromBareText("App.kt:123 和 main.py:45"))
++        // 白名单里的顶级域带端口仍然认
++        assertEquals("https://example.com:8080/", AgentArticleLink.fromBareText("example.com:8080"))
++        assertEquals("https://example.com:8443/path", AgentArticleLink.fromBareText("内网 example.com:8443/path"))
++        // www. 前缀或路径/查询/锚点后缀的明确网址形态不卡白名单
++        assertEquals("https://www.example.museum/article", AgentArticleLink.fromBareText("www.example.museum/article"))
++        assertEquals("https://example.museum:8443/a", AgentArticleLink.fromBareText("example.museum:8443/a"))
 +    }
 +
 +    @Test fun bareLinkDetectionRejectsPlainTextFilesEmailsAndNumbers() {
@@ -3248,10 +3299,10 @@ index 000000000..2d6445bd6
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
 new file mode 100644
-index 000000000..70efd78bd
+index 000000000..7729f91a0
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
-@@ -0,0 +1,488 @@
+@@ -0,0 +1,516 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.content.Intent
@@ -3383,7 +3434,7 @@ index 000000000..70efd78bd
 +        val kept = schoolLinkTarget(toRoot, gate)!!
 +        assertEquals(toRoot, kept.url)
 +        assertTrue(kept.external)
-+        // 没传闸门（默认）时行为与以前一致：照常还原
++        // 没传闸门（默认，视为已批准）时照常还原
 +        assertEquals("https://xjtu.edu.cn/portal", schoolLinkTarget(toRoot)?.url)
 +        // 读不到状态（UNKNOWN）时也不拦
 +        val unknown: (String?) -> SchoolLinkGate = { SchoolLinkGate.UNKNOWN }
@@ -3445,7 +3496,35 @@ index 000000000..70efd78bd
 +        assertFalse(isStaleMainFrameFailure(b, "about:blank", emptyList()))
 +        // 空失败地址不当作过期
 +        assertFalse(isStaleMainFrameFailure("", b, listOf(a, b)))
++        // B 重定向回已开过的 A 后失败：真机 WebView 会先补发 onPageStarted(A)（见 AwContentsClientBridge.onReceivedError），
++        // 那时 started 末尾就是 A，failing=A 是当前失败、要出中文错误页，不能被当成 A 的旧回调吞掉
++        assertFalse(isStaleMainFrameFailure(a, a, listOf(a, b, a)))
++        // A 被 B 顶掉后 A 的失败晚到：最近开始加载的是 B，A 在更早的位置 → 过期
++        assertTrue(isStaleMainFrameFailure(a, b, listOf(a, b)))
++        // 同一地址连续两次开始加载后又重定向到别的地址失败：失败地址没在 started 里出现过 → 当前失败
++        assertFalse(isStaleMainFrameFailure("https://jwxt.xjtu.edu.cn/d", b, listOf(a, b)))
 +    }
++
++    // ── 重试必须重试失败的那个地址，而不是 WebView 此刻报出来的旧页面（#1056 审查） ──
++
++    @Test fun retryTargetsTheFailedUrlEvenWhenWebViewStillReportsThePreviousPage() {
++        val a = "https://jwxt.xjtu.edu.cn/a"
++        val b = "https://jwxt.xjtu.edu.cn/b"
++        // 与 onRetry 里的判定同式：failed 非空且 current != failed → 明确 loadUrl(failed)；否则 reload()
++        fun retriesExplicitly(failed: String?, current: String): Boolean = !failed.isNullOrEmpty() && current.trim() != failed
++        // 从 A 点向 B 失败、WebView.url 仍是 A：必须明确 loadUrl(B)，不能 reload() 重载 A
++        assertTrue(retriesExplicitly(b, a))
++        // 首载失败、当前地址为空 / about:blank：明确 loadUrl(B)
++        assertTrue(retriesExplicitly(b, ""))
++        assertTrue(retriesExplicitly(b, "about:blank"))
++        // 当前地址就是失败地址：走 reload()，保留原始请求 / POST 语义
++        assertFalse(retriesExplicitly(b, b))
++        assertFalse(retriesExplicitly(b, " $b "))
++        // 没有记录到失败地址：退回 reload()
++        assertFalse(retriesExplicitly(null, a))
++        assertFalse(retriesExplicitly("", a))
++    }
++
 +    // ── 输入框解析 ──
 +
 +    @Test fun pastedInputGetsHttpsAndKeepsPath() {
@@ -3895,7 +3974,7 @@ index 000000000..fdf8967bf
 +    }
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
-index 630588df4..39bdf89bb 100644
+index 630588df4..945f08c05 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 @@ -6,6 +6,7 @@ import android.net.Uri
@@ -3906,7 +3985,7 @@ index 630588df4..39bdf89bb 100644
  import org.junit.Assert.assertNull
  import org.junit.Assert.assertTrue
  import org.junit.Test
-@@ -54,11 +55,112 @@ class ExternalEntrySecurityTest {
+@@ -54,11 +55,124 @@ class ExternalEntrySecurityTest {
                      "&body=%E7%82%B9%E5%87%BB%E9%A2%86%E5%8F%96&url=https://evil.example",
              ),
          )
@@ -3998,6 +4077,18 @@ index 630588df4..39bdf89bb 100644
 +        // 读不到状态：不拦，照常还原
 +        val unknown = DeepLinkRouter.resolve(view) { _: String? -> com.xjtu.toolbox.browser.SchoolLinkGate.UNKNOWN }!!.route as AppRoute.Browser
 +        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", unknown.url)
++        // #1056 审查：原始主机必须按规范化后的形式查闸门。只批根域、没批通配时，ACTION_VIEW 进来的 ASCII 与
++        // 全角句点（U+3002）写法都要被拒——以前拿 Uri.host 原始串查，全角写法对不上系统里的键会得到 UNKNOWN 放行
++        val rootOnly = mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 0)
++        val rootGate = { host: String? -> com.xjtu.toolbox.browser.schoolLinkGate(host, true, rootOnly) }
++        val ascii = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://xjtu.edu.cn/portal", "UTF-8")
++        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(ascii)), rootGate))
++        val fullwidth = ascii.replaceFirst("login.xjtu.edu.cn", "login\u3002xjtu.edu.cn")
++        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(fullwidth)), rootGate))
++        // 通配已批时全角写法照常还原并打开
++        val wildcardGate = { host: String? -> com.xjtu.toolbox.browser.schoolLinkGate(host, true, wildcardOnly) }
++        val fwOpened = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(fullwidth)), wildcardGate)!!.route as AppRoute.Browser
++        assertEquals("https://xjtu.edu.cn/portal", fwOpened.url)
 +    }
 +
 +    @Test
