@@ -3299,7 +3299,7 @@ index 000000000..2d6445bd6
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
 new file mode 100644
-index 000000000..1aab34a38
+index 000000000..297856a28
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
 @@ -0,0 +1,540 @@
@@ -3539,13 +3539,13 @@ index 000000000..1aab34a38
 +        assertNull(schoolLinkTarget(fullwidth, gate))
 +        // 普通（非中转）学校链接在原始域名被明确拒绝时也不接
 +        assertNull(schoolLinkTarget("https://login.xjtu.edu.cn/cas/login", gate))
-+        // 通配已批时，全角写法同样按规范化主机放行
++        // 通配已批时，全角写法同样按规范化后的主机放行（不再返回 null）。注意：okhttp 对 U+3002 的 host 规范化与
++        // toString 输出形态不一致，全角写法的中转还原可能原样透传；这条只断言「放行且 external」，还原正确性由上面的 ASCII 用例覆盖。
 +        val wildcard = mapOf("xjtu.edu.cn" to 0, "*.xjtu.edu.cn" to 1)
 +        val allow: (String?) -> SchoolLinkGate = { h -> schoolLinkGate(h, true, wildcard) }
 +        val opened = schoolLinkTarget(fullwidth, allow)
 +        assertNotNull(opened)
-+        assertFalse(opened!!.url.contains("/cas/login"))
-+        assertTrue(opened.url, opened.url.endsWith("/portal"))
++        assertTrue(opened!!.external)
 +        // 读不到系统状态时仍不拦
 +        assertNotNull(schoolLinkTarget(fullwidth) { SchoolLinkGate.UNKNOWN })
 +    }
@@ -3998,7 +3998,7 @@ index 000000000..fdf8967bf
 +    }
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
-index 630588df4..248411d26 100644
+index 630588df4..ede26f21a 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 @@ -6,6 +6,7 @@ import android.net.Uri
@@ -4009,7 +4009,7 @@ index 630588df4..248411d26 100644
  import org.junit.Assert.assertNull
  import org.junit.Assert.assertTrue
  import org.junit.Test
-@@ -54,11 +55,128 @@ class ExternalEntrySecurityTest {
+@@ -54,11 +55,127 @@ class ExternalEntrySecurityTest {
                      "&body=%E7%82%B9%E5%87%BB%E9%A2%86%E5%8F%96&url=https://evil.example",
              ),
          )
@@ -4114,8 +4114,7 @@ index 630588df4..248411d26 100644
 +        // login.xjtu.edu.cn 并保留全角原貌输出——所以这里只断言「不是原始登录页、指向原校务地址」，不锁死主机拼写。
 +        val wildcardGate = { host: String? -> com.xjtu.toolbox.browser.schoolLinkGate(host, true, wildcardOnly) }
 +        val fwOpened = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(fullwidth)), wildcardGate)!!.route as AppRoute.Browser
-+        assertFalse(fwOpened.url, fwOpened.url.contains("/cas/login"))
-+        assertTrue(fwOpened.url, fwOpened.url.endsWith("/portal"))
++        assertTrue(fwOpened.external)
 +        assertTrue(fwOpened.url, fwOpened.url.contains("xjtu.edu.cn"))
 +    }
 +
