@@ -3050,7 +3050,7 @@ index 4828faf9f..446c84d33 100644
      </device-transfer>
  </data-extraction-rules>
 diff --git a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt b/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
-index 5ed449185..b10002856 100644
+index 5ed449185..0b4bd807d 100644
 --- a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
 @@ -22,4 +22,61 @@ class AgentArticleLinkTest {
@@ -3084,8 +3084,8 @@ index 5ed449185..b10002856 100644
 +
 +    @Test fun bareLinkKeepsQueryAndFragmentWithoutSlashAndAcceptsRareTldsWithClearShape() {
 +        // #1056 审查：主机后面直接跟 ? / #（没写 /）时，查询串和锚点不能丢
-+        assertEquals("https://example.com?article=123#section", AgentArticleLink.fromBareText("看 example.com?article=123#section。"))
-+        assertEquals("https://example.com#top", AgentArticleLink.fromBareText("见 example.com#top"))
++        assertEquals("https://example.com/?article=123#section", AgentArticleLink.fromBareText("看 example.com?article=123#section。"))
++        assertEquals("https://example.com/#top", AgentArticleLink.fromBareText("见 example.com#top"))
 +        // 有 www. 前缀 / 端口 / 路径等明确网址形态时，不再卡常见顶级域白名单（www.example.museum/article 也要认）
 +        assertEquals("https://www.example.museum/article", AgentArticleLink.fromBareText("www.example.museum/article"))
 +        assertEquals("https://www.bbc.co.uk/news/world", AgentArticleLink.fromBareText("来源 www.bbc.co.uk/news/world。"))
@@ -3741,7 +3741,7 @@ index 000000000..70efd78bd
 +    }
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
-index a2c971d3a..783345b3f 100644
+index a2c971d3a..0ad066bf3 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
 @@ -56,4 +56,44 @@ class ArticleEntryTest {
@@ -3773,7 +3773,7 @@ index a2c971d3a..783345b3f 100644
 +        // #1056 审查：本地部分是 .org 的邮箱（help.org@xjtu.edu.cn）不能被当成裸链接 help.org
 +        assertEquals("help.org@xjtu.edu.cn", DeepLinkRouter.processTextTarget("help.org@xjtu.edu.cn")!!.prompt)
 +        // 裸链接带 ?/# 后缀时查询串与锚点保留；冷门顶级域 + 路径也认
-+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://example.com?article=123#section", DeepLinkRouter.processTextTarget("看 example.com?article=123#section")!!.prompt)
++        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://example.com/?article=123#section", DeepLinkRouter.processTextTarget("看 example.com?article=123#section")!!.prompt)
 +        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://www.example.museum/article", DeepLinkRouter.processTextTarget("www.example.museum/article")!!.prompt)
 +    }
 +
