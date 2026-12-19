@@ -393,7 +393,7 @@ index ea587ea58..2c488f6f3 100644
          scope.launch(Dispatchers.IO) { com.xjtu.toolbox.termreport.recordAppLaunch() }
          // 小岱「上次见还是十天前」：今天第一次回到前台时记下隔了几天
 diff --git a/app/src/main/java/com/xjtu/toolbox/MainActivity.kt b/app/src/main/java/com/xjtu/toolbox/MainActivity.kt
-index 39f8f1035..2f571fb89 100644
+index 39f8f1035..4daac9626 100644
 --- a/app/src/main/java/com/xjtu/toolbox/MainActivity.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/MainActivity.kt
 @@ -137,13 +137,13 @@ class MainActivity : AppWindowActivity() {
@@ -427,10 +427,10 @@ index 39f8f1035..2f571fb89 100644
 +    private fun resolveLaunchIntent(intent: Intent): DeepLinkRouter.DeepLinkTarget? {
 +        val data = intent.data
 +        val isWebLink = data != null && data.scheme.equals("https", ignoreCase = true)
-+        // 只有 ACTION_VIEW 的 https 链接才去问系统授权；其余（xjtu://、分享、选中文字）照旧交给路由器判定
-+        val approved = !isWebLink || (intent.action == Intent.ACTION_VIEW &&
-+            com.xjtu.toolbox.browser.readSchoolLinkGate(applicationContext, data?.host) != com.xjtu.toolbox.browser.SchoolLinkGate.NOT_APPROVED)
-+        return DeepLinkRouter.resolve(intent, schoolLinksApproved = approved)
++        // 只有 ACTION_VIEW 的 https 链接才去问系统授权；其余（xjtu://、分享、选中文字）照旧交给路由器判定。
++        // 授权状态只读一次（快照），原始链接与登录中转还原后的目标域名共用这一份（#1056 审查）。
++        if (!isWebLink || intent.action != Intent.ACTION_VIEW) return DeepLinkRouter.resolve(intent) { com.xjtu.toolbox.browser.SchoolLinkGate.UNKNOWN }
++        return DeepLinkRouter.resolve(intent, com.xjtu.toolbox.browser.readSchoolLinkGateResolver(applicationContext))
 +    }
 +
      /**
@@ -450,23 +450,25 @@ index 207a25702..6c48294ed 100644
          // `:data` 的平台缝取，Android 那份 actual 同样需要进程级 Context。
          com.xjtu.toolbox.platform.initDataPlatform(this)
 diff --git a/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt b/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
-index e21502535..dd04f5d07 100644
+index e21502535..41d56e893 100644
 --- a/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
-@@ -5,16 +5,78 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+@@ -5,16 +5,87 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  internal object AgentArticleLink {
      private val links = Regex("https?://[^\\s<>\\\"'\\u0000-\\u0020]+", RegexOption.IGNORE_CASE)
  
 +    /**
 +     * 不带协议的链接候选（#1056 审查：选中文字里只有 `mp.weixin.qq.com/s/abc` 这种不带 `https://` 的链接时，
-+     * 点「小岱」也要能按「读这篇文章」准备草稿）。只匹配「主机名以点分隔 + 可选端口 + 可选路径」的 ASCII 片段，
-+     * 前后不能贴着字母数字、`@`、`/`（排除邮箱后缀、已有协议里的片段、路径中间）。
++     * 点「小岱」也要能按「读这篇文章」准备草稿）。匹配「主机名以点分隔 + 可选端口 + 可选后缀」的 ASCII 片段：
++     * 后缀可以直接以 `/`、`?` 或 `#` 开头（`example.com?article=123#section` 这种没写 `/` 的查询串 / 锚点不能丢）。
++     * 前后不能贴着字母数字、`@`、`/`：`@` 挡在两侧，`help.org@xjtu.edu.cn` 这种邮箱的本地部分（`help.org`）与域名
++     * （`xjtu.edu.cn`）都不会被当成链接。
 +     */
 +    private val bareLinks = Regex(
-+        """(?<![A-Za-z0-9_.@/:-])([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+(?::\d{1,5})?(?:/[^\s<>"'，。；！？、）】》」』]*)?)(?![A-Za-z0-9_])""",
++        """(?<![A-Za-z0-9_.@/:-])([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+(?::\d{1,5})?(?:/[^\s<>"'，。；！？、）】》」』]*|[?#][^\s<>"'，。；！？、）】》」』]+)?)(?![A-Za-z0-9_@])""",
 +    )
 +
-+    /** 常见的网页顶级域 / 国别域；只在没有 `www.` 前缀也没有路径时用来排除 `README.md`、`main.py`、`report.pdf` 这类文件名。 */
++    /** 常见的网页顶级域 / 国别域；只用来裁决**有歧义的裸名**（没有 `www.`、端口、路径/查询/锚点）——排除 `README.md`、`main.py`、`report.pdf` 这类文件名。 */
 +    private val webTlds = setOf(
 +        "com", "cn", "org", "net", "edu", "gov", "io", "cc", "me", "tv", "co", "info", "top", "xyz",
 +        "app", "dev", "ai", "tech", "vip", "site", "online", "link", "cloud", "club", "work", "live", "life",
@@ -530,8 +532,15 @@ index e21502535..dd04f5d07 100644
 +        if (labels.size < 2) return null
 +        if (labels.any { it.isEmpty() || it.length > 63 || it.startsWith('-') || it.endsWith('-') }) return null
 +        val tld = labels.last().lowercase()
-+        if (tld.length < 2 || tld.any { !it.isLetter() } || tld !in webTlds) return null
-+        // 没有 www. 前缀、没有端口也没有路径的裸域名最容易和文件名/版本号撞车，要求顶级域在白名单里（上面已查）
++        if (tld.length < 2 || tld.any { !it.isLetter() }) return null
++        // 有歧义的裸名（没有 www. 前缀、没有端口、也没有路径/查询/锚点）最容易和文件名撞车，要求顶级域在白名单里：
++        // `README.md`、`main.py`、`report.pdf` 都不是链接。带了 www.、端口或 `/ ? #` 后缀的已经是明确的网址形态，
++        // 不再卡白名单——`www.example.museum/article` 这种冷门顶级域也要能认出来（#1056 审查）。
++        val hasPort = hostPart.contains(':')
++        val hasSuffix = candidate.any { it == '/' || it == '?' || it == '#' }
++        val hasWww = host.lowercase().startsWith("www.")
++        val ambiguous = !hasWww && !hasPort && !hasSuffix
++        if (ambiguous && tld !in webTlds) return null
 +        val url = fromUrl("https://$candidate") ?: return null
 +        if (url.substringBefore("://") != "https") return null
 +        return url
@@ -540,7 +549,7 @@ index e21502535..dd04f5d07 100644
      fun prompt(url: String): String = "请阅读这篇文章，概括主要内容和要点：\n$url"
  }
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index 1e5f859cf..8ff8beeb1 100644
+index 1e5f859cf..3bc087dea 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 @@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
@@ -633,7 +642,7 @@ index 1e5f859cf..8ff8beeb1 100644
      /** 地址还没备好（[initialUrl] 为空）：先出空白页和进度条，等 [initialUrl] 有值再加载。 */
      waiting: Boolean = false,
      /** 只允许停留的站点（scheme + host）；空 = 不限制。只查主框架导航，子资源不管。 */
-@@ -239,19 +262,29 @@ fun BrowserScreen(
+@@ -239,19 +262,33 @@ fun BrowserScreen(
  ) {
      com.xjtu.toolbox.main.PidaiAvoidWebView()
      var currentUrl by remember { mutableStateOf(initialUrl) }
@@ -651,6 +660,10 @@ index 1e5f859cf..8ff8beeb1 100644
 +    // 错误页上的「重试」已发出、还在等新页面开始加载（#1056 审查）：这段时间错误页继续盖着但按钮换成加载圈，
 +    // 否则错误页一撤、WebView 自己先露出空白/原生错误页，等新一页开始加载才盖上中文错误页，看起来就是「闪一下」
 +    var retryPending by remember { mutableStateOf(false) }
++    // 最近几次主框架开始加载的地址（onPageStarted 记录，按时间先后）。旧页面被新导航顶掉时 Chromium 会回一次
++    // 旧地址的失败回调，那时 view.url 可能还没换成新地址；拿「已经开过的导航」判旧失败比只看 view.url 可靠（#1056 审查）：
++    // 失败地址是更早开过的导航 → 过期回调，忽略；失败地址是最近开始加载的地址、或是它重定向后的新地址 → 当前失败，要报错。
++    var startedNavigationUrls by remember { mutableStateOf(listOf<String>()) }
      // 每个访问方式（直连 / WebVPN）一份 cookie 仓库：声明的站点分布在两边时逐个同步
      val allCookieClients = remember(cookieClient, extraCookieClients) {
          (listOfNotNull(cookieClient) + extraCookieClients).distinctBy { it.cookieJar }
@@ -666,7 +679,7 @@ index 1e5f859cf..8ff8beeb1 100644
          return true
      }
      if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
-@@ -286,11 +319,7 @@ fun BrowserScreen(
+@@ -286,11 +323,7 @@ fun BrowserScreen(
                      "当前系统 WebView 不支持独立网页会话，请更新后重试。"
                  }
              } else if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
@@ -679,7 +692,7 @@ index 1e5f859cf..8ff8beeb1 100644
              }
              check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
              if (policy != null) {
-@@ -383,12 +412,20 @@ fun BrowserScreen(
+@@ -383,12 +416,20 @@ fun BrowserScreen(
  
      // 进页先把统一认证的登录态补新（#1020，网站导航）：补完把新 TGC 重新注进 WebView。
      // 初始注入的那份可能早就过期了——App 各站点会话比统一认证活得久（#454、#918）。
@@ -702,7 +715,7 @@ index 1e5f859cf..8ff8beeb1 100644
              try {
                  prepare()
              } catch (e: CancellationException) {
-@@ -398,27 +435,34 @@ fun BrowserScreen(
+@@ -398,27 +439,34 @@ fun BrowserScreen(
                  Log.w(TAG, "web SSO warm-up failed: ${e.message}")
              }
              if (!storageReady) return@launch
@@ -743,7 +756,7 @@ index 1e5f859cf..8ff8beeb1 100644
          syncExtraCookies(cookieDomains)
          web.loadUrl(normalizeUrl(initialUrl))
      }
-@@ -447,7 +491,7 @@ fun BrowserScreen(
+@@ -447,7 +495,7 @@ fun BrowserScreen(
          val backend = site?.backend
          val target = campusLoadTarget(url, backend?.accessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN)
          val domains = listOfNotNull(hostOf(target))
@@ -752,7 +765,7 @@ index 1e5f859cf..8ff8beeb1 100644
          if (!syncExtraCookies(domains)) {
              isLoading = false
              com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
-@@ -535,7 +579,7 @@ fun BrowserScreen(
+@@ -535,7 +583,7 @@ fun BrowserScreen(
                                      overflow = TextOverflow.Ellipsis,
                                  )
                                  if (host.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -761,7 +774,7 @@ index 1e5f859cf..8ff8beeb1 100644
                                          Icon(
                                              Icons.Default.Lock, contentDescription = null,
                                              tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-@@ -570,7 +614,7 @@ fun BrowserScreen(
+@@ -570,7 +618,7 @@ fun BrowserScreen(
                                  onExpandedChange = { menuOpen = it },
                                  icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
                              ) {
@@ -770,7 +783,7 @@ index 1e5f859cf..8ff8beeb1 100644
                                  // 点任一项都由菜单自己先收起，再走动作
                                  option("刷新", icon = Icons.Default.Refresh) { guarded { webViewRef?.reload() } }
                                  option(
-@@ -612,13 +656,22 @@ fun BrowserScreen(
+@@ -612,13 +660,22 @@ fun BrowserScreen(
                                      }
                                      // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
                                      if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
@@ -798,16 +811,17 @@ index 1e5f859cf..8ff8beeb1 100644
                                      }
                                  }
                              }
-@@ -700,6 +753,8 @@ fun BrowserScreen(
+@@ -700,6 +757,9 @@ fun BrowserScreen(
                          override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                              super.onPageStarted(view, url, favicon)
                              isLoading = true
 +                            loadError = null
 +                            retryPending = false
++                            if (!url.isNullOrBlank()) startedNavigationUrls = (startedNavigationUrls + url).takeLast(8)
                              // 页面自己跳走了（后退、点别的链接、脚本跳转）：等补新的那次点击作废
                              cancelPendingCampusOpen()
                              url?.let {
-@@ -708,7 +763,7 @@ fun BrowserScreen(
+@@ -708,7 +768,7 @@ fun BrowserScreen(
                                  if (host == "servicewechat.com" || host?.endsWith(".servicewechat.com") == true) {
                                      com.xjtu.toolbox.platform.showBriefMessage("小程序链接请用外部浏览器打开")
                                  }
@@ -816,7 +830,7 @@ index 1e5f859cf..8ff8beeb1 100644
                                  if (!syncExtraCookies(listOfNotNull(host))) {
                                      view?.stopLoading()
                                      com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
-@@ -720,9 +775,32 @@ fun BrowserScreen(
+@@ -720,9 +780,43 @@ fun BrowserScreen(
                              view?.let { WebViewNightMode.prepare(it, url, darkState.value) }
                          }
  
@@ -832,13 +846,24 @@ index 1e5f859cf..8ff8beeb1 100644
 +                            if (!request.isForMainFrame) return
 +                            val failing = request.url?.toString().orEmpty().trim()
 +                            val current = runCatching { view.url }.getOrNull().orEmpty().trim()
-+                            // 被新导航顶掉：失败的是旧地址，当前已经换了去处（当前地址拿不到时宁可照常报错）
-+                            if (current.isNotEmpty() && current != "about:blank" && failing.isNotEmpty() && failing != current) return
++                            if (isStaleMainFrameFailure(failing, current, startedNavigationUrls)) return
 +                            val message = browserLoadErrorMessage(isMainFrame = true, errorCode = error.errorCode) ?: return
 +                            isLoading = false
 +                            retryPending = false
 +                            failedUrl = failing.takeIf { it.isNotEmpty() } ?: current.takeIf { it.isNotEmpty() }
 +                            loadError = message
++                        }
++
++                        /**
++                         * POST 结果页重载时 WebView 默认会取消重发（`dontResend.sendToTarget()`），而且不一定会再回调
++                         * onPageStarted / onReceivedError；那样错误页的「重试」会一直停在加载圈（#1056 审查）。
++                         * 这里不自动重发（可能重复提交），而是先把「重试中」状态复原，让用户看到原来的中文错误页
++                         * 并可再次点重试（reload 仍由 WebView 自己的历史语义决定是否重发）。
++                         */
++                        override fun onFormResubmission(view: WebView?, dontResend: android.os.Message?, resend: android.os.Message?) {
++                            retryPending = false
++                            isLoading = false
++                            dontResend?.sendToTarget()
 +                        }
 +
                          override fun onPageFinished(view: WebView?, url: String?) {
@@ -849,7 +874,7 @@ index 1e5f859cf..8ff8beeb1 100644
                              if (policy == null) view?.evaluateJavascript(WebBackBridge.HOOK_JS, null)
                              url?.let { currentUrl = it }
                              view?.let { WebViewNightMode.apply(it, darkState.value) }
-@@ -906,14 +984,14 @@ fun BrowserScreen(
+@@ -906,14 +1000,14 @@ fun BrowserScreen(
                          saveHttpDownload.value(url, name, userAgent)
                      }
  
@@ -867,7 +892,7 @@ index 1e5f859cf..8ff8beeb1 100644
                          syncExtraCookies(cookieDomains)
                          Log.d(TAG, "load initialUrl=${normalizedInitialUrl.redactUrl()}")
                          loadUrl(normalizedInitialUrl)
-@@ -937,11 +1015,7 @@ fun BrowserScreen(
+@@ -937,11 +1031,7 @@ fun BrowserScreen(
              )
              storageWarning?.let { message ->
                  Surface(
@@ -880,7 +905,7 @@ index 1e5f859cf..8ff8beeb1 100644
                      shape = RoundedCornerShape(14.dp),
                      color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
                  ) {
-@@ -953,6 +1027,43 @@ fun BrowserScreen(
+@@ -953,6 +1043,43 @@ fun BrowserScreen(
                      )
                  }
              }
@@ -924,10 +949,37 @@ index 1e5f859cf..8ff8beeb1 100644
          }
          top.yukonga.miuix.kmp.overlay.OverlayDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
              onDismissRequest = { confirmLeave = null }) {
-@@ -967,6 +1078,61 @@ fun BrowserScreen(
+@@ -967,6 +1094,88 @@ fun BrowserScreen(
  /** 默认按桌面版打开的站点：电子凭证平台的表单只按桌面宽度排，手机宽度下文字挤成竖排。 */
  private val DESKTOP_HOSTS = listOf("dzpz.xjtu.edu.cn")
  
++/**
++ * `onReceivedError` 里判断这次主框架失败是不是「旧页面被新导航顶掉」留下的过期回调，该忽略（#1056 审查）。
++ *
++ * @param failing 失败回调里带的请求地址
++ * @param current 回调这一刻 `WebView.url`（可能还是旧页 A，也可能已换成新页，因厂商内核而异）
++ * @param started 本次页面里按时间先后记录的主框架 `onPageStarted` 地址（最近的在后）
++ *
++ * 口径：
++ * - 失败地址就是最近一次开始加载的地址（或没记录过时等于当前地址）→ 当前失败，要报错；
++ * - 失败地址是更早开始加载过的页面（`started` 里排在最近一次之前的地址）→ 过期回调，忽略；
++ * - 失败地址从未开始加载过（如最近地址重定向到 C 后 C 失败）→ 当前失败，要报错；
++ * - 没有 `onPageStarted` 记录时退回老口径：`WebView.url` 已换成别的非空地址才当过期。
++ * 典型场景：页面 A 已显示，点向 B，B 是最近开始加载的地址而 `view.url` 仍是 A → 不忽略，出中文错误页（以前会被丢掉）。
++ */
++internal fun isStaleMainFrameFailure(failing: String, current: String, started: List<String>): Boolean {
++    val f = failing.trim()
++    if (f.isEmpty()) return false
++    val list = started.map { it.trim() }.filter { it.isNotEmpty() }
++    val active = list.lastOrNull()
++    if (active != null) {
++        if (f == active) return false
++        return f in list.dropLast(1)
++    }
++    val c = current.trim()
++    return c.isNotEmpty() && c != "about:blank" && f != c
++}
++
 +/**
 + * 「在外部浏览器打开」（#1056 审查）把 [url] 交给本应用之外的浏览器。
 + *
@@ -986,7 +1038,7 @@ index 1e5f859cf..8ff8beeb1 100644
  /** 把 viewport 改成 1280 宽；配合 useWideViewPort / loadWithOverviewMode 缩到整屏，可双指放大。 */
  private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelector('meta[name=viewport]');
  if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
-@@ -1126,9 +1292,20 @@ internal fun acceptTypesToMimeTypes(
+@@ -1126,9 +1335,20 @@ internal fun acceptTypesToMimeTypes(
  }
  
  
@@ -1011,10 +1063,10 @@ index 1e5f859cf..8ff8beeb1 100644
  }
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
 new file mode 100644
-index 000000000..d0929d771
+index 000000000..e291a7a0b
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
-@@ -0,0 +1,441 @@
+@@ -0,0 +1,456 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.content.Context
@@ -1072,15 +1124,19 @@ index 000000000..d0929d771
 + * 另一张登录页、要么带着失效的 code/ticket 回跳得到 404。把它还原成最初的校务地址（[unwrapLoginRelay]），
 + * 盒子按原地址重新走一遍自动登录即可。
 + */
-+internal fun schoolLinkTarget(raw: String?): AppRoute.Browser? {
++internal fun schoolLinkTarget(raw: String?, gateFor: (String?) -> SchoolLinkGate = { SchoolLinkGate.APPROVED }): AppRoute.Browser? {
 +    val text = raw?.trim().orEmpty()
 +    if (text.isEmpty()) return null
 +    val url = text.toHttpUrlOrNull() ?: return null
 +    if (url.scheme != "https") return null
 +    if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
 +    if (!isSchoolHost(url.host)) return null
++    // 中转还原会换掉去处（例如 login 子域 → 根域或别的子域）：还原后的目标域名也必须没有被系统明确拒绝授权，
++    // 否则只批了通配 `*.xjtu.edu.cn`、没批根域 `xjtu.edu.cn` 时，一条 login 子域上的中转链接会被改写成
++    // 根域链接并以带统一认证会话的浏览器打开（#1056 审查）。目标明确未批准就不还原，按原 URL 打开。
++    val unwrapped = unwrapLoginRelay(url.toString())?.takeIf { gateFor(it.toHttpUrlOrNull()?.host) != SchoolLinkGate.NOT_APPROVED }
 +    // external：这是从系统 / 粘贴进来的外部入口，不走 dzpz 的登录门禁，直接 WebView.loadUrl
-+    return AppRoute.Browser(unwrapLoginRelay(url.toString()) ?: text, external = true)
++    return AppRoute.Browser(unwrapped ?: text, external = true)
 +}
 +
 +/** 登录中转链最多剥几层（CAS → OAuth callbackAuthorize → 开放平台 authorizesw → 原始校务地址）。 */
@@ -1119,15 +1175,20 @@ index 000000000..d0929d771
 +    return null
 +}
 +
-+/** 这个地址是不是学校登录链的中转页（按主机 + 路径认，不看参数；用于剥壳终止与防环）。 */
++/**
++ * 这个地址是不是学校登录链的中转页（按主机 + **完整路径**精确认，不看参数；用于剥壳终止与防环）。
++ *
++ * 路径必须与真实中转端点逐段相等（大小写不敏感、容忍末尾多一个 `/`），不能用 `contains` 之类的子串匹配：
++ * 普通校务页面的路径里碰巧带着 `/cas/login`、`/login` 这类片段时，如果又带了 `service` / `redirect_uri` /
++ * `TARGET` 参数，就会被误当成中转页而改写到另一个学校地址（#1056 审查）。
++ */
 +private fun isLoginRelayUrl(url: okhttp3.HttpUrl): Boolean {
 +    val host = url.host.lowercase()
-+    val path = url.encodedPath.lowercase()
-+    return when {
-+        host == "login.xjtu.edu.cn" ->
-+            path.contains("/cas/login") || path.contains("/cas/oauth2.0/callbackauthorize") || path.contains("/cas/oauth2.0/authorize")
-+        host == "org.xjtu.edu.cn" -> path.contains("/openplatform/oauth/authoriz")
-+        host == "cas.xjtu.edu.cn" -> path.contains("/login")
++    val path = url.encodedPath.trimEnd('/').lowercase()
++    return when (host) {
++        "login.xjtu.edu.cn" -> path == "/cas/login" || path == "/cas/oauth2.0/callbackauthorize" || path == "/cas/oauth2.0/authorize"
++        "org.xjtu.edu.cn" -> path == "/openplatform/oauth/authorize" || path == "/openplatform/oauth/authorizesw"
++        "cas.xjtu.edu.cn" -> path == "/login"
 +        else -> false
 +    }
 +}
@@ -1375,12 +1436,18 @@ index 000000000..d0929d771
 +}
 +
 +/** 问系统此刻的授权状态，得出 [host] 的闸门结论；任何异常都当作读不到（[SchoolLinkGate.UNKNOWN]）。 */
-+internal fun readSchoolLinkGate(context: Context, host: String?): SchoolLinkGate {
++internal fun readSchoolLinkGate(context: Context, host: String?): SchoolLinkGate = readSchoolLinkGateResolver(context)(host)
++
++/**
++ * 读一次系统授权状态，返回「按主机查闸门」的函数（同一份快照）。学校链接解析时原始链接与还原后的目标
++ * 各要查一次，共用一次读取（#1056 审查：目标域名也必须获准）。
++ */
++internal fun readSchoolLinkGateResolver(context: Context): (String?) -> SchoolLinkGate {
 +    val state = runCatching {
 +        val manager = context.getSystemService(DomainVerificationManager::class.java) ?: return@runCatching null
 +        manager.getDomainVerificationUserState(context.packageName)
-+    }.getOrNull() ?: return SchoolLinkGate.UNKNOWN
-+    return schoolLinkGate(host, state.isLinkHandlingAllowed, state.hostToStateMap)
++    }.getOrNull() ?: return { SchoolLinkGate.UNKNOWN }
++    return { host -> schoolLinkGate(host, state.isLinkHandlingAllowed, state.hostToStateMap) }
 +}
 +
 +internal fun isSamsungManufacturer(manufacturer: String?): Boolean =
@@ -1904,14 +1971,14 @@ index 000000000..c8587ed2a
 +    }
 +}
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt b/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
-index 6d02800b1..4d80254dc 100644
+index a83ac36f1..4d80254dc 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
 @@ -179,24 +179,6 @@ private fun AppSessionContent(
          return
      }
  
--    // 匿名使用统计单独征得同意：默认未选择，不隐式开启；拒绝或允许后都记住选择，以后可在设置改动。
+-    // 匿名使用统计弹窗中「允许」默认勾选，但仍需用户确认；拒绝或允许后都记住选择，以后可在设置改动。
 -    var telemetryDecisionMade by remember {
 -        mutableStateOf(!com.xjtu.toolbox.telemetry.TelemetryRecorder.needsConsent())
 -    }
@@ -2030,7 +2097,7 @@ index bfa68e8be..5a458f9de 100644
              val context = androidx.compose.ui.platform.LocalContext.current
              val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt b/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
-index d30d4ee55..a432d3bea 100644
+index d30d4ee55..6d94c123a 100644
 --- a/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
 @@ -4,6 +4,7 @@ import android.content.Intent
@@ -2041,7 +2108,7 @@ index d30d4ee55..a432d3bea 100644
  import androidx.core.content.IntentCompat
  
  /** xjtu 深链与“用屁岱阅读”入口。 */
-@@ -26,7 +27,17 @@ object DeepLinkRouter {
+@@ -26,7 +27,26 @@ object DeepLinkRouter {
          val mimeType: String? = null,
      )
  
@@ -2053,14 +2120,23 @@ index d30d4ee55..a432d3bea 100644
 +     * 只看网址的话，用户没开启（或后来关掉）「打开支持的链接」也能被别的应用借道发起带统一认证会话的校内请求，
 +     * 补新还可能弹短信验证。所以 https 学校链接还必须是 `ACTION_VIEW`、且系统授权状态不是明确的「未批准」
 +     * （[com.xjtu.toolbox.browser.SchoolLinkGate]，读不到状态时不拦，见那里）。
++     * 登录中转页会被还原成原始校务地址（换掉去处），还原后的目标域名也走同一个闸门——见 [schoolLinkGate]。
 +     * 应用内「学校链接」页的粘贴入口不经过这里，直接 `router.open`，不受影响。
 +     * 生产代码只有 [com.xjtu.toolbox.MainActivity] 的 `resolveLaunchIntent` 一处调用，闸门在那里算好传进来。
 +     */
-+    fun resolve(intent: Intent, schoolLinksApproved: Boolean): DeepLinkTarget? {
++    fun resolve(intent: Intent, schoolLinksApproved: Boolean): DeepLinkTarget? =
++        resolve(intent) { if (schoolLinksApproved) com.xjtu.toolbox.browser.SchoolLinkGate.APPROVED else com.xjtu.toolbox.browser.SchoolLinkGate.NOT_APPROVED }
++
++    /**
++     * 同 [resolve]，但闸门是按主机查询的函数（[com.xjtu.toolbox.browser.readSchoolLinkGateResolver] 的快照）：
++     * 原始链接用它判收不收，登录中转还原后的目标域名再判一次能不能换过去（#1056 审查：只批了通配子域、没批根域时，
++     * 子域上的中转链接不能借还原把去处换成未批准的根域）。
++     */
++    fun resolve(intent: Intent, schoolLinkGate: (String?) -> com.xjtu.toolbox.browser.SchoolLinkGate): DeepLinkTarget? {
          if (intent.component?.className == PIDAI_SHARE_ALIAS && intent.action in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
              val streams = if (intent.action == Intent.ACTION_SEND_MULTIPLE)
                  IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
-@@ -41,6 +52,13 @@ object DeepLinkRouter {
+@@ -41,6 +61,13 @@ object DeepLinkRouter {
                  intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString())?.copy(mimeType = intent.type)
          }
          if (intent.component?.className == PIDAI_LINK_ALIAS) {
@@ -2074,7 +2150,7 @@ index d30d4ee55..a432d3bea 100644
              if (intent.type?.startsWith("image/", ignoreCase = true) == true) {
                  val streams = when (intent.action) {
                      Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
-@@ -56,6 +74,14 @@ object DeepLinkRouter {
+@@ -56,6 +83,14 @@ object DeepLinkRouter {
                  listOfNotNull(intent.getCharSequenceExtra(Intent.EXTRA_TEXT), item?.text, item?.uri?.toString()))
          }
          val uri: Uri = intent.data ?: return null
@@ -2083,13 +2159,13 @@ index d30d4ee55..a432d3bea 100644
 +        // 第三方 Intent 不是系统派发，也不在用户批准范围内——只认 ACTION_VIEW + 已获批准（见 resolve 重载）。
 +        // 注意顺序：上面处理分享 / 选中文字别名时已经先返回，这里不会拦到那些入口（它们不受闸门影响）。
 +        if (uri.scheme.equals("https", ignoreCase = true)) {
-+            if (intent.action != Intent.ACTION_VIEW || !schoolLinksApproved) return null
-+            return schoolLinkTarget(uri.toString())?.let { DeepLinkTarget(it) }
++            if (intent.action != Intent.ACTION_VIEW || schoolLinkGate(uri.host) == com.xjtu.toolbox.browser.SchoolLinkGate.NOT_APPROVED) return null
++            return schoolLinkTarget(uri.toString(), schoolLinkGate)?.let { DeepLinkTarget(it) }
 +        }
          if (uri.scheme != SCHEME) return null
          // 白名单与解析在 `:shared:navigation`（桌面通知点击、命令行参数同用）
          return XjtuDeepLink.parse(uri.toString())?.let { DeepLinkTarget(it.route, it.prompt) }
-@@ -86,6 +112,23 @@ object DeepLinkRouter {
+@@ -86,6 +121,23 @@ object DeepLinkRouter {
          return DeepLinkTarget(AppRoute.Agent, AgentArticleLink.prompt(url), autoSend = false)
      }
  
@@ -2193,7 +2269,7 @@ index 8640c3679..01db14a56 100644
                      if (summary.isNotBlank()) {
                          Spacer(Modifier.height(12.dp))
 diff --git a/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt b/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt
-index 8aa155bce..dda4811eb 100644
+index aaeadd745..dda4811eb 100644
 --- a/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt
 @@ -413,7 +413,6 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
@@ -2211,7 +2287,7 @@ index 8aa155bce..dda4811eb 100644
 -        if (com.xjtu.toolbox.telemetry.TelemetryRecorder.isAvailable) {
 -            SwitchPreference(
 -                title = "匿名使用统计",
--                summary = "仅上报随机安装标识、版本、平台与每日活跃，不含学号、账号或使用内容",
+-                summary = "允许时统计活跃与版本；关闭时仅上报随机标识和暂不开启状态，不计入活跃。不含学号、账号或使用内容",
 -                checked = telemetryEnabled,
 -                startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
 -                onCheckedChange = {
@@ -2230,67 +2306,102 @@ index 8aa155bce..dda4811eb 100644
 +
 diff --git a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryConsentDialog.kt b/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryConsentDialog.kt
 deleted file mode 100644
-index 3750c522c..000000000
+index e05b33a76..000000000
 --- a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryConsentDialog.kt
 +++ /dev/null
-@@ -1,51 +0,0 @@
+@@ -1,86 +0,0 @@
 -package com.xjtu.toolbox.telemetry
 -
+-import androidx.compose.foundation.layout.Arrangement
 -import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.Row
 -import androidx.compose.foundation.layout.Spacer
 -import androidx.compose.foundation.layout.fillMaxWidth
 -import androidx.compose.foundation.layout.height
 -import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableStateOf
+-import androidx.compose.runtime.remember
+-import androidx.compose.runtime.setValue
+-import androidx.compose.ui.Alignment
 -import androidx.compose.ui.Modifier
+-import androidx.compose.ui.state.ToggleableState
 -import androidx.compose.ui.unit.dp
 -import top.yukonga.miuix.kmp.basic.ButtonDefaults
+-import top.yukonga.miuix.kmp.basic.Checkbox
 -import top.yukonga.miuix.kmp.basic.Text
 -import top.yukonga.miuix.kmp.basic.TextButton
 -import top.yukonga.miuix.kmp.theme.MiuixTheme
 -import top.yukonga.miuix.kmp.window.WindowDialog
 -
 -/**
-- * 用户协议之后的单向自愿选择。点外面或返回键等同「暂不开启」，不会隐式同意；
-- * 以后可在「设置 → 数据与隐私 → 匿名使用统计」重新开启。
+- * 用户协议之后的匿名统计选择：
+- * - 「允许匿名使用统计」复选框默认勾选；用户可取消勾选后继续，也可直接点「暂不开启」；
+- * - 点外面/返回键不隐式允许，按「暂不开启」处理；
+- * - 两种选择都会生成并保存随机安装标识，用于分别统计正常活跃设备与暂不开启人数；
+- * - 只有允许后才计入活跃/版本统计，之后可在设置里随时切换，沿用同一标识迁移。
 - */
 -@Composable
 -internal fun TelemetryConsentDialog(onAllow: () -> Unit, onDecline: () -> Unit) {
+-    var allow by remember { mutableStateOf(true) }
 -    WindowDialog(
 -        show = true,
 -        title = "匿名使用统计",
--        summary = "是否允许岱宗盒子收集匿名使用统计，帮助我们了解活跃设备和版本使用情况？",
+-        summary = "帮助我们了解活跃设备和版本使用情况。是否允许岱宗盒子收集匿名使用统计？",
 -        onDismissRequest = onDecline,
 -    ) {
--        Column(Modifier.fillMaxWidth()) {
+-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
 -            Text(
--                text = "仅在你允许后上报：随机生成的安装标识、应用版本、平台，以及每个自然日的一次活跃记录。" +
--                    "不会收集学号、账号、成绩、课表、聊天或公告正文，也不使用广告或设备硬件标识。" +
--                    "可随时在「设置 → 数据与隐私」关闭，关闭后停止上报并删除服务端对应记录。",
+-                text = "允许后仅上报：随机安装标识、应用版本、平台，以及每个自然日的一次活跃记录。" +
+-                    "不会收集学号、账号、成绩、课表、聊天或公告正文，也不使用广告或设备硬件标识。",
 -                style = MiuixTheme.textStyles.body2,
 -                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
 -            )
--            Spacer(Modifier.height(14.dp))
+-            Row(
+-                modifier = Modifier.fillMaxWidth(),
+-                verticalAlignment = Alignment.CenterVertically,
+-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+-            ) {
+-                Checkbox(
+-                    state = if (allow) ToggleableState.On else ToggleableState.Off,
+-                    onClick = { allow = !allow },
+-                )
+-                Text(
+-                    text = "允许匿名使用统计（默认勾选）",
+-                    style = MiuixTheme.textStyles.body1,
+-                    color = MiuixTheme.colorScheme.onSurface,
+-                )
+-            }
+-            Text(
+-                text = "暂不开启也会生成并上报一个随机安装标识及「暂不开启」状态，仅用于统计选择人数，不会上报活跃或版本数据。" +
+-                    "之后在设置中重新开启，会沿用同一标识并转入正常统计。可随时在「设置 → 数据与隐私 → 匿名使用统计」切换。",
+-                style = MiuixTheme.textStyles.footnote1,
+-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+-            )
+-            Spacer(Modifier.height(4.dp))
 -            TextButton(
--                text = "允许匿名统计",
--                onClick = onAllow,
+-                text = if (allow) "允许并继续" else "暂不开启并继续",
+-                onClick = { if (allow) onAllow() else onDecline() },
 -                modifier = Modifier.fillMaxWidth(),
 -                colors = ButtonDefaults.textButtonColorsPrimary(),
 -            )
--            Spacer(Modifier.height(8.dp))
--            TextButton(
--                text = "暂不开启",
--                onClick = onDecline,
--                modifier = Modifier.fillMaxWidth(),
--            )
+-            if (allow) {
+-                Spacer(Modifier.height(2.dp))
+-                TextButton(
+-                    text = "暂不开启",
+-                    onClick = onDecline,
+-                    modifier = Modifier.fillMaxWidth(),
+-                )
+-            }
 -        }
 -    }
 -}
 diff --git a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryEngine.kt b/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryEngine.kt
 deleted file mode 100644
-index e5c7a2d78..000000000
+index 563e4aaa6..000000000
 --- a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryEngine.kt
 +++ /dev/null
-@@ -1,117 +0,0 @@
+@@ -1,124 +0,0 @@
 -package com.xjtu.toolbox.telemetry
 -
 -import java.util.concurrent.TimeUnit
@@ -2349,11 +2460,14 @@ index e5c7a2d78..000000000
 -    private val mutex = Mutex()
 -
 -    suspend fun onForeground(): Boolean = mutex.withLock {
--        var flushed = true
 -        if (store.isEnabled()) {
+-            // 允许统计：每个北京时间自然日最多排入一条 app_active，后台重试只清已有队列。
 -            runCatching { store.enqueueDailyActive(now()) }
--            flushed = flushLocked()
+-        } else if (store.consent() == TelemetryConsent.DISABLED && store.installId() == null) {
+-            // 旧版关闭时曾删掉 ID；升级后补建一个新的匿名标识，仅上报暂不开启状态。
+-            runCatching { store.recordDeclined(now()) }
 -        }
+-        val flushed = flushLocked()
 -        val forgotten = retryForgetsLocked()
 -        flushed && forgotten
 -    }
@@ -2368,14 +2482,17 @@ index e5c7a2d78..000000000
 -            val forgotten = retryForgetsLocked()
 -            flushed && forgotten
 -        } else {
--            val disabled = runCatching { store.disable() }.isSuccess
--            if (!disabled) return@withLock false
--            retryForgetsLocked()
+-            // 首次拒绝或关闭统计：停止活跃上报，只发一条 opt_out，之后重新开启沿用同一 ID。
+-            val recorded = runCatching { store.recordDeclined(now()) }.isSuccess
+-            if (!recorded) return@withLock false
+-            val flushed = flushLocked()
+-            val forgotten = retryForgetsLocked()
+-            flushed && forgotten
 -        }
 -    }
 -
 -    private suspend fun flushLocked(): Boolean {
--        val installId = store.installId() ?: return !store.isEnabled()
+-        val installId = store.installId() ?: return store.pendingEvents().isEmpty()
 -        val events = store.pendingEvents()
 -        if (events.isEmpty()) return true
 -        val batch = TelemetryBatch(
@@ -2392,6 +2509,7 @@ index e5c7a2d78..000000000
 -        return accepted && runCatching { store.removeEvents(events.map { it.id }.toSet()) }.getOrDefault(false)
 -    }
 -
+-    /** 仅用于升级前旧版本已经发出过的彻底删除请求；新版暂不开启走队列里的 opt_out。 */
 -    private suspend fun retryForgetsLocked(): Boolean {
 -        var allDone = true
 -        for (id in store.pendingForgets()) {
@@ -2410,23 +2528,27 @@ index e5c7a2d78..000000000
 -}
 diff --git a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryModels.kt b/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryModels.kt
 deleted file mode 100644
-index d46fc24fe..000000000
+index 983b980ad..000000000
 --- a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryModels.kt
 +++ /dev/null
-@@ -1,69 +0,0 @@
+@@ -1,73 +0,0 @@
 -package com.xjtu.toolbox.telemetry
 -
 -import kotlinx.serialization.SerialName
 -import kotlinx.serialization.Serializable
 -
 -internal const val TELEMETRY_EVENT_APP_ACTIVE = "app_active"
+-internal const val TELEMETRY_EVENT_OPT_OUT = "opt_out"
 -internal const val TELEMETRY_PLATFORM_ANDROID = "android"
 -
 -/**
 - * 第一方遥测的最小线上协议（v1）。
 - *
 - * 只承载事件名、发生时间和白名单属性；不包含账号、学号、设备型号或任何使用内容。
-- * 服务端只接收 app_active，按北京时间自然日和匿名安装 ID 去重。
+- * 阶段 1 只接收：
+- * - app_active：已允许统计的安装每天一条活跃，按北京时间自然日和安装 ID 去重；
+- * - opt_out：选择「暂不开启」或关闭统计时的一条状态声明，不带业务属性，不计入活跃。
+- * 服务端由 app_active/opt_out 维护同一安装 ID 的当前同意状态；之后重新允许沿用同一 ID。
 - */
 -@Serializable
 -internal data class TelemetryEvent(
@@ -2485,10 +2607,10 @@ index d46fc24fe..000000000
 -}
 diff --git a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryRecorder.kt b/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryRecorder.kt
 deleted file mode 100644
-index 1f4c1080c..000000000
+index 22d901094..000000000
 --- a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryRecorder.kt
 +++ /dev/null
-@@ -1,117 +0,0 @@
+@@ -1,118 +0,0 @@
 -package com.xjtu.toolbox.telemetry
 -
 -import android.content.Context
@@ -2502,8 +2624,9 @@ index 1f4c1080c..000000000
 -/**
 - * Android 宿主的阶段 1 遥测入口：只上报每个自然日的一条活跃事件及版本信息。
 - *
-- * - 默认未选择：不生成安装 ID、不排事件、不发请求。
-- * - 用户明确允许后才启用，可在设置 → 数据与隐私里随时关闭。
+- * - 默认未选择：不生成安装 ID、不排事件、不发请求；弹窗中「允许」默认勾选，仍需用户确认。
+- * - 允许后上报每日活跃与版本；暂不开启或之后关闭时只上报同一匿名 ID 的 opt_out 状态。
+- * - 之后重新开启沿用同一 ID 并恢复正常统计；可在设置 → 数据与隐私里随时切换。
 - * - 普通本地 debug 构建不上报；CI 发布的 Dev 预览包（debug + 预览后缀）标 dev，
 - *   release 变体的预览包标 beta，正式版标 release。每种渠道都必须用户明确同意后才启用。
 - * - 所有网络失败都被吞掉并留在本机队列，绝不影响启动、公告或反馈。
@@ -2557,7 +2680,7 @@ index 1f4c1080c..000000000
 -    }
 -
 -    /**
--     * 首启提示按钮或设置开关调用。关闭时立即清空本地队列与 ID，并请求服务端删除旧 ID 的记录。
+-     * 首启提示按钮或设置开关调用。关闭时丢弃未发活跃事件、保留同一匿名 ID，并请求服务端记为暂不开启。
 -     * 该入口内部异步执行，不让磁盘或网络阻塞界面；UI 的开关状态由用户选择直接驱动。
 -     */
 -    fun setEnabled(enabled: Boolean) {
@@ -2570,7 +2693,7 @@ index 1f4c1080c..000000000
 -        }
 -    }
 -
--    /** AppForeground.onStart 调用：当天第一次前台排入 app_active，并尝试发送待发队列/删除请求。 */
+-    /** AppForeground.onStart 调用：允许时每日排入 app_active；任何状态都重试待发 opt_out/旧版删除请求。 */
 -    fun onAppForeground() {
 -        if (!isAvailable) return
 -        val target = engine ?: return
@@ -2583,7 +2706,7 @@ index 1f4c1080c..000000000
 -
 -    /**
 -     * 失败后仅在本次进程存活期间做有限指数退避：30s、60s、120s、240s。
--     * 全部失败也没关系，队列/删除请求已落盘，下次进程启动或回到前台继续重试。
+-     * 全部失败也没关系，队列/旧版删除请求已落盘，下次进程启动或回到前台继续重试。
 -     */
 -    @Synchronized
 -    private fun handleAttempt(ok: Boolean) {
@@ -2608,10 +2731,10 @@ index 1f4c1080c..000000000
 -}
 diff --git a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryStore.kt b/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryStore.kt
 deleted file mode 100644
-index 218fcb816..000000000
+index 20f3146f9..000000000
 --- a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryStore.kt
 +++ /dev/null
-@@ -1,148 +0,0 @@
+@@ -1,173 +0,0 @@
 -package com.xjtu.toolbox.telemetry
 -
 -import android.content.SharedPreferences
@@ -2655,10 +2778,13 @@ index 218fcb816..000000000
 -    Instant.ofEpochMilli(epochMs).atOffset(BEIJING_OFFSET).toLocalDate().toString()
 -
 -/**
-- * 遥测在本机的全部状态：是否同意、匿名安装 ID、未发送事件队列、尚未完成的删除请求。
+- * 遥测在本机的全部状态：是否允许正常统计、匿名安装 ID、未发送事件队列、旧版遗留的删除请求。
 - *
 - * 存在单独的 `telemetry` SharedPreferences 中，云备份和设备迁移规则必须排除该文件。
-- * 退出开关会立即清空 ID 与队列，只留下尚未发成功的删除请求，待下次有机会再尽力送达。
+- * 安装 ID 在允许和暂不开启之间保持不变：
+- * - 允许：只排入每自然日一条 app_active；
+- * - 暂不开启/关闭：丢弃未发的活跃事件，改为排队一条 opt_out，停止活跃与版本统计；
+- * - 之后重新开启：沿用同一 ID 排入 app_active，由服务端把状态从 declined 转回 active。
 - */
 -internal class TelemetryStore(
 -    private val prefs: SharedPreferences,
@@ -2685,10 +2811,15 @@ index 218fcb816..000000000
 -        }
 -    }
 -
--    /** 首次同意或再次开启：分配新的安装 ID，之前的事件和当日去重状态全部作废。 */
+-    /**
+-     * 允许统计或重新开启：已有安装 ID 必须沿用，不能把同一人重新算成一个新安装。
+-     * 首次允许才生成随机 ID；未发送的 opt_out 和旧活跃事件一并作废，从当前这次允许重新开始。
+-     */
 -    fun enable() {
 -        if (isEnabled() && installId() != null) return
--        val id = newId().also { require(INSTALL_ID_RE.matches(it)) { "遥测安装 ID 格式不合法" } }
+-        val id = installId() ?: newId().also {
+-            require(INSTALL_ID_RE.matches(it)) { "遥测安装 ID 格式不合法" }
+-        }
 -        check(
 -            prefs.edit()
 -                .putString(KEY_CONSENT, TelemetryConsent.ENABLED.wireValue)
@@ -2700,21 +2831,38 @@ index 218fcb816..000000000
 -    }
 -
 -    /**
--     * 用户关闭：停止上报、清空本机事件和安装 ID；返回旧 ID 供立刻请求服务端删除。
--     * 旧 ID 另外存入 pending_forgets，即使本次断网也能在后续启动继续重试。
+-     * 首次暂不开启或从开启切到暂不开启。
+-     *
+-     * - 生成/沿用独立随机安装 ID 并保留在本机，后续重新开启必须复用；
+-     * - 丢弃所有未发送的 app_active，绝不在拒绝后补发活跃；
+-     * - 只排队一条 opt_out，带当前版本/渠道的随机事件 ID，服务端据此计当前暂不开启人数；
+-     * - 已处于暂不开启（旧版未上报或本次请求尚未成功）时保持原队列，不重复重建/刷新事件。
+-     *
+-     * 说明：这里不再调用彻底删除接口；用户主动暂不开启需要保留匿名 ID 来区分并计数这个人。
 -     */
--    fun disable(): String? {
--        val oldId = installId()?.takeIf { isEnabled() }
--        val pending = prefs.getStringSet(KEY_PENDING_FORGETS, null).orEmpty().toMutableSet()
--        if (oldId != null) pending += oldId
--        val editor = prefs.edit()
--            .putString(KEY_CONSENT, TelemetryConsent.DISABLED.wireValue)
--            .remove(KEY_INSTALL_ID)
--            .remove(KEY_EVENTS)
--            .remove(KEY_LAST_QUEUED_DAY)
--        if (pending.isEmpty()) editor.remove(KEY_PENDING_FORGETS) else editor.putStringSet(KEY_PENDING_FORGETS, pending)
--        check(editor.commit()) { "遥测设置写入失败" }
--        return oldId
+-    fun recordDeclined(
+-        occurredAtMs: Long = now(),
+-        eventId: String = randomTelemetryId(),
+-    ): Boolean {
+-        if (consent() == TelemetryConsent.DISABLED && installId() != null) return false
+-        require(EVENT_ID_RE.matches(eventId)) { "遥测事件 ID 格式不合法" }
+-        val id = installId() ?: newId().also {
+-            require(INSTALL_ID_RE.matches(it)) { "遥测安装 ID 格式不合法" }
+-        }
+-        val event = TelemetryEvent(
+-            id = eventId,
+-            name = TELEMETRY_EVENT_OPT_OUT,
+-            occurredAt = Instant.ofEpochMilli(occurredAtMs).toString(),
+-        )
+-        check(
+-            prefs.edit()
+-                .putString(KEY_CONSENT, TelemetryConsent.DISABLED.wireValue)
+-                .putString(KEY_INSTALL_ID, id)
+-                .putString(KEY_EVENTS, telemetryJson.encodeToString(listOf(event)))
+-                .remove(KEY_LAST_QUEUED_DAY)
+-                .commit()
+-        ) { "遥测设置写入失败" }
+-        return true
 -    }
 -
 -    /**
@@ -2902,10 +3050,10 @@ index 4828faf9f..446c84d33 100644
      </device-transfer>
  </data-extraction-rules>
 diff --git a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt b/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
-index 5ed449185..4f6a8c196 100644
+index 5ed449185..b10002856 100644
 --- a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
-@@ -22,4 +22,43 @@ class AgentArticleLinkTest {
+@@ -22,4 +22,61 @@ class AgentArticleLinkTest {
          listOf(null, "", "文章标题", "file:///sdcard/a.html", "javascript:alert(1)", "content://provider/article", "xjtu://agent?q=hello")
              .forEach { assertNull(AgentArticleLink.fromUrl(it)); assertNull(AgentArticleLink.fromText(it)) }
      }
@@ -2932,6 +3080,24 @@ index 5ed449185..4f6a8c196 100644
 +        assertEquals("https://example.com:8443/path", AgentArticleLink.fromBareText("内网 example.com:8443/path"))
 +        // 带协议的链接不走这里（由 fromText 负责）
 +        assertNull(AgentArticleLink.fromBareText("看看 https://mp.weixin.qq.com/s/abc"))
++    }
++
++    @Test fun bareLinkKeepsQueryAndFragmentWithoutSlashAndAcceptsRareTldsWithClearShape() {
++        // #1056 审查：主机后面直接跟 ? / #（没写 /）时，查询串和锚点不能丢
++        assertEquals("https://example.com?article=123#section", AgentArticleLink.fromBareText("看 example.com?article=123#section。"))
++        assertEquals("https://example.com#top", AgentArticleLink.fromBareText("见 example.com#top"))
++        // 有 www. 前缀 / 端口 / 路径等明确网址形态时，不再卡常见顶级域白名单（www.example.museum/article 也要认）
++        assertEquals("https://www.example.museum/article", AgentArticleLink.fromBareText("www.example.museum/article"))
++        assertEquals("https://www.bbc.co.uk/news/world", AgentArticleLink.fromBareText("来源 www.bbc.co.uk/news/world。"))
++        assertEquals("https://example.museum/collection/1", AgentArticleLink.fromBareText("展品 example.museum/collection/1"))
++        // 仍有歧义的裸名（无 www./端口/后缀）继续用白名单挡文件名
++        assertNull(AgentArticleLink.fromBareText("README.md"))
++        assertNull(AgentArticleLink.fromBareText("report.pdf"))
++        assertNull(AgentArticleLink.fromBareText("main.py"))
++        // 邮件地址两边的候选都不能被当成链接：本地部分（help.org）与域名（xjtu.edu.cn）都不行
++        assertNull(AgentArticleLink.fromBareText("help.org@xjtu.edu.cn"))
++        assertNull(AgentArticleLink.fromBareText("xjtu@mail.xjtu.edu.cn"))
++        assertNull(AgentArticleLink.fromBareText("first.last@example.com"))
 +    }
 +
 +    @Test fun bareLinkDetectionRejectsPlainTextFilesEmailsAndNumbers() {
@@ -3082,10 +3248,10 @@ index 000000000..2d6445bd6
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
 new file mode 100644
-index 000000000..fa09868fa
+index 000000000..70efd78bd
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
-@@ -0,0 +1,409 @@
+@@ -0,0 +1,488 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.content.Intent
@@ -3200,6 +3366,85 @@ index 000000000..fa09868fa
 +        val org = "https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=https%3A%2F%2Fjwxt.xjtu.edu.cn%2Fcjcx"
 +        val roundTrip = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode(org, "UTF-8")
 +        assertEquals("https://jwxt.xjtu.edu.cn/cjcx", unwrapLoginRelay(roundTrip))
++    }
++    // ── 中转还原必须尊重目标域名的系统授权（#1056 审查：只批了通配子域、根域被明确拒绝时不能借还原换到根域） ──
++
++    @Test fun relayRewriteIsNotAllowedToAnExplicitlyUnapprovedDestination() {
++        val wildcardApproved = mapOf("xjtu.edu.cn" to 0, "*.xjtu.edu.cn" to 1)
++        val gate: (String?) -> SchoolLinkGate = { host -> schoolLinkGate(host, true, wildcardApproved) }
++        // 原始链接在已批准的子域上：接受
++        val relay = "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fjwxt.xjtu.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do"
++        assertEquals(SchoolLinkGate.APPROVED, gate("login.xjtu.edu.cn"))
++        // 还原目标 jwxt.xjtu.edu.cn 仍是通配批准的 → 还原
++        val sub = schoolLinkTarget(relay, gate)!!
++        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", sub.url)
++        // 还原目标是根域 xjtu.edu.cn（明确未批准）→ 不还原，按原 URL 打开
++        val toRoot = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://xjtu.edu.cn/portal", "UTF-8")
++        val kept = schoolLinkTarget(toRoot, gate)!!
++        assertEquals(toRoot, kept.url)
++        assertTrue(kept.external)
++        // 没传闸门（默认）时行为与以前一致：照常还原
++        assertEquals("https://xjtu.edu.cn/portal", schoolLinkTarget(toRoot)?.url)
++        // 读不到状态（UNKNOWN）时也不拦
++        val unknown: (String?) -> SchoolLinkGate = { SchoolLinkGate.UNKNOWN }
++        assertEquals("https://xjtu.edu.cn/portal", schoolLinkTarget(toRoot, unknown)?.url)
++        // 自定义闸门按主机判：目标域名被明确拒绝时同样不还原（不只是根域，任何目标主机都受同一闸门约束）
++        val denyYwtb = { h: String? -> if (h == "ywtb.xjtu.edu.cn") SchoolLinkGate.NOT_APPROVED else SchoolLinkGate.APPROVED }
++        val toDenied = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://ywtb.xjtu.edu.cn/main.html", "UTF-8")
++        assertEquals(toDenied, schoolLinkTarget(toDenied, denyYwtb)?.url)
++        assertEquals("https://ywtb.xjtu.edu.cn/main.html", schoolLinkTarget(toDenied, { SchoolLinkGate.APPROVED })?.url)
++    }
++
++    @Test fun relayPathsMustMatchExactlyNotBySubstring() {
++        // 真实中转端点（大小写不敏感、容忍末尾斜杠）照常还原
++        assertEquals("https://jwxt.xjtu.edu.cn/x",
++            unwrapLoginRelay("https://LOGIN.XJTU.EDU.CN/cas/login/?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/x", "UTF-8")))
++        assertEquals("https://jwxt.xjtu.edu.cn/x",
++            unwrapLoginRelay("https://org.xjtu.edu.cn/openplatform/oauth/authorizesw/?redirect_uri=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/x", "UTF-8")))
++        // 只是路径里带着中转片段的普通校务页：不能当成中转页改写到别的地址
++        val target = java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/elsewhere", "UTF-8")
++        listOf(
++            "https://login.xjtu.edu.cn/cas/login/help?service=$target",
++            "https://login.xjtu.edu.cn/cas/loginHistory?service=$target",
++            "https://login.xjtu.edu.cn/cas/oauth2.0/authorize/extra?redirect_uri=$target",
++            "https://login.xjtu.edu.cn/cas/oauth2.0/callbackAuthorizeNotes?redirect_uri=$target",
++            "https://org.xjtu.edu.cn/openplatform/oauth/authorizeHelp?redirectUri=$target",
++            "https://org.xjtu.edu.cn/openplatform/oauth/authorizesw-docs?redirect_uri=$target",
++            "https://cas.xjtu.edu.cn/login/help?TARGET=$target",
++            "https://cas.xjtu.edu.cn/loginhelp?TARGET=$target",
++        ).forEach { url ->
++            assertNull(url, unwrapLoginRelay(url))
++            assertEquals(url, schoolLinkTarget(url)?.url)
++        }
++        // 其它主机上即使路径一模一样也不算（只认这三个学校认证主机）
++        assertNull(unwrapLoginRelay("https://jwxt.xjtu.edu.cn/cas/login?service=$target"))
++        assertNull(unwrapLoginRelay("https://example.com/openplatform/oauth/authorize?redirectUri=$target"))
++    }
++
++    // ── 旧页面失败回调的判定（#1056 审查：从 A 点向 B 失败时 view.url 可能仍是 A） ──
++
++    @Test fun staleMainFrameFailureIsDecidedByStartedNavigations() {
++        val a = "https://jwxt.xjtu.edu.cn/a"
++        val b = "https://jwxt.xjtu.edu.cn/b"
++        val c = "https://jwxt.xjtu.edu.cn/c"
++        // 首载 B 失败：view.url 可能为空或 about:blank 或 B → 都要报错
++        assertFalse(isStaleMainFrameFailure(b, "", listOf(b)))
++        assertFalse(isStaleMainFrameFailure(b, "about:blank", listOf(b)))
++        assertFalse(isStaleMainFrameFailure(b, b, listOf(b)))
++        // 页面 A 已显示，点向 B 失败而 view.url 仍是 A：B 是最近开始加载的地址 → 不是过期回调，要出中文错误页
++        assertFalse(isStaleMainFrameFailure(b, a, listOf(a, b)))
++        // A 被 B 顶掉后，A 的失败回调晚到（failing = A，最近开始加载的是 B）→ 过期，忽略
++        assertTrue(isStaleMainFrameFailure(a, b, listOf(a, b)))
++        assertTrue(isStaleMainFrameFailure(a, a, listOf(a, b)))
++        // 最近开始加载的地址 B 重定向到 C 后 C 失败：C 从未开始加载过 → 当前失败，要报错
++        assertFalse(isStaleMainFrameFailure(c, b, listOf(a, b)))
++        // 没有 onPageStarted 记录时退回老口径：当前地址已换成别的非空地址才忽略
++        assertTrue(isStaleMainFrameFailure(a, b, emptyList()))
++        assertFalse(isStaleMainFrameFailure(b, b, emptyList()))
++        assertFalse(isStaleMainFrameFailure(b, "", emptyList()))
++        assertFalse(isStaleMainFrameFailure(b, "about:blank", emptyList()))
++        // 空失败地址不当作过期
++        assertFalse(isStaleMainFrameFailure("", b, listOf(a, b)))
 +    }
 +    // ── 输入框解析 ──
 +
@@ -3496,10 +3741,10 @@ index 000000000..fa09868fa
 +    }
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
-index a2c971d3a..23532d366 100644
+index a2c971d3a..783345b3f 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
-@@ -56,4 +56,39 @@ class ArticleEntryTest {
+@@ -56,4 +56,44 @@ class ArticleEntryTest {
          assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_VIEW, "file:///a.html"))
          assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_SEND, null, listOf("只有标题")))
      }
@@ -3525,6 +3770,11 @@ index a2c971d3a..23532d366 100644
 +        // 裸的是纯文字 / 文件名 / 邮箱时仍原样填入，不误判成链接
 +        assertEquals("README.md 和 main.py", DeepLinkRouter.processTextTarget("README.md 和 main.py")!!.prompt)
 +        assertEquals("xjtu@mail.xjtu.edu.cn", DeepLinkRouter.processTextTarget("xjtu@mail.xjtu.edu.cn")!!.prompt)
++        // #1056 审查：本地部分是 .org 的邮箱（help.org@xjtu.edu.cn）不能被当成裸链接 help.org
++        assertEquals("help.org@xjtu.edu.cn", DeepLinkRouter.processTextTarget("help.org@xjtu.edu.cn")!!.prompt)
++        // 裸链接带 ?/# 后缀时查询串与锚点保留；冷门顶级域 + 路径也认
++        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://example.com?article=123#section", DeepLinkRouter.processTextTarget("看 example.com?article=123#section")!!.prompt)
++        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://www.example.museum/article", DeepLinkRouter.processTextTarget("www.example.museum/article")!!.prompt)
 +    }
 +
 +    @Test fun selectedTextWithoutLinkIsFilledAsDraftOnly() {
@@ -3645,7 +3895,7 @@ index 000000000..fdf8967bf
 +    }
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
-index 630588df4..aac918572 100644
+index 630588df4..39bdf89bb 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 @@ -6,6 +6,7 @@ import android.net.Uri
@@ -3656,7 +3906,7 @@ index 630588df4..aac918572 100644
  import org.junit.Assert.assertNull
  import org.junit.Assert.assertTrue
  import org.junit.Test
-@@ -54,11 +55,91 @@ class ExternalEntrySecurityTest {
+@@ -54,11 +55,112 @@ class ExternalEntrySecurityTest {
                      "&body=%E7%82%B9%E5%87%BB%E9%A2%86%E5%8F%96&url=https://evil.example",
              ),
          )
@@ -3727,6 +3977,27 @@ index 630588df4..aac918572 100644
 +            putExtra(Intent.EXTRA_PROCESS_TEXT, "明天开会")
 +        }
 +        assertEquals("明天开会", DeepLinkRouter.resolve(processText, schoolLinksApproved = false)?.prompt)
++    }
++
++    @Test
++    fun `登录中转链接还原后的目标域名也走同一个授权闸门`() {
++        val relay = Uri.parse("https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", "UTF-8"))
++        val view = Intent(Intent.ACTION_VIEW, relay)
++        // 只批了通配子域、根域被明确拒绝：原始 login 子域放行，还原目标 jwxt 仍是通配批准的子域 → 还原后打开
++        val wildcardOnly = mapOf("xjtu.edu.cn" to 0, "*.xjtu.edu.cn" to 1)
++        val subGate = { host: String? -> com.xjtu.toolbox.browser.schoolLinkGate(host, true, wildcardOnly) }
++        val opened = DeepLinkRouter.resolve(view, subGate)!!.route as AppRoute.Browser
++        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", opened.url)
++        assertTrue(opened.external)
++        // 原始链接所在子域已获准、但还原目标是根域且根域被明确拒绝：不还原，按原 URL 打开（不借还原换到未批准的根域）
++        val toRoot = Uri.parse("https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://xjtu.edu.cn/portal", "UTF-8"))
++        val kept = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, toRoot), subGate)!!.route as AppRoute.Browser
++        assertEquals(toRoot.toString(), kept.url)
++        // 原始链接所在域名本身被明确拒绝：整个不接（连还原都不做）
++        assertNull(DeepLinkRouter.resolve(view) { _: String? -> com.xjtu.toolbox.browser.SchoolLinkGate.NOT_APPROVED })
++        // 读不到状态：不拦，照常还原
++        val unknown = DeepLinkRouter.resolve(view) { _: String? -> com.xjtu.toolbox.browser.SchoolLinkGate.UNKNOWN }!!.route as AppRoute.Browser
++        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", unknown.url)
 +    }
 +
 +    @Test
@@ -3910,10 +4181,10 @@ index db9814adc..7ad37d419 100644
  }
 diff --git a/app/src/test/java/com/xjtu/toolbox/telemetry/TelemetryTest.kt b/app/src/test/java/com/xjtu/toolbox/telemetry/TelemetryTest.kt
 deleted file mode 100644
-index f89c45b7a..000000000
+index 2db7ff165..000000000
 --- a/app/src/test/java/com/xjtu/toolbox/telemetry/TelemetryTest.kt
 +++ /dev/null
-@@ -1,245 +0,0 @@
+@@ -1,360 +0,0 @@
 -package com.xjtu.toolbox.telemetry
 -
 -import android.app.Application
@@ -3926,8 +4197,6 @@ index f89c45b7a..000000000
 -import kotlinx.serialization.json.Json
 -import org.junit.Assert.assertEquals
 -import org.junit.Assert.assertFalse
--import org.junit.Assert.assertNotEquals
--import org.junit.Assert.assertNotNull
 -import org.junit.Assert.assertNull
 -import org.junit.Assert.assertTrue
 -import org.junit.Test
@@ -4079,50 +4348,164 @@ index f89c45b7a..000000000
 -    }
 -
 -    @Test
--    fun disablingStopsCollectionClearsQueueAndRetriesForgetWithSameId() = runBlocking {
+-    fun decliningCreatesIdentifierQueuesOnlyOptOutAndKeepsItAcrossRestart() = runBlocking {
 -        val prefs = freshPrefs()
--        val store = TelemetryStore(prefs, newId = { idA }, now = { dayOne })
+-        var generated = 0
+-        val store = TelemetryStore(prefs, newId = { generated += 1; idA }, now = { dayOne })
 -        val transport = FakeTransport()
 -        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { dayOne })
--        assertTrue(engine.setEnabled(true))
--        assertEquals(1, transport.events.size)
 -
--        transport.forgetOk = false
--        assertFalse(engine.setEnabled(false))
--        assertFalse(store.isEnabled())
--        assertNull(store.installId())
--        assertTrue(store.pendingEvents().isEmpty())
--        assertEquals(setOf(idA), store.pendingForgets())
--        assertEquals(idA, transport.lastForget().installId)
--
--        // 关闭后冷启动只重试删除，不再排入/上报任何活跃事件。
--        val eventRequestsBefore = transport.events.size
--        transport.forgetOk = true
--        assertTrue(engine.onForeground())
--        assertEquals(eventRequestsBefore, transport.events.size)
--        assertTrue(store.pendingForgets().isEmpty())
--        assertEquals(2, transport.forgets.size)
--        assertEquals(idA, transport.lastForget().installId)
+-        // 暂不开启也生成独立随机 ID，但只上报 opt_out，不产生 app_active，也不调用彻底删除。
+-        assertTrue(engine.setEnabled(false))
+-        assertEquals(1, generated)
 -        assertEquals(TelemetryConsent.DISABLED, store.consent())
+-        assertEquals(idA, store.installId())
+-        assertTrue(store.pendingEvents().isEmpty())
+-        val optedOut = transport.lastBatch()
+-        assertEquals(idA, optedOut.installId)
+-        assertEquals("6.6.8", optedOut.versionName)
+-        assertEquals(111, optedOut.versionCode)
+-        assertEquals("release", optedOut.channel)
+-        assertEquals("opt_out", optedOut.events.single().name)
+-        assertEquals("2026-12-19T03:00:00Z", optedOut.events.single().occurredAt)
+-        assertTrue(optedOut.events.single().props.isEmpty())
+-        assertTrue(transport.forgets.isEmpty())
+-        assertTrue(store.pendingForgets().isEmpty())
+-
+-        // 模拟重启后仍保持暂不开启和同一 ID，不重复上报状态，更不会变回活跃统计。
+-        val reopened = TelemetryStore(prefs, newId = { idB }, now = { dayTwo })
+-        val reopenedTransport = FakeTransport()
+-        val reopenedEngine = TelemetryEngine(
+-            reopened, reopenedTransport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { dayTwo },
+-        )
+-        assertTrue(reopenedEngine.onForeground())
+-        assertEquals(TelemetryConsent.DISABLED, reopened.consent())
+-        assertEquals(idA, reopened.installId())
+-        assertTrue(reopenedTransport.events.isEmpty())
+-        assertTrue(reopenedTransport.forgets.isEmpty())
+-        assertTrue(reopenedEngine.setEnabled(false))
+-        assertTrue(reopenedTransport.events.isEmpty())
 -    }
 -
 -    @Test
--    fun turningBackOnAllocatesANewIdAfterPreviousOptOut() = runBlocking {
+-    fun failedOptOutIsRetriedWhileDeclinedWithoutCreatingActiveData() = runBlocking {
+-        val prefs = freshPrefs()
+-        var nowMs = dayOne
+-        val store = TelemetryStore(prefs, newId = { idA }, now = { nowMs })
+-        val transport = FakeTransport()
+-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { nowMs })
+-
+-        transport.eventsOk = false
+-        assertFalse(engine.setEnabled(false))
+-        assertEquals(TelemetryConsent.DISABLED, store.consent())
+-        assertEquals("opt_out", store.pendingEvents().single().name)
+-        assertEquals(1, transport.events.size)
+-
+-        transport.eventsOk = true
+-        nowMs = dayTwo
+-        assertTrue(engine.onForeground())
+-        assertEquals(2, transport.events.size)
+-        val retried = transport.lastBatch()
+-        assertEquals(idA, retried.installId)
+-        assertEquals("opt_out", retried.events.single().name)
+-        assertEquals("2026-12-19T03:00:00Z", retried.events.single().occurredAt)
+-        assertTrue(store.pendingEvents().isEmpty())
+-
+-        // 即使到了第二天，暂不开启状态也不会排入 app_active。
+-        nowMs = dayTwo + 3_600_000
+-        assertTrue(engine.onForeground())
+-        assertEquals(2, transport.events.size)
+-        assertTrue(transport.events.none { it.contains("app_active") })
+-    }
+-
+-    @Test
+-    fun turningBackOnReusesSameIdentifierAndSupersedesUnsentOptOut() = runBlocking {
 -        val prefs = freshPrefs()
 -        val ids = ArrayDeque(listOf(idA, idB))
--        val store = TelemetryStore(prefs, newId = { ids.removeFirst() }, now = { dayOne })
+-        var nowMs = dayOne
+-        var generated = 0
+-        val store = TelemetryStore(prefs, newId = { generated += 1; ids.removeFirst() }, now = { nowMs })
 -        val transport = FakeTransport()
--        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { dayOne })
+-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { nowMs })
 -
+-        // 首次允许：生成唯一 ID 并上报正常活跃。
 -        assertTrue(engine.setEnabled(true))
 -        assertEquals(idA, store.installId())
--        assertTrue(engine.setEnabled(false))
--        assertTrue(store.pendingForgets().isEmpty())
+-        assertEquals("app_active", transport.lastBatch().events.single().name)
+-        assertEquals(1, generated)
+-
+-        // 后来关闭但网络失败：本地已切为暂不开启，队列里只有 opt_out；重新允许覆盖掉这条未发 opt_out。
+-        nowMs = dayOne + 120_000
+-        transport.eventsOk = false
+-        assertFalse(engine.setEnabled(false))
+-        assertEquals("opt_out", store.pendingEvents().single().name)
+-        transport.eventsOk = true
+-        nowMs = dayOne + 240_000
 -        assertTrue(engine.setEnabled(true))
--        assertEquals(idB, store.installId())
--        assertNotEquals(idA, store.installId())
--        assertEquals(idB, transport.lastBatch().installId)
--        assertNotNull(store.consent())
+-        assertEquals(idA, store.installId())
+-        assertEquals(1, generated)
+-        assertEquals(TelemetryConsent.ENABLED, store.consent())
+-        val resumed = transport.lastBatch()
+-        assertEquals(idA, resumed.installId)
+-        assertEquals("app_active", resumed.events.single().name)
+-        assertEquals("2026-12-19T03:04:00Z", resumed.events.single().occurredAt)
+-        assertTrue(store.pendingEvents().isEmpty())
+-        assertTrue(transport.forgets.isEmpty())
+-    }
+-
+-    @Test
+-    fun turningOffAfterActiveDropsUnsentActiveEventsAndReportsOnlyOptOutForSameId() = runBlocking {
+-        val prefs = freshPrefs()
+-        var nowMs = dayOne
+-        val store = TelemetryStore(prefs, newId = { idA }, now = { nowMs })
+-        val transport = FakeTransport()
+-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { nowMs })
+-
+-        assertTrue(engine.setEnabled(true))
+-        assertEquals(1, transport.events.size)
+-        // 第二天有一次尚未发出去的 app_active 积压，此时用户关闭：它不能被当作 opt_out 的批次发出去。
+-        nowMs = dayTwo
+-        transport.eventsOk = false
+-        assertFalse(engine.onForeground())
+-        assertEquals("app_active", store.pendingEvents().single().name)
+-        transport.eventsOk = true
+-        nowMs = dayTwo + 12_000
+-        assertTrue(engine.setEnabled(false))
+-        assertEquals(TelemetryConsent.DISABLED, store.consent())
+-        assertEquals(idA, store.installId())
+-        val declined = transport.lastBatch()
+-        assertEquals(idA, declined.installId)
+-        assertEquals("opt_out", declined.events.single().name)
+-        assertEquals(Instant.ofEpochMilli(nowMs).toString(), declined.events.single().occurredAt)
+-        assertEquals(3, transport.events.size)
+-        assertTrue(transport.events.last().contains("opt_out"))
+-        assertFalse(transport.events.last().contains("app_active"))
+-        assertTrue(store.pendingEvents().isEmpty())
+-        assertTrue(transport.forgets.isEmpty())
+-    }
+-
+-    @Test
+-    fun legacyDisabledStateWithoutIdOnlyReportsOptOutAndRetriesOldForgetSeparately() = runBlocking {
+-        val prefs = freshPrefs()
+-        prefs.edit()
+-            .putString("consent", "disabled")
+-            .putStringSet("pending_forgets", setOf(idB))
+-            .commit()
+-        val store = TelemetryStore(prefs, newId = { idA }, now = { dayOne })
+-        val transport = FakeTransport()
+-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8-dev.6", 110, "dev"), now = { dayOne })
+-
+-        assertTrue(engine.onForeground())
+-        assertEquals(idA, store.installId())
+-        assertEquals(TelemetryConsent.DISABLED, store.consent())
+-        val batch = transport.lastBatch()
+-        assertEquals(idA, batch.installId)
+-        assertEquals("opt_out", batch.events.single().name)
+-        assertEquals("dev", batch.channel)
+-        assertEquals(listOf(idB), transport.forgets.map { transport.decodeForget(it).installId })
+-        assertTrue(store.pendingForgets().isEmpty())
+-        // 新版暂不开启的通知与新生成的 ID 不进入旧版彻底删除请求。
+-        assertTrue(transport.forgets.none { it.contains(idA) })
 -    }
 -
 -    @Test
@@ -4157,6 +4540,9 @@ index f89c45b7a..000000000
 -
 -        fun lastForget(): TelemetryForgetRequest =
 -            Json { ignoreUnknownKeys = true }.decodeFromString<TelemetryForgetRequest>(forgets.last())
+-
+-        fun decodeForget(json: String): TelemetryForgetRequest =
+-            Json { ignoreUnknownKeys = true }.decodeFromString<TelemetryForgetRequest>(json)
 -    }
 -}
 diff --git a/desktop/build.gradle.kts b/desktop/build.gradle.kts
@@ -4269,14 +4655,14 @@ index 7bb4d59bc..abedcfd3d 100644
          AppRoute.Community -> Icons.Default.Forum
          AppRoute.Games -> Icons.Default.SportsEsports
 diff --git a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/Eula.kt b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/Eula.kt
-index fbb067811..c4fb896d7 100644
+index c273fb20f..c4fb896d7 100644
 --- a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/Eula.kt
 +++ b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/Eula.kt
 @@ -51,7 +51,6 @@ object Eula {
                  buildAnnotatedString {
                      append("本应用通过 HTTPS 协议访问学校各业务系统接口获取数据，校园系统请求均在您的设备上发起。您的账号凭据（用户名和密码）仅加密存储在本地设备中，不会上传至开发者服务器。")
                      append("应用闪退时，会在下次启动后匿名上报崩溃日志（异常堆栈、应用版本、机型与系统版本，其中的网址参数、长串数字和令牌已预先脱敏），仅用于定位和修复问题，可在「设置 → 关于 → 自动上报崩溃日志」中关闭。")
--                    append("如您在 Android 客户端询问时主动允许，或在其中开启匿名使用统计，应用会上报随机生成的安装标识、应用版本、平台和每个自然日的活跃记录，用于统计活跃设备与版本分布；不会上传学号、账号、成绩、课表或聊天内容。该统计默认不启用，可随时在「设置 → 数据与隐私 → 匿名使用统计」关闭，关闭后将停止上报并请求删除服务端对应记录。")
+-                    append("Android 客户端会询问是否允许匿名使用统计，「允许」选项默认勾选，但需您点「继续」确认。允许后应用会上传随机生成的安装标识、应用版本、平台和每个自然日的活跃记录，用于统计活跃设备与版本分布；若您取消勾选或点「暂不开启」，应用仍会上传该随机安装标识和「暂不开启」状态，仅用于统计选择人数，不会上传活跃或版本统计。之后在「设置 → 数据与隐私 → 匿名使用统计」重新开启会沿用同一标识并转入正常统计，关闭则回到暂不开启状态。该统计不采集学号、账号、成绩、课表、聊天或公告正文。")
                      pushStyle(boldStyle); append("请勿将账号、验证码、API Key 等敏感信息交给不可信来源。"); pop()
                  }
              ),
