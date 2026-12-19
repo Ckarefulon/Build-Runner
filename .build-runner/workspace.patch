@@ -2097,7 +2097,7 @@ index bfa68e8be..5a458f9de 100644
              val context = androidx.compose.ui.platform.LocalContext.current
              val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt b/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
-index d30d4ee55..6d94c123a 100644
+index d30d4ee55..1d50066bf 100644
 --- a/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
 @@ -4,6 +4,7 @@ import android.content.Intent
@@ -2132,7 +2132,7 @@ index d30d4ee55..6d94c123a 100644
 +     * 原始链接用它判收不收，登录中转还原后的目标域名再判一次能不能换过去（#1056 审查：只批了通配子域、没批根域时，
 +     * 子域上的中转链接不能借还原把去处换成未批准的根域）。
 +     */
-+    fun resolve(intent: Intent, schoolLinkGate: (String?) -> com.xjtu.toolbox.browser.SchoolLinkGate): DeepLinkTarget? {
++    internal fun resolve(intent: Intent, schoolLinkGate: (String?) -> com.xjtu.toolbox.browser.SchoolLinkGate): DeepLinkTarget? {
          if (intent.component?.className == PIDAI_SHARE_ALIAS && intent.action in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
              val streams = if (intent.action == Intent.ACTION_SEND_MULTIPLE)
                  IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
