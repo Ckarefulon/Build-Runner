@@ -947,24 +947,22 @@ index 2d6445bd6..729279bb1 100644
  }
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenshotTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenshotTest.kt
 new file mode 100644
-index 000000000..f580981c2
+index 000000000..5a0b88d3e
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenshotTest.kt
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,89 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.graphics.Bitmap
-+import androidx.compose.foundation.layout.fillMaxSize
 +import androidx.compose.runtime.CompositionLocalProvider
 +import androidx.compose.runtime.remember
-+import androidx.compose.ui.Modifier
 +import androidx.compose.ui.graphics.asAndroidBitmap
 +import androidx.compose.ui.test.captureToImage
 +import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.onRoot
 +import androidx.compose.ui.test.performClick
 +import androidx.compose.ui.test.performScrollTo
-+import androidx.compose.ui.test.onRoot
 +import com.xjtu.toolbox.testing.ComposeTestApplication
 +import com.xjtu.toolbox.ui.components.LocalReducedEffects
 +import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
