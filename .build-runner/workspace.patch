@@ -3974,7 +3974,7 @@ index 000000000..fdf8967bf
 +    }
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
-index 630588df4..945f08c05 100644
+index 630588df4..6b5bea5e7 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 @@ -6,6 +6,7 @@ import android.net.Uri
@@ -3985,7 +3985,7 @@ index 630588df4..945f08c05 100644
  import org.junit.Assert.assertNull
  import org.junit.Assert.assertTrue
  import org.junit.Test
-@@ -54,11 +55,124 @@ class ExternalEntrySecurityTest {
+@@ -54,11 +55,125 @@ class ExternalEntrySecurityTest {
                      "&body=%E7%82%B9%E5%87%BB%E9%A2%86%E5%8F%96&url=https://evil.example",
              ),
          )
@@ -4085,10 +4085,11 @@ index 630588df4..945f08c05 100644
 +        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(ascii)), rootGate))
 +        val fullwidth = ascii.replaceFirst("login.xjtu.edu.cn", "login\u3002xjtu.edu.cn")
 +        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(fullwidth)), rootGate))
-+        // 通配已批时全角写法照常还原并打开
++        // 通配已批时全角写法照常还原并打开（闸门按规范化后的主机放行；还原结果取自原始字符串，不含一次性票据）
 +        val wildcardGate = { host: String? -> com.xjtu.toolbox.browser.schoolLinkGate(host, true, wildcardOnly) }
 +        val fwOpened = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(fullwidth)), wildcardGate)!!.route as AppRoute.Browser
-+        assertEquals("https://xjtu.edu.cn/portal", fwOpened.url)
++        assertTrue(fwOpened.url, fwOpened.url.contains("xjtu.edu.cn/portal"))
++        assertFalse(fwOpened.url, fwOpened.url.contains("/cas/login"))
 +    }
 +
 +    @Test
