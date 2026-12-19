@@ -105,44 +105,97 @@ index 39f8f1035..2f571fb89 100644
       * 只在 debug 包生效的插件调试入口：不用点设置页，命令行一步到位。
       *
 diff --git a/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt b/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
-index e21502535..0e05e786a 100644
+index e21502535..dd04f5d07 100644
 --- a/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
-@@ -7,11 +7,30 @@ internal object AgentArticleLink {
- 
-     fun fromUrl(raw: String?): String? = raw?.trim()?.toHttpUrlOrNull()?.toString()
+@@ -5,16 +5,78 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+ internal object AgentArticleLink {
+     private val links = Regex("https?://[^\\s<>\\\"'\\u0000-\\u0020]+", RegexOption.IGNORE_CASE)
  
 +    /**
-+     * 从分享文本 / 选中文字里取第一条网页链接。
-+     *
-+     * 末尾多余的右括号是 Markdown、维基或「（链接）」包住网址时常见的：只去掉「比左括号多出来的」那些 `)`。
-+     * 早先每去掉一个 `)` 就重数整串括号并复制整串，选择文字里一个链接后面跟着上万个 `)` 时是 O(n²)；
-+     * 现在先一次性数完括号，再按索引裁，语义不变。
++     * 不带协议的链接候选（#1056 审查：选中文字里只有 `mp.weixin.qq.com/s/abc` 这种不带 `https://` 的链接时，
++     * 点「小岱」也要能按「读这篇文章」准备草稿）。只匹配「主机名以点分隔 + 可选端口 + 可选路径」的 ASCII 片段，
++     * 前后不能贴着字母数字、`@`、`/`（排除邮箱后缀、已有协议里的片段、路径中间）。
 +     */
-     fun fromText(text: CharSequence?): String? = links.findAll(text?.toString().orEmpty())
-         .mapNotNull { match ->
-             var candidate = match.value.trimEnd('。', '，', '；', '！', '？', '、', '）', '】', '》', '」', '』', ',', '.', ';')
++    private val bareLinks = Regex(
++        """(?<![A-Za-z0-9_.@/:-])([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+(?::\d{1,5})?(?:/[^\s<>"'，。；！？、）】》」』]*)?)(?![A-Za-z0-9_])""",
++    )
++
++    /** 常见的网页顶级域 / 国别域；只在没有 `www.` 前缀也没有路径时用来排除 `README.md`、`main.py`、`report.pdf` 这类文件名。 */
++    private val webTlds = setOf(
++        "com", "cn", "org", "net", "edu", "gov", "io", "cc", "me", "tv", "co", "info", "top", "xyz",
++        "app", "dev", "ai", "tech", "vip", "site", "online", "link", "cloud", "club", "work", "live", "life",
++        "news", "world", "today", "run", "ink", "pub", "pro", "biz", "mobi", "name", "wiki", "blog", "shop",
++        "store", "fun", "love", "art", "design", "space", "website", "icu", "wang", "xin", "ltd", "group",
++        "hk", "tw", "mo", "uk", "jp", "us", "de", "fr", "ru", "au", "ca", "sg", "kr", "nl", "ch", "it", "es",
++        "in", "im", "fm", "so", "to", "gg", "ly", "be", "la", "st", "ac", "bilibili", "qq", "weixin",
++    )
++
+     fun fromUrl(raw: String?): String? = raw?.trim()?.toHttpUrlOrNull()?.toString()
+ 
+-    fun fromText(text: CharSequence?): String? = links.findAll(text?.toString().orEmpty())
+-        .mapNotNull { match ->
+-            var candidate = match.value.trimEnd('。', '，', '；', '！', '？', '、', '）', '】', '》', '」', '』', ',', '.', ';')
 -            while (candidate.endsWith(')') && candidate.count { it == ')' } > candidate.count { it == '(' }) {
 -                candidate = candidate.dropLast(1)
-+            // 原来的写法是 `while (endsWith(")") && count(')') > count('(')) dropLast(1)`：每去掉一个末尾右括号都重数整串，
-+            // 链接后面跟上万个 `)`（Markdown、聊天记录里很常见）时是 O(n²)。等价改写：一次数清末尾右括号数 T、
-+            // 全部右括号数 C、全部左括号数 O，会去掉的个数就是 min(T, max(0, C − O))——每去掉一个 C 减一，直到不再大于 O
-+            // 或末尾右括号去完为止，所以结果与逐个 dropLast 完全相同，复杂度降为 O(n)。
-+            var trailingClose = 0
-+            while (trailingClose < candidate.length && candidate[candidate.length - 1 - trailingClose] == ')') trailingClose++
-+            if (trailingClose > 0) {
-+                var close = 0
-+                var open = 0
-+                for (ch in candidate) {
-+                    if (ch == ')') close++ else if (ch == '(') open++
-+                }
-+                val removed = minOf(trailingClose, (close - open).coerceAtLeast(0))
-+                if (removed > 0) candidate = candidate.substring(0, candidate.length - removed)
++    /** 去掉链接末尾的标点与多出来的右括号（与早先实现逐字符等价，复杂度 O(n)）。 */
++    private fun trimCandidate(candidate: String): String {
++        var cut = candidate.trimEnd('。', '，', '；', '！', '？', '、', '）', '】', '》', '」', '』', ',', '.', ';')
++        // 原来的写法是 `while (endsWith(")") && count(')') > count('(')) dropLast(1)`：每去掉一个末尾右括号都重数整串，
++        // 链接后面跟上万个 `)`（Markdown、聊天记录里很常见）时是 O(n²)。等价改写：一次数清末尾右括号数 T、
++        // 全部右括号数 C、全部左括号数 O，会去掉的个数就是 min(T, max(0, C − O))——每去掉一个 C 减一，直到不再大于 O
++        // 或末尾右括号去完为止，所以结果与逐个 dropLast 完全相同，复杂度降为 O(n)。
++        var trailingClose = 0
++        while (trailingClose < cut.length && cut[cut.length - 1 - trailingClose] == ')') trailingClose++
++        if (trailingClose > 0) {
++            var close = 0
++            var open = 0
++            for (ch in cut) {
++                if (ch == ')') close++ else if (ch == '(') open++
              }
-             fromUrl(candidate.replace("&amp;", "&"))
-         }.firstOrNull()
+-            fromUrl(candidate.replace("&amp;", "&"))
+-        }.firstOrNull()
++            val removed = minOf(trailingClose, (close - open).coerceAtLeast(0))
++            if (removed > 0) cut = cut.substring(0, cut.length - removed)
++        }
++        return cut
++    }
++
++    /**
++     * 从分享文本 / 选中文字里取第一条带 `http://` 或 `https://` 的网页链接。
++     */
++    fun fromText(text: CharSequence?): String? = links.findAll(text?.toString().orEmpty())
++        .mapNotNull { match -> fromUrl(trimCandidate(match.value).replace("&amp;", "&")) }
++        .firstOrNull()
++
++    /**
++     * 从选中文字里取第一条**没写协议**的链接（如 `mp.weixin.qq.com/s/abc`、`www.bilibili.com/video/BV1xx`），
++     * 补成 `https://` 后按 [fromUrl] 校验；不是网页链接（纯中文、小数、文件名、邮箱、IP）返回 null。
++     * 只在 [fromText] 没找到带协议链接时由选中文字入口调用（#1056 审查）。
++     */
++    fun fromBareText(text: CharSequence?): String? = bareLinks.findAll(text?.toString().orEmpty())
++        .mapNotNull { match -> bareLinkUrl(match.value) }
++        .firstOrNull()
++
++    private fun bareLinkUrl(raw: String): String? {
++        val candidate = trimCandidate(raw).replace("&amp;", "&")
++        val hostPart = candidate.substringBefore('/').substringBefore('?').substringBefore('#')
++        val host = hostPart.substringBefore(':')
++        val labels = host.split('.')
++        if (labels.size < 2) return null
++        if (labels.any { it.isEmpty() || it.length > 63 || it.startsWith('-') || it.endsWith('-') }) return null
++        val tld = labels.last().lowercase()
++        if (tld.length < 2 || tld.any { !it.isLetter() } || tld !in webTlds) return null
++        // 没有 www. 前缀、没有端口也没有路径的裸域名最容易和文件名/版本号撞车，要求顶级域在白名单里（上面已查）
++        val url = fromUrl("https://$candidate") ?: return null
++        if (url.substringBefore("://") != "https") return null
++        return url
++    }
+ 
+     fun prompt(url: String): String = "请阅读这篇文章，概括主要内容和要点：\n$url"
+ }
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index c0bc6f54d..7e41007da 100644
+index c0bc6f54d..8ff8beeb1 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 @@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
@@ -235,7 +288,7 @@ index c0bc6f54d..7e41007da 100644
      /** 地址还没备好（[initialUrl] 为空）：先出空白页和进度条，等 [initialUrl] 有值再加载。 */
      waiting: Boolean = false,
      /** 只允许停留的站点（scheme + host）；空 = 不限制。只查主框架导航，子资源不管。 */
-@@ -239,19 +262,26 @@ fun BrowserScreen(
+@@ -239,19 +262,29 @@ fun BrowserScreen(
  ) {
      com.xjtu.toolbox.main.PidaiAvoidWebView()
      var currentUrl by remember { mutableStateOf(initialUrl) }
@@ -250,6 +303,9 @@ index c0bc6f54d..7e41007da 100644
 +    var loadError by remember { mutableStateOf<String?>(null) }
 +    // 失败的那次请求的地址：重试时优先回到它（首次导航失败后 WebView.url 可能仍是空的，reload() 不一定有东西可重载）
 +    var failedUrl by remember { mutableStateOf<String?>(null) }
++    // 错误页上的「重试」已发出、还在等新页面开始加载（#1056 审查）：这段时间错误页继续盖着但按钮换成加载圈，
++    // 否则错误页一撤、WebView 自己先露出空白/原生错误页，等新一页开始加载才盖上中文错误页，看起来就是「闪一下」
++    var retryPending by remember { mutableStateOf(false) }
      // 每个访问方式（直连 / WebVPN）一份 cookie 仓库：声明的站点分布在两边时逐个同步
      val allCookieClients = remember(cookieClient, extraCookieClients) {
          (listOfNotNull(cookieClient) + extraCookieClients).distinctBy { it.cookieJar }
@@ -265,7 +321,7 @@ index c0bc6f54d..7e41007da 100644
          return true
      }
      if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
-@@ -379,12 +409,20 @@ fun BrowserScreen(
+@@ -379,12 +412,20 @@ fun BrowserScreen(
  
      // 进页先把统一认证的登录态补新（#1020，网站导航）：补完把新 TGC 重新注进 WebView。
      // 初始注入的那份可能早就过期了——App 各站点会话比统一认证活得久（#454、#918）。
@@ -288,7 +344,7 @@ index c0bc6f54d..7e41007da 100644
              try {
                  prepare()
              } catch (e: CancellationException) {
-@@ -394,27 +432,34 @@ fun BrowserScreen(
+@@ -394,27 +435,34 @@ fun BrowserScreen(
                  Log.w(TAG, "web SSO warm-up failed: ${e.message}")
              }
              if (!storageReady) return@launch
@@ -329,7 +385,7 @@ index c0bc6f54d..7e41007da 100644
          syncExtraCookies(cookieDomains)
          web.loadUrl(normalizeUrl(initialUrl))
      }
-@@ -443,7 +488,7 @@ fun BrowserScreen(
+@@ -443,7 +491,7 @@ fun BrowserScreen(
          val backend = site?.backend
          val target = campusLoadTarget(url, backend?.accessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN)
          val domains = listOfNotNull(hostOf(target))
@@ -338,7 +394,7 @@ index c0bc6f54d..7e41007da 100644
          if (!syncExtraCookies(domains)) {
              isLoading = false
              com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
-@@ -531,7 +576,7 @@ fun BrowserScreen(
+@@ -531,7 +579,7 @@ fun BrowserScreen(
                                      overflow = TextOverflow.Ellipsis,
                                  )
                                  if (host.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -347,7 +403,7 @@ index c0bc6f54d..7e41007da 100644
                                          Icon(
                                              Icons.Default.Lock, contentDescription = null,
                                              tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-@@ -566,7 +611,7 @@ fun BrowserScreen(
+@@ -566,7 +614,7 @@ fun BrowserScreen(
                                  onExpandedChange = { menuOpen = it },
                                  icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
                              ) {
@@ -356,7 +412,7 @@ index c0bc6f54d..7e41007da 100644
                                  // 点任一项都由菜单自己先收起，再走动作
                                  option("刷新", icon = Icons.Default.Refresh) { guarded { webViewRef?.reload() } }
                                  option(
-@@ -608,13 +653,22 @@ fun BrowserScreen(
+@@ -608,13 +656,22 @@ fun BrowserScreen(
                                      }
                                      // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
                                      if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
@@ -384,15 +440,16 @@ index c0bc6f54d..7e41007da 100644
                                      }
                                  }
                              }
-@@ -696,6 +750,7 @@ fun BrowserScreen(
+@@ -696,6 +753,8 @@ fun BrowserScreen(
                          override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                              super.onPageStarted(view, url, favicon)
                              isLoading = true
 +                            loadError = null
++                            retryPending = false
                              // 页面自己跳走了（后退、点别的链接、脚本跳转）：等补新的那次点击作废
                              cancelPendingCampusOpen()
                              url?.let {
-@@ -704,7 +759,7 @@ fun BrowserScreen(
+@@ -704,7 +763,7 @@ fun BrowserScreen(
                                  if (host == "servicewechat.com" || host?.endsWith(".servicewechat.com") == true) {
                                      com.xjtu.toolbox.platform.showBriefMessage("小程序链接请用外部浏览器打开")
                                  }
@@ -401,7 +458,7 @@ index c0bc6f54d..7e41007da 100644
                                  if (!syncExtraCookies(listOfNotNull(host))) {
                                      view?.stopLoading()
                                      com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
-@@ -716,6 +771,26 @@ fun BrowserScreen(
+@@ -716,9 +775,32 @@ fun BrowserScreen(
                              view?.let { WebViewNightMode.prepare(it, url, darkState.value) }
                          }
  
@@ -421,6 +478,7 @@ index c0bc6f54d..7e41007da 100644
 +                            if (current.isNotEmpty() && current != "about:blank" && failing.isNotEmpty() && failing != current) return
 +                            val message = browserLoadErrorMessage(isMainFrame = true, errorCode = error.errorCode) ?: return
 +                            isLoading = false
++                            retryPending = false
 +                            failedUrl = failing.takeIf { it.isNotEmpty() } ?: current.takeIf { it.isNotEmpty() }
 +                            loadError = message
 +                        }
@@ -428,7 +486,12 @@ index c0bc6f54d..7e41007da 100644
                          override fun onPageFinished(view: WebView?, url: String?) {
                              super.onPageFinished(view, url)
                              isLoading = false
-@@ -902,14 +977,14 @@ fun BrowserScreen(
++                            // 重试后新页面加载完成：错误页可以收了（正常页面早已由 onPageStarted 收掉；走到这里多是重定向/空页等边界）
++                            retryPending = false
+                             if (policy == null) view?.evaluateJavascript(WebBackBridge.HOOK_JS, null)
+                             url?.let { currentUrl = it }
+                             view?.let { WebViewNightMode.apply(it, darkState.value) }
+@@ -902,14 +984,14 @@ fun BrowserScreen(
                          saveHttpDownload.value(url, name, userAgent)
                      }
  
@@ -446,11 +509,13 @@ index c0bc6f54d..7e41007da 100644
                          syncExtraCookies(cookieDomains)
                          Log.d(TAG, "load initialUrl=${normalizedInitialUrl.redactUrl()}")
                          loadUrl(normalizedInitialUrl)
-@@ -945,6 +1020,33 @@ fun BrowserScreen(
+@@ -945,6 +1027,43 @@ fun BrowserScreen(
                      )
                  }
              }
-+            // 主框架加载失败的错误页（#1056）：盖在 WebView 上，WebView 本身保留着，「重试」直接 reload 当前地址
++            // 主框架加载失败的错误页（#1056）：盖在 WebView 上，WebView 本身保留着。
++            // 「重试」后错误页先不撤（retrying = true，按钮转成加载圈），等新页面真的开始加载（onPageStarted）或再次失败
++            // 才由回调收尾——不让 WebView 在重载期间露出自己的空白页 / 原生错误页再被中文错误页盖回去（#1056 审查）。
 +            loadError?.let { message ->
 +                Surface(
 +                    modifier = Modifier.fillMaxSize().padding(padding),
@@ -458,19 +523,27 @@ index c0bc6f54d..7e41007da 100644
 +                ) {
 +                    com.xjtu.toolbox.ui.components.ErrorState(
 +                        message = message,
++                        retrying = retryPending,
 +                        onRetry = {
-+                            loadError = null
-+                            isLoading = true
++                            // 重试已经发出、还在等回调（onPageStarted / onReceivedError / onPageFinished）收尾时忽略重复点击
++                            if (retryPending) return@ErrorState
 +                            val web = webViewRef
++                            // WebView 已经没了（页面被销毁 / 渲染进程崩溃回收）：没有回调会来收尾，直接复原按钮，别卡在加载圈
++                            if (web == null) {
++                                retryPending = false
++                                return@ErrorState
++                            }
++                            retryPending = true
++                            isLoading = true
 +                            val failed = failedUrl
 +                            // 首载失败时 WebView 的当前地址可能还是空的（或 about:blank），reload() 没有可重载的，
 +                            // 这时明确 loadUrl 失败地址；当前地址已经是失败地址就走 reload()，保留原始请求
 +                            // （POST 体、referer 等）不被丢掉。
-+                            val current = runCatching { web?.url }.getOrNull().orEmpty().trim()
-+                            if (web != null && !failed.isNullOrEmpty() && (current.isEmpty() || current == "about:blank")) {
++                            val current = runCatching { web.url }.getOrNull().orEmpty().trim()
++                            if (!failed.isNullOrEmpty() && (current.isEmpty() || current == "about:blank")) {
 +                                web.loadUrl(failed)
 +                            } else {
-+                                web?.reload()
++                                web.reload()
 +                            }
 +                        },
 +                        modifier = Modifier.fillMaxSize(),
@@ -480,7 +553,7 @@ index c0bc6f54d..7e41007da 100644
          }
          top.yukonga.miuix.kmp.overlay.OverlayDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
              onDismissRequest = { confirmLeave = null }) {
-@@ -959,6 +1061,61 @@ fun BrowserScreen(
+@@ -959,6 +1078,61 @@ fun BrowserScreen(
  /** 默认按桌面版打开的站点：电子凭证平台的表单只按桌面宽度排，手机宽度下文字挤成竖排。 */
  private val DESKTOP_HOSTS = listOf("dzpz.xjtu.edu.cn")
  
@@ -505,8 +578,8 @@ index c0bc6f54d..7e41007da 100644
 +    // 显式指定外部浏览器失败（比如该组件在查询后被卸载/停用）时，退回带本包排除列表的 chooser 再试一次
 +    if (intent.component != null) {
 +        if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
-+        val chooser = Intent.createChooser(view, null).putParcelableArrayListExtra(
-+            Intent.EXTRA_EXCLUDE_COMPONENTS, ArrayList(ownComponents(candidates, own)),
++        val chooser = Intent.createChooser(view, null).putExtra(
++            Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents(candidates, own).toTypedArray(),
 +        )
 +        return runCatching { context.startActivity(chooser); true }.getOrDefault(false)
 +    }
@@ -534,15 +607,15 @@ index c0bc6f54d..7e41007da 100644
 +    val others = candidates.filter { it.first != ownPackage }.distinct()
 +    if (others.isEmpty()) return null
 +    if (others.size == 1) return Intent(view).setComponent(ComponentName(others.single().first, others.single().second))
-+    return Intent.createChooser(view, null).putParcelableArrayListExtra(
-+        Intent.EXTRA_EXCLUDE_COMPONENTS, ArrayList(ownComponents(candidates, ownPackage)),
++    return Intent.createChooser(view, null).putExtra(
++        Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents(candidates, ownPackage).toTypedArray(),
 +    )
 +}
 +
  /** 把 viewport 改成 1280 宽；配合 useWideViewPort / loadWithOverviewMode 缩到整屏，可双指放大。 */
  private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelector('meta[name=viewport]');
  if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
-@@ -1118,9 +1275,20 @@ internal fun acceptTypesToMimeTypes(
+@@ -1118,9 +1292,20 @@ internal fun acceptTypesToMimeTypes(
  }
  
  
@@ -1480,7 +1553,7 @@ index bfa68e8be..5a458f9de 100644
              val context = androidx.compose.ui.platform.LocalContext.current
              val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt b/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
-index d30d4ee55..60f142125 100644
+index d30d4ee55..a432d3bea 100644
 --- a/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
 @@ -4,6 +4,7 @@ import android.content.Intent
@@ -1539,18 +1612,21 @@ index d30d4ee55..60f142125 100644
          if (uri.scheme != SCHEME) return null
          // 白名单与解析在 `:shared:navigation`（桌面通知点击、命令行参数同用）
          return XjtuDeepLink.parse(uri.toString())?.let { DeepLinkTarget(it.route, it.prompt) }
-@@ -86,6 +112,20 @@ object DeepLinkRouter {
+@@ -86,6 +112,23 @@ object DeepLinkRouter {
          return DeepLinkTarget(AppRoute.Agent, AgentArticleLink.prompt(url), autoSend = false)
      }
  
 +    /**
 +     * 选中文字点「小岱」（ACTION_PROCESS_TEXT）：选中的内容里有网页链接就按「读这篇文章」准备草稿；
 +     * 没有链接就把选中的文字原样填进小岱输入框，等用户自己补问题。一律只填草稿、不自动发送。
++     *
++     * 链接可以是带 `http(s)://` 的，也可以是**没写协议的裸链接**（如 `mp.weixin.qq.com/s/abc`、
++     * `www.bilibili.com/video/BV1xx`）——选中文字里经常只有这种（#1056 审查）。带协议的优先。
 +     */
 +    internal fun processTextTarget(text: String?): DeepLinkTarget? {
 +        val raw = text?.trim().orEmpty()
 +        if (raw.isEmpty()) return null
-+        val url = AgentArticleLink.fromText(raw)
++        val url = AgentArticleLink.fromText(raw) ?: AgentArticleLink.fromBareText(raw)
 +        val prompt = if (url != null) AgentArticleLink.prompt(url) else raw.take(PROCESS_TEXT_MAX_CHARS)
 +        return DeepLinkTarget(AppRoute.Agent, prompt, autoSend = false)
 +    }
@@ -1561,10 +1637,10 @@ index d30d4ee55..60f142125 100644
          if (component != PIDAI_LINK_ALIAS || mime?.startsWith("image/", ignoreCase = true) != true ||
              action !in setOf(Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return null
 diff --git a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt b/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
-index 5ed449185..f0d233ec7 100644
+index 5ed449185..4f6a8c196 100644
 --- a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
-@@ -22,4 +22,14 @@ class AgentArticleLinkTest {
+@@ -22,4 +22,43 @@ class AgentArticleLinkTest {
          listOf(null, "", "文章标题", "file:///sdcard/a.html", "javascript:alert(1)", "content://provider/article", "xjtu://agent?q=hello")
              .forEach { assertNull(AgentArticleLink.fromUrl(it)); assertNull(AgentArticleLink.fromText(it)) }
      }
@@ -1577,6 +1653,35 @@ index 5ed449185..f0d233ec7 100644
 +        assertEquals("https://example.com/a(b)", AgentArticleLink.fromText("见 $url(b))) 结尾"))
 +        // 无链接时仍是 null，且不会因为长串括号变慢
 +        assertNull(AgentArticleLink.fromText(")".repeat(100_000) + " 只是一串括号"))
++    }
++
++    // ── 没写协议的裸链接（#1056 审查：选中文字里只有主机名时也要能按读文章准备草稿） ──
++
++    @Test fun bareWebLinksAreRecognizedWithoutScheme() {
++        assertEquals("https://mp.weixin.qq.com/s?__biz=abc&sn=xyz", AgentArticleLink.fromBareText("推荐看看 mp.weixin.qq.com/s?__biz=abc&sn=xyz 这篇文章"))
++        assertEquals("https://www.bilibili.com/video/BV1xx", AgentArticleLink.fromBareText("【标题】www.bilibili.com/video/BV1xx"))
++        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", AgentArticleLink.fromBareText("（jwxt.xjtu.edu.cn/cjcx?xq=1）"))
++        // 全角括号/句号包住的裸链接：只去掉多余标点（半角右括号不计入）
++        assertEquals("https://example.com/a", AgentArticleLink.fromBareText("见 example.com/a。"))
++        // 没写协议且带端口的也算
++        assertEquals("https://example.com:8443/path", AgentArticleLink.fromBareText("内网 example.com:8443/path"))
++        // 带协议的链接不走这里（由 fromText 负责）
++        assertNull(AgentArticleLink.fromBareText("看看 https://mp.weixin.qq.com/s/abc"))
++    }
++
++    @Test fun bareLinkDetectionRejectsPlainTextFilesEmailsAndNumbers() {
++        listOf(
++            "明天下午三点开组会",
++            "版本 1.2.3，占比 3.14%",
++            "README.md、main.py、report.pdf、screenshot.png、build.gradle.kts",
++            "发到 xjtu@mail.xjtu.edu.cn 或 first.last@example.com",
++            "服务器 202.117.17.144 和 127.0.0.1",
++            "时间是 10:30，编号 12345.678",
++            "节 1.2、第 3.4 条",
++            "",
++        ).forEach { text ->
++            assertNull(text, AgentArticleLink.fromBareText(text))
++        }
 +    }
  }
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt
@@ -1712,10 +1817,10 @@ index 000000000..2d6445bd6
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
 new file mode 100644
-index 000000000..ec68f3947
+index 000000000..6f3a1cf9c
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
-@@ -0,0 +1,347 @@
+@@ -0,0 +1,348 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.content.Intent
@@ -1966,7 +2071,8 @@ index 000000000..ec68f3947
 +        ))!!
 +        assertEquals(android.content.Intent.ACTION_CHOOSER, many.action)
 +        @Suppress("DEPRECATION")
-+        val excluded = androidx.core.content.IntentCompat.getParcelableArrayListExtra(many, android.content.Intent.EXTRA_EXCLUDE_COMPONENTS, android.content.ComponentName::class.java).orEmpty()
++        val excluded = many.getParcelableArrayExtra(android.content.Intent.EXTRA_EXCLUDE_COMPONENTS)
++            ?.map { it as android.content.ComponentName }.orEmpty()
 +        assertEquals(setOf("com.xjtu.toolbox.MainActivity", "com.xjtu.toolbox.agent.ReadWithPidai"), excluded.map { it.className }.toSet())
 +        assertTrue(excluded.all { it.packageName == own })
 +        // 没有默认浏览器、但除自己外有外部候选：同样走排除自己的路
@@ -2064,10 +2170,10 @@ index 000000000..ec68f3947
 +    }
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
-index a2c971d3a..f5b443795 100644
+index a2c971d3a..23532d366 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
-@@ -56,4 +56,25 @@ class ArticleEntryTest {
+@@ -56,4 +56,39 @@ class ArticleEntryTest {
          assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_VIEW, "file:///a.html"))
          assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_SEND, null, listOf("只有标题")))
      }
@@ -2079,6 +2185,20 @@ index a2c971d3a..f5b443795 100644
 +        assertEquals(AppRoute.Agent, target.route)
 +        assertFalse(target.autoSend)
 +        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://mp.weixin.qq.com/s?__biz=abc&sn=xyz", target.prompt)
++    }
++
++    @Test fun selectedTextWithSchemeLessLinkAlsoBecomesDraftReadingRequest() {
++        // #1056 审查：选中文字里经常是没写 https:// 的裸链接，点小岱也要套用「读这篇文章」模板，不自动发送
++        val target = DeepLinkRouter.processTextTarget("推荐看看 mp.weixin.qq.com/s?__biz=abc&sn=xyz 这篇文章")!!
++        assertEquals(AppRoute.Agent, target.route)
++        assertFalse(target.autoSend)
++        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://mp.weixin.qq.com/s?__biz=abc&sn=xyz", target.prompt)
++        // 带协议的优先于裸链接
++        val both = DeepLinkRouter.processTextTarget("先 www.bilibili.com/video/BV1xx 再 https://example.com/a 完")!!
++        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://example.com/a", both.prompt)
++        // 裸的是纯文字 / 文件名 / 邮箱时仍原样填入，不误判成链接
++        assertEquals("README.md 和 main.py", DeepLinkRouter.processTextTarget("README.md 和 main.py")!!.prompt)
++        assertEquals("xjtu@mail.xjtu.edu.cn", DeepLinkRouter.processTextTarget("xjtu@mail.xjtu.edu.cn")!!.prompt)
 +    }
 +
 +    @Test fun selectedTextWithoutLinkIsFilledAsDraftOnly() {
@@ -2355,6 +2475,53 @@ index 7bb4d59bc..abedcfd3d 100644
          AppRoute.Agent -> Icons.Default.SmartToy
          AppRoute.Community -> Icons.Default.Forum
          AppRoute.Games -> Icons.Default.SportsEsports
+diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt
+index aff379b8d..993e97a11 100644
+--- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt
++++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt
+@@ -3,6 +3,7 @@ package com.xjtu.toolbox.ui.components
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
+ import top.yukonga.miuix.kmp.basic.Button
+ import top.yukonga.miuix.kmp.basic.ButtonDefaults
++import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+ import top.yukonga.miuix.kmp.basic.Text
+ import top.yukonga.miuix.kmp.basic.Icon
+ 
+@@ -77,13 +78,18 @@ fun LoadingState(
+ 
+ /**
+  * 统一错误状态组件（带重试按钮）
++ *
++ * @param retrying 为 true 时重试按钮换成加载圈且不可再点（重试已发出、结果还没回来），
++ *   让调用方可以直接用 [retrying] 当「错误页仍然盖着」的依据——错误页在重试期间不撤，
++ *   后面的 WebView 就不会在重载开始时先露出它自己的空白/原生错误页再被盖回去（#1056 审查）。
+  */
+ @Composable
+ fun ErrorState(
+     message: String,
+     onRetry: (() -> Unit)? = null,
+     modifier: Modifier = Modifier,
+-    icon: ImageVector = Icons.Outlined.ErrorOutline
++    icon: ImageVector = Icons.Outlined.ErrorOutline,
++    retrying: Boolean = false,
+ ) {
+     Box(
+         modifier = modifier
+@@ -109,8 +115,12 @@ fun ErrorState(
+             )
+             if (onRetry != null) {
+                 Spacer(Modifier.height(16.dp))
+-                Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
+-                    Text("重试", color = MiuixTheme.colorScheme.onPrimary)
++                if (retrying) {
++                    CircularProgressIndicator(size = 24.dp, strokeWidth = 2.dp)
++                } else {
++                    Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
++                        Text("重试", color = MiuixTheme.colorScheme.onPrimary)
++                    }
+                 }
+             }
+         }
 diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
 index d3626e774..066d7af90 100644
 --- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
