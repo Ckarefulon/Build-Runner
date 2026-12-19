@@ -318,67 +318,32 @@ index 3b5a216dc..57797173c 100644
              //
              // 新版本直连 Cloudflare Worker（api.dzhz.top/games/*）；老版本里写死的
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 651a1b519..6f8323eb3 100644
+index 6f8323eb3..242176010 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -101,6 +101,19 @@
+@@ -101,15 +101,20 @@
                  <data android:scheme="xjtu" />
              </intent-filter>
  
-+            <!-- 学校域名接管（#1056）：xjtu.edu.cn 的 https 链接可由本应用打开。
-+                 刻意不写 android:autoVerify="true"：学校不放 assetlinks.json，自动验证必然失败；是否接管由用户在
-+                 系统「默认打开 / 打开支持的链接」里手动批准。未获授权时系统不会把链接交给本应用，App 也收不到，不拦截不提示。
-+                 通配 *.xjtu.edu.cn 不匹配根域，所以根域和通配两条都写；只接 https，不接 http。 -->
-+            <intent-filter>
-+                <action android:name="android.intent.action.VIEW" />
-+                <category android:name="android.intent.category.DEFAULT" />
-+                <category android:name="android.intent.category.BROWSABLE" />
-+                <data android:scheme="https" />
-+                <data android:host="xjtu.edu.cn" />
-+                <data android:host="*.xjtu.edu.cn" />
-+            </intent-filter>
-+
-         </activity>
- 
-         <!-- 金标联盟 SharedViewKit 一镜到底的通用页面宿主：ROM 声明支持时，首页卡片点开由 KitOneTake
-@@ -116,27 +129,24 @@
-             android:enableOnBackInvokedCallback="false"
-             android:theme="@style/Theme.XJTUToolBox" />
- 
-+        <!-- 小岱的外部入口（#1056 起不再声明「用其他方式打开」的 http/https 过滤器）。
-+             Android 把「VIEW + BROWSABLE + http/https 且不带 host」的过滤器视为「处理全部网页」
-+             （IntentFilter.handleAllWebDataURI），整个包会被 AppUtils.isBrowserApp() 判成浏览器候选：
-+             原生 Android 直接隐藏「默认打开」项，MagicOS 上「在应用中打开支持的链接」整项置灰，
-+             学校域名接管（上面的 xjtu.edu.cn 过滤器）就永远开不了。所以这里只保留选中文字与打开图片；
-+             文章和链接的分享入口是下面的 ShareWithPidai（「小岱收纳」）。
-+             别往这里加不带 host 的 http/https VIEW 过滤器，BrowserClassManifestGuardTest 会拦。 -->
-         <activity-alias
-             android:name=".agent.ReadWithPidai"
-             android:targetActivity=".MainActivity"
-             android:exported="true"
-             android:label="@string/pidai_reader_name"
-             android:icon="@drawable/shortcut_agent_icon">
-+            <!-- 任意应用里选中文字后，系统浮动工具栏里的「小岱」：只接 text/plain，不是浏览器类 -->
-             <intent-filter>
--                <action android:name="android.intent.action.VIEW" />
--                <category android:name="android.intent.category.DEFAULT" />
--                <category android:name="android.intent.category.BROWSABLE" />
--                <data android:scheme="http" />
--                <data android:scheme="https" />
--            </intent-filter>
--            <intent-filter>
--                <action android:name="android.intent.action.VIEW" />
-+                <action android:name="android.intent.action.PROCESS_TEXT" />
-                 <category android:name="android.intent.category.DEFAULT" />
--                <category android:name="android.intent.category.BROWSABLE" />
--                <data android:scheme="http" />
--                <data android:scheme="https" />
--                <data android:mimeType="text/html" />
--                <data android:mimeType="application/xhtml+xml" />
-+                <data android:mimeType="text/plain" />
-             </intent-filter>
+-            <!-- 学校域名接管（#1056）：xjtu.edu.cn 的 https 链接可由本应用打开。
++            <!-- 学校域名接管（#1056）：xjtu.edu.cn 的 http / https 链接可由本应用打开。
+                  刻意不写 android:autoVerify="true"：学校不放 assetlinks.json，自动验证必然失败；是否接管由用户在
+                  系统「默认打开 / 打开支持的链接」里手动批准。未获授权时系统不会把链接交给本应用，App 也收不到，不拦截不提示。
+-                 通配 *.xjtu.edu.cn 不匹配根域，所以根域和通配两条都写；只接 https，不接 http。 -->
++                 通配 *.xjtu.edu.cn 不匹配根域，所以根域和通配两条都写。
++                 为什么也接 http：在任意文字里选中不带协议的学校链接点系统菜单「打开」时，系统按 http:// 派发
++                 （TextClassifier / Linkify 的默认 scheme），只声明 https 的话这类链接永远到不了盒子；
++                 盒子收到 http 后会统一升级成 https 再加载（见 SchoolLinks.kt 的 schoolLinkTarget），
++                 http 与 https 共用同一个 host 白名单，不会扩大接管范围。 -->
              <intent-filter>
                  <action android:name="android.intent.action.VIEW" />
+                 <category android:name="android.intent.category.DEFAULT" />
+                 <category android:name="android.intent.category.BROWSABLE" />
+                 <data android:scheme="https" />
++                <data android:scheme="http" />
+                 <data android:host="xjtu.edu.cn" />
+                 <data android:host="*.xjtu.edu.cn" />
+             </intent-filter>
 diff --git a/app/src/main/java/com/xjtu/toolbox/AppForeground.kt b/app/src/main/java/com/xjtu/toolbox/AppForeground.kt
 index ea587ea58..2c488f6f3 100644
 --- a/app/src/main/java/com/xjtu/toolbox/AppForeground.kt
@@ -393,49 +358,28 @@ index ea587ea58..2c488f6f3 100644
          scope.launch(Dispatchers.IO) { com.xjtu.toolbox.termreport.recordAppLaunch() }
          // 小岱「上次见还是十天前」：今天第一次回到前台时记下隔了几天
 diff --git a/app/src/main/java/com/xjtu/toolbox/MainActivity.kt b/app/src/main/java/com/xjtu/toolbox/MainActivity.kt
-index 39f8f1035..4daac9626 100644
+index 4daac9626..14a278c88 100644
 --- a/app/src/main/java/com/xjtu/toolbox/MainActivity.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/MainActivity.kt
-@@ -137,13 +137,13 @@ class MainActivity : AppWindowActivity() {
-         }
-         if (com.xjtu.toolbox.dev.DemoOptions.isActive()) {
-             val extras = intent?.takeIf(::isInternalLaunchIntent)
--            launchRoute.value = intent?.let(DeepLinkRouter::resolve)?.route ?: internalRoute?.let(::appRouteOf)
-+            launchRoute.value = intent?.let(::resolveLaunchIntent)?.route ?: internalRoute?.let(::appRouteOf)
-             launchTab.value = extras?.getStringExtra(EXTRA_LAUNCH_TAB)
-                 ?.let { name -> BottomTab.entries.firstOrNull { it.name == name } }
-             return
-         }
-         if (BuildConfig.DEBUG) consumePluginDebugIntent(intent)
--        val deepLink = intent?.let(DeepLinkRouter::resolve)
-+        val deepLink = intent?.let(::resolveLaunchIntent)
-         if (deepLink?.sharedMaterial == true) AccountContext.restoreIfNeeded()
-         val extras = intent?.takeIf(::isInternalLaunchIntent)
-         launchRoute.value = deepLink?.route ?: internalRoute?.let(::appRouteOf)
-@@ -166,6 +166,23 @@ class MainActivity : AppWindowActivity() {
-         }
-     }
- 
-+    /**
-+     * 外部 Intent 的统一解析口：学校链接接管要再核对一次系统授权（#1056 审查）。
-+     *
-+     * `MainActivity` 是 exported，别的应用可以显式拉起它并带一个学校网址；系统「默认打开」则只把链接交给
-+     * 用户批准过的应用。所以 https 学校链接额外问一次系统（[com.xjtu.toolbox.browser.readSchoolLinkGate]）：
-+     * 明确未批准（总开关关着，或该域名的状态是未选中）就不接，读不到状态时放行。
-+     * 只在解析启动意图时同步读一次，不在组合期反复问系统。
-+     */
-+    private fun resolveLaunchIntent(intent: Intent): DeepLinkRouter.DeepLinkTarget? {
-+        val data = intent.data
-+        val isWebLink = data != null && data.scheme.equals("https", ignoreCase = true)
-+        // 只有 ACTION_VIEW 的 https 链接才去问系统授权；其余（xjtu://、分享、选中文字）照旧交给路由器判定。
-+        // 授权状态只读一次（快照），原始链接与登录中转还原后的目标域名共用这一份（#1056 审查）。
-+        if (!isWebLink || intent.action != Intent.ACTION_VIEW) return DeepLinkRouter.resolve(intent) { com.xjtu.toolbox.browser.SchoolLinkGate.UNKNOWN }
-+        return DeepLinkRouter.resolve(intent, com.xjtu.toolbox.browser.readSchoolLinkGateResolver(applicationContext))
-+    }
-+
-     /**
-      * 只在 debug 包生效的插件调试入口：不用点设置页，命令行一步到位。
+@@ -170,14 +170,15 @@ class MainActivity : AppWindowActivity() {
+      * 外部 Intent 的统一解析口：学校链接接管要再核对一次系统授权（#1056 审查）。
       *
+      * `MainActivity` 是 exported，别的应用可以显式拉起它并带一个学校网址；系统「默认打开」则只把链接交给
+-     * 用户批准过的应用。所以 https 学校链接额外问一次系统（[com.xjtu.toolbox.browser.readSchoolLinkGate]）：
++     * 用户批准过的应用。所以 http / https 学校链接额外问一次系统（[com.xjtu.toolbox.browser.readSchoolLinkGate]）：
+      * 明确未批准（总开关关着，或该域名的状态是未选中）就不接，读不到状态时放行。
+      * 只在解析启动意图时同步读一次，不在组合期反复问系统。
+      */
+     private fun resolveLaunchIntent(intent: Intent): DeepLinkRouter.DeepLinkTarget? {
+         val data = intent.data
+-        val isWebLink = data != null && data.scheme.equals("https", ignoreCase = true)
+-        // 只有 ACTION_VIEW 的 https 链接才去问系统授权；其余（xjtu://、分享、选中文字）照旧交给路由器判定。
++        // http 也要问：选中文字里不带协议的学校链接，系统菜单「打开」按 http:// 派发（#1056 真机反馈）
++        val isWebLink = data != null && (data.scheme.equals("https", ignoreCase = true) || data.scheme.equals("http", ignoreCase = true))
++        // 只有 ACTION_VIEW 的 http/https 链接才去问系统授权；其余（xjtu://、分享、选中文字）照旧交给路由器判定。
+         // 授权状态只读一次（快照），原始链接与登录中转还原后的目标域名共用这一份（#1056 审查）。
+         if (!isWebLink || intent.action != Intent.ACTION_VIEW) return DeepLinkRouter.resolve(intent) { com.xjtu.toolbox.browser.SchoolLinkGate.UNKNOWN }
+         return DeepLinkRouter.resolve(intent, com.xjtu.toolbox.browser.readSchoolLinkGateResolver(applicationContext))
 diff --git a/app/src/main/java/com/xjtu/toolbox/XjtuApp.kt b/app/src/main/java/com/xjtu/toolbox/XjtuApp.kt
 index 207a25702..6c48294ed 100644
 --- a/app/src/main/java/com/xjtu/toolbox/XjtuApp.kt
@@ -449,247 +393,11 @@ index 207a25702..6c48294ed 100644
          // 同一件事的 :data 版：会话内核要的密文存储（cookie / 站点快照）按名字从
          // `:data` 的平台缝取，Android 那份 actual 同样需要进程级 Context。
          com.xjtu.toolbox.platform.initDataPlatform(this)
-diff --git a/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt b/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
-index e21502535..46e3b551f 100644
---- a/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
-+++ b/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
-@@ -5,16 +5,97 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
- internal object AgentArticleLink {
-     private val links = Regex("https?://[^\\s<>\\\"'\\u0000-\\u0020]+", RegexOption.IGNORE_CASE)
- 
-+    /**
-+     * 不带协议的链接候选（#1056 审查：选中文字里只有 `mp.weixin.qq.com/s/abc` 这种不带 `https://` 的链接时，
-+     * 点「小岱」也要能按「读这篇文章」准备草稿）。匹配「主机名以点分隔 + 可选端口 + 可选后缀」的 ASCII 片段：
-+     * 后缀可以直接以 `/`、`?` 或 `#` 开头（`example.com?article=123#section` 这种没写 `/` 的查询串 / 锚点不能丢）。
-+     * 前后不能贴着字母数字、`@`、`/`。邮箱在 [bareLinkUrl] 之前先由 [emailTokens] 整段剔掉（#1056 审查）：
-+     * `help.org.uk@xjtu.edu.cn`、`help.org+tag@xjtu.edu.cn` 这类本地部分带点 / 加号的地址，光靠边界字符挡不住。
-+     */
-+    private val bareLinks = Regex(
-+        """(?<![A-Za-z0-9_.@/:-])([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+(?::\d{1,5})?(?:/[^\s<>"'，。；！？、）】》」』]*|[?#][^\s<>"'，。；！？、）】》」』]+)?)(?![A-Za-z0-9_@])""",
-+    )
-+
-+    /** 完整的邮箱地址（本地部分可含点、加号、下划线、百分号、连字符；域名至少两段）。剔掉整段后剩下的才是候选链接。 */
-+    private val emailTokens = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+""")
-+
-+    /** 常见的网页顶级域 / 国别域；只用来裁决**有歧义的裸名**（没有 `www.`、没有 `/ ? #` 后缀，含带端口的）——排除 `README.md`、`main.py`、`build.gradle.kts:12` 这类文件名 / 行号引用。 */
-+    private val webTlds = setOf(
-+        "com", "cn", "org", "net", "edu", "gov", "io", "cc", "me", "tv", "co", "info", "top", "xyz",
-+        "app", "dev", "ai", "tech", "vip", "site", "online", "link", "cloud", "club", "work", "live", "life",
-+        "news", "world", "today", "run", "ink", "pub", "pro", "biz", "mobi", "name", "wiki", "blog", "shop",
-+        "store", "fun", "love", "art", "design", "space", "website", "icu", "wang", "xin", "ltd", "group",
-+        "hk", "tw", "mo", "uk", "jp", "us", "de", "fr", "ru", "au", "ca", "sg", "kr", "nl", "ch", "it", "es",
-+        "in", "im", "fm", "so", "to", "gg", "ly", "be", "la", "st", "ac", "bilibili", "qq", "weixin",
-+    )
-+
-     fun fromUrl(raw: String?): String? = raw?.trim()?.toHttpUrlOrNull()?.toString()
- 
--    fun fromText(text: CharSequence?): String? = links.findAll(text?.toString().orEmpty())
--        .mapNotNull { match ->
--            var candidate = match.value.trimEnd('。', '，', '；', '！', '？', '、', '）', '】', '》', '」', '』', ',', '.', ';')
--            while (candidate.endsWith(')') && candidate.count { it == ')' } > candidate.count { it == '(' }) {
--                candidate = candidate.dropLast(1)
-+    /** 去掉链接末尾的标点与多出来的右括号（与早先实现逐字符等价，复杂度 O(n)）。 */
-+    private fun trimCandidate(candidate: String): String {
-+        var cut = candidate.trimEnd('。', '，', '；', '！', '？', '、', '）', '】', '》', '」', '』', ',', '.', ';')
-+        // 原来的写法是 `while (endsWith(")") && count(')') > count('(')) dropLast(1)`：每去掉一个末尾右括号都重数整串，
-+        // 链接后面跟上万个 `)`（Markdown、聊天记录里很常见）时是 O(n²)。等价改写：一次数清末尾右括号数 T、
-+        // 全部右括号数 C、全部左括号数 O，会去掉的个数就是 min(T, max(0, C − O))——每去掉一个 C 减一，直到不再大于 O
-+        // 或末尾右括号去完为止，所以结果与逐个 dropLast 完全相同，复杂度降为 O(n)。
-+        var trailingClose = 0
-+        while (trailingClose < cut.length && cut[cut.length - 1 - trailingClose] == ')') trailingClose++
-+        if (trailingClose > 0) {
-+            var close = 0
-+            var open = 0
-+            for (ch in cut) {
-+                if (ch == ')') close++ else if (ch == '(') open++
-             }
--            fromUrl(candidate.replace("&amp;", "&"))
--        }.firstOrNull()
-+            val removed = minOf(trailingClose, (close - open).coerceAtLeast(0))
-+            if (removed > 0) cut = cut.substring(0, cut.length - removed)
-+        }
-+        return cut
-+    }
-+
-+    /**
-+     * 从分享文本 / 选中文字里取第一条带 `http://` 或 `https://` 的网页链接。
-+     */
-+    fun fromText(text: CharSequence?): String? = links.findAll(text?.toString().orEmpty())
-+        .mapNotNull { match -> fromUrl(trimCandidate(match.value).replace("&amp;", "&")) }
-+        .firstOrNull()
-+
-+    /**
-+     * 从选中文字里取第一条**没写协议**的链接（如 `mp.weixin.qq.com/s/abc`、`www.bilibili.com/video/BV1xx`），
-+     * 补成 `https://` 后按 [fromUrl] 校验；不是网页链接（纯中文、小数、文件名、邮箱、IP）返回 null。
-+     * 只在 [fromText] 没找到带协议链接时由选中文字入口调用（#1056 审查）。
-+     */
-+    fun fromBareText(text: CharSequence?): String? {
-+        val raw = text?.toString().orEmpty()
-+        if (raw.isEmpty()) return null
-+        // 先把整段邮箱换成等长空白再找链接：`help.org.uk@xjtu.edu.cn`、`help.org+tag@xjtu.edu.cn` 的本地部分
-+        // （`help.org.uk`、`help.org`）就不会被当成独立链接；单独出现的 `help.org` 不受影响（#1056 审查）。
-+        val cleaned = emailTokens.replace(raw) { m -> " ".repeat(m.value.length) }
-+        return bareLinks.findAll(cleaned)
-+            .mapNotNull { match -> bareLinkUrl(match.value) }
-+            .firstOrNull()
-+    }
-+
-+    private fun bareLinkUrl(raw: String): String? {
-+        val candidate = trimCandidate(raw).replace("&amp;", "&")
-+        val hostPart = candidate.substringBefore('/').substringBefore('?').substringBefore('#')
-+        val host = hostPart.substringBefore(':')
-+        val labels = host.split('.')
-+        if (labels.size < 2) return null
-+        if (labels.any { it.isEmpty() || it.length > 63 || it.startsWith('-') || it.endsWith('-') }) return null
-+        val tld = labels.last().lowercase()
-+        if (tld.length < 2 || tld.any { !it.isLetter() }) return null
-+        // 有歧义的裸名（没有 www. 前缀、也没有路径/查询/锚点后缀）最容易和文件名、代码位置引用撞车，要求顶级域在白名单里：
-+        // `README.md`、`main.py`、`build.gradle.kts:12` 都不是链接。带端口的 `example.com:8080` 同样要过白名单
-+        // （`com` 在白名单里，照常放行）；只有 `www.` 前缀或 `/ ? #` 后缀这种明确的网址形态才不再卡白名单——
-+        // `www.example.museum/article` 这种冷门顶级域也要能认出来（#1056 审查）。
-+        val hasSuffix = candidate.any { it == '/' || it == '?' || it == '#' }
-+        val hasWww = host.lowercase().startsWith("www.")
-+        val ambiguous = !hasWww && !hasSuffix
-+        if (ambiguous && tld !in webTlds) return null
-+        val url = fromUrl("https://$candidate") ?: return null
-+        if (url.substringBefore("://") != "https") return null
-+        return url
-+    }
- 
-     fun prompt(url: String): String = "请阅读这篇文章，概括主要内容和要点：\n$url"
- }
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index 1e5f859cf..2bfb0c369 100644
+index b079c4495..2bfb0c369 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
- import androidx.compose.ui.text.style.TextOverflow
- 
- import android.annotation.SuppressLint
-+import android.content.ComponentName
-+import android.content.Intent
- import android.graphics.Bitmap
- import android.net.Uri
- import android.util.Log
-@@ -82,12 +84,16 @@ import kotlinx.coroutines.Job
- import kotlinx.coroutines.isActive
- import kotlinx.coroutines.launch
- import kotlinx.coroutines.withContext
-+import kotlinx.coroutines.withTimeoutOrNull
- import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
- import okhttp3.OkHttpClient
- import java.net.URI
- 
- private const val TAG = "BrowserScreen"
- 
-+/** 学校链接首载前最多等统一认证补新多久（#1056）；超时先加载，补新跑完后再注一遍新 cookie。 */
-+private const val SSO_WAIT_MS = 8_000L
-+
- /**
-  * 将 OkHttp CookieJar 中的 cookies 同步到 Android WebView CookieManager
-  * 兼容 PersistentCookieJar 和 java.net.CookieManager
-@@ -142,16 +148,25 @@ internal fun expireCookieForWebView(cookie: okhttp3.Cookie): String = buildStrin
-     if (cookie.secure) append("; Secure")
- }
- 
-+/**
-+ * 把 App 会话里的 cookie 注进 WebView。
-+ *
-+ * [restrictToSchool]（#1056）：普通内置浏览器（含系统「默认打开」交进来的学校链接）只允许注入学校域名
-+ * 白名单与场馆 IP 的 cookie——自动登录绝不能被任意 URL 触发；插件页声明的关联站点、受控站点有自己的
-+ * 白名单与会话流程，传 false 保持原样。
-+ */
- internal fun syncCookiesToWebView(
-     site: SiteSession?,
--    extraDomains: List<String> = emptyList()
-+    extraDomains: List<String> = emptyList(),
-+    restrictToSchool: Boolean = false,
- ) {
--    syncCookiesToWebView(site?.client, extraDomains)
-+    syncCookiesToWebView(site?.client, extraDomains, restrictToSchool)
- }
- 
- internal fun syncCookiesToWebView(
-     client: OkHttpClient?,
--    extraDomains: List<String> = emptyList()
-+    extraDomains: List<String> = emptyList(),
-+    restrictToSchool: Boolean = false,
- ) {
-     if (client == null) return
-     val webCookieManager = android.webkit.CookieManager.getInstance()
-@@ -160,8 +175,8 @@ internal fun syncCookiesToWebView(
-     try {
-         val jar = client.cookieJar
-         if (jar is com.xjtu.toolbox.network.PersistentCookieJar) {
--            // 使用 PersistentCookieJar：向常见域名查询 cookies
--            val domains = (listOf(
-+            // 使用 PersistentCookieJar：向常见域名查询 cookies（固定清单全是 xjtu.edu.cn 下的学校域名）
-+            val fixed = listOf(
-                 "login.xjtu.edu.cn", "cas.xjtu.edu.cn", "org.xjtu.edu.cn",
-                 "jwxt.xjtu.edu.cn", "ywtb.xjtu.edu.cn",
-                 // 考勤：门户 kq，本科业务 bk-kq，研究生业务 yjs-kq
-@@ -170,7 +185,8 @@ internal fun syncCookiesToWebView(
-                 "lg.xjtu.edu.cn", "lms-new.xjtu.edu.cn", "lms-h5.xjtu.edu.cn", "webvpn.xjtu.edu.cn",
-                 // 学堂（含 h5 作业提交页）的统一认证经 identity1 中转，它自己的 SSO 会话 cookie 也要带上
-                 "identity1.xjtu.edu.cn",
--            ) + extraDomains).distinct()
-+            )
-+            val domains = (fixed + browserCookieDomains(extraDomains, restrictToSchool)).distinct()
-             var count = 0
-             for (domain in domains) {
-                 // 用 loadAllForHost 而不是 loadForRequest：后者会按请求路径过滤，而这里只能
-@@ -224,6 +240,13 @@ fun BrowserScreen(
-      * null = 不补新（插件页、受控站点等入口行为不变）。
-      */
-     prepareWebSso: (suspend () -> Unit)? = null,
-+    /**
-+     * 首载前先等 [prepareWebSso] 补新跑完（#1056 学校链接）：系统「默认打开」或粘贴进来的学校网址，
-+     * 首载就是校内页面，TGC 过期时直接加载会落到统一认证登录页。最多等 [SSO_WAIT_MS]，补不上
-+     * （没网、取消短信验证、未登录）也照常加载；等不及的补新继续在后台跑，跑完会把新 cookie 再注一遍。
-+     * 默认 false = 行为不变。
-+     */
-+    awaitWebSsoBeforeLoad: Boolean = false,
-     /** 地址还没备好（[initialUrl] 为空）：先出空白页和进度条，等 [initialUrl] 有值再加载。 */
-     waiting: Boolean = false,
-     /** 只允许停留的站点（scheme + host）；空 = 不限制。只查主框架导航，子资源不管。 */
-@@ -239,19 +262,33 @@ fun BrowserScreen(
- ) {
-     com.xjtu.toolbox.main.PidaiAvoidWebView()
-     var currentUrl by remember { mutableStateOf(initialUrl) }
--    var isLoading by remember { mutableStateOf(waiting) }
-+    var isLoading by remember { mutableStateOf(waiting || awaitWebSsoBeforeLoad) }
-     var pageTitle by remember { mutableStateOf("浏览器") }
--    var progress by remember { mutableFloatStateOf(if (waiting) 10f else 0f) }
-+    var progress by remember { mutableFloatStateOf(if (waiting || awaitWebSsoBeforeLoad) 10f else 0f) }
-     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-     var menuOpen by remember { mutableStateOf(false) }
-+    // 主框架加载失败的提示（#1056）：null = 正常。只对通用浏览器生效，受控站点有自己的一套。
-+    var loadError by remember { mutableStateOf<String?>(null) }
-+    // 失败的那次请求的地址：重试时优先回到它（首次导航失败后 WebView.url 可能仍是空的，reload() 不一定有东西可重载）
-+    var failedUrl by remember { mutableStateOf<String?>(null) }
-+    // 错误页上的「重试」已发出、还在等新页面开始加载（#1056 审查）：这段时间错误页继续盖着但按钮换成加载圈，
-+    // 否则错误页一撤、WebView 自己先露出空白/原生错误页，等新一页开始加载才盖上中文错误页，看起来就是「闪一下」
-+    var retryPending by remember { mutableStateOf(false) }
-+    // 最近几次主框架开始加载的地址（onPageStarted 记录，按时间先后）。旧页面被新导航顶掉时 Chromium 会回一次
-+    // 旧地址的失败回调，那时 view.url 可能还没换成新地址；拿「已经开过的导航」判旧失败比只看 view.url 可靠（#1056 审查）：
-+    // 失败地址是更早开过的导航 → 过期回调，忽略；失败地址是最近开始加载的地址、或是它重定向后的新地址 → 当前失败，要报错。
-+    var startedNavigationUrls by remember { mutableStateOf(listOf<String>()) }
-     // 每个访问方式（直连 / WebVPN）一份 cookie 仓库：声明的站点分布在两边时逐个同步
-     val allCookieClients = remember(cookieClient, extraCookieClients) {
-         (listOfNotNull(cookieClient) + extraCookieClients).distinctBy { it.cookieJar }
-     }
-+    // #1056：普通内置浏览器只把学校域名白名单（与场馆 IP）的 cookie 注进 WebView，自动登录不能被任意 URL 触发。
-+    // 插件页（带账号代数，站点清单由插件清单声明）与受控站点（policy 非空）保持原有范围。
-+    val restrictToSchool = policy == null && expectedAccountEpoch == null
-     // 外部带来的 cookie 仓库属于收集时的账号：切号后不再同步进共享的 CookieManager，返回 false
-     fun syncExtraCookies(domains: List<String>): Boolean {
-         if (expectedAccountEpoch != null && expectedAccountEpoch != com.xjtu.toolbox.account.AccountContext.switchEpoch) return false
--        allCookieClients.forEach { syncCookiesToWebView(it, domains) }
-+        allCookieClients.forEach { syncCookiesToWebView(it, domains, restrictToSchool) }
-         return true
-     }
-     if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
-@@ -286,11 +323,7 @@ fun BrowserScreen(
+@@ -323,11 +323,7 @@ fun BrowserScreen(
                      "当前系统 WebView 不支持独立网页会话，请更新后重试。"
                  }
              } else if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
@@ -702,207 +410,7 @@ index 1e5f859cf..2bfb0c369 100644
              }
              check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
              if (policy != null) {
-@@ -383,12 +416,20 @@ fun BrowserScreen(
- 
-     // 进页先把统一认证的登录态补新（#1020，网站导航）：补完把新 TGC 重新注进 WebView。
-     // 初始注入的那份可能早就过期了——App 各站点会话比统一认证活得久（#454、#918）。
-+    // [awaitWebSsoBeforeLoad]（#1056 学校链接）时首载等它跑完或超时，避免过期 TGC 直接落到登录页。
-     var ssoWarmUp by remember { mutableStateOf<Job?>(null) }
-+    var ssoReady by remember(awaitWebSsoBeforeLoad, prepareWebSso) {
-+        mutableStateOf(!awaitWebSsoBeforeLoad || prepareWebSso == null)
-+    }
-     LaunchedEffect(prepareWebSso) {
-         ssoWarmUp?.cancel()
-         ssoWarmUp = null
--        val prepare = prepareWebSso ?: return@LaunchedEffect
--        ssoWarmUp = scope.launch {
-+        val prepare = prepareWebSso
-+        if (prepare == null) {
-+            ssoReady = true
-+            return@LaunchedEffect
-+        }
-+        val warmUp = scope.launch {
-             try {
-                 prepare()
-             } catch (e: CancellationException) {
-@@ -398,27 +439,34 @@ fun BrowserScreen(
-                 Log.w(TAG, "web SSO warm-up failed: ${e.message}")
-             }
-             if (!storageReady) return@launch
--            syncCookiesToWebView(site, cookieDomains)
-+            syncCookiesToWebView(site, cookieDomains, restrictToSchool)
-             syncExtraCookies(cookieDomains)
-         }
-+        ssoWarmUp = warmUp
-+        if (awaitWebSsoBeforeLoad) {
-+            withTimeoutOrNull(SSO_WAIT_MS) { warmUp.join() }
-+            ssoReady = true
-+        }
-     }
- 
-     LaunchedEffect(site, allCookieClients, cookieDomains, storageReady) {
-         if (!storageReady) return@LaunchedEffect
--        syncCookiesToWebView(site, cookieDomains)
-+        syncCookiesToWebView(site, cookieDomains, restrictToSchool)
-         syncExtraCookies(cookieDomains)
-     }
- 
-     // 地址后到：WebView 已建好但当时没有可加载的，这时补加载
-+    // （#1056：awaitWebSsoBeforeLoad 时首载统一由这里等 ssoReady，factory 里不再提前 loadUrl）
-+    val deferredInitialLoad = awaitWebSsoBeforeLoad && prepareWebSso != null
-     var initialLoaded by remember(requireConfirmedStorage, site, cookieClient) {
--        mutableStateOf(initialUrl.isNotBlank() && policy == null)
-+        mutableStateOf(initialUrl.isNotBlank() && policy == null && !deferredInitialLoad)
-     }
--    LaunchedEffect(initialUrl, webViewRef, storageReady) {
-+    LaunchedEffect(initialUrl, webViewRef, storageReady, ssoReady, deferredInitialLoad) {
-         if (!storageReady) return@LaunchedEffect
-         val web = webViewRef ?: return@LaunchedEffect
--        if (initialLoaded || initialUrl.isBlank()) return@LaunchedEffect
-+        if (initialLoaded || initialUrl.isBlank() || (deferredInitialLoad && !ssoReady)) return@LaunchedEffect
-         initialLoaded = true
--        syncCookiesToWebView(site, cookieDomains)
-+        syncCookiesToWebView(site, cookieDomains, restrictToSchool)
-         syncExtraCookies(cookieDomains)
-         web.loadUrl(normalizeUrl(initialUrl))
-     }
-@@ -447,7 +495,7 @@ fun BrowserScreen(
-         val backend = site?.backend
-         val target = campusLoadTarget(url, backend?.accessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN)
-         val domains = listOfNotNull(hostOf(target))
--        syncCookiesToWebView(backend?.client, domains)
-+        syncCookiesToWebView(backend?.client, domains, restrictToSchool)
-         if (!syncExtraCookies(domains)) {
-             isLoading = false
-             com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
-@@ -535,7 +583,7 @@ fun BrowserScreen(
-                                     overflow = TextOverflow.Ellipsis,
-                                 )
-                                 if (host.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
--                                    if (currentUrl.startsWith("https://")) {
-+                                    if (currentUrl.startsWith("https://", ignoreCase = true)) {
-                                         Icon(
-                                             Icons.Default.Lock, contentDescription = null,
-                                             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-@@ -570,7 +618,7 @@ fun BrowserScreen(
-                                 onExpandedChange = { menuOpen = it },
-                                 icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
-                             ) {
--                                val isWeb = currentUrl.startsWith("http")
-+                                val isWeb = currentUrl.startsWith("http", ignoreCase = true)
-                                 // 点任一项都由菜单自己先收起，再走动作
-                                 option("刷新", icon = Icons.Default.Refresh) { guarded { webViewRef?.reload() } }
-                                 option(
-@@ -612,13 +660,22 @@ fun BrowserScreen(
-                                     }
-                                     // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
-                                     if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
--                                        webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
-+                                        // 首载还在等统一认证补新（#1056）时用户自己选了去处：作废这次延迟首载，
-+                                        // 否则补新一结束，LaunchedEffect 会把网关页换回 initialUrl。
-+                                        // 只有真把网关地址交给 WebView 了才作废——存储还没就绪时 WebView 尚未创建（webViewRef 为 null），
-+                                        // 这时置位会让工厂和延迟首载都跳过加载，页面永远空白；那种情况下保持延迟首载，用户首载原地址。
-+                                        val web = webViewRef
-+                                        if (web != null) {
-+                                            initialLoaded = true
-+                                            web.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
-+                                        }
-                                     }
-+                                    // 「在外部浏览器打开」：把网页交给另一个 App。本应用现在可能已被用户设为学校链接的默认处理者，
-+                                    // 裸 ACTION_VIEW 会被系统解析回自己（MainActivity 又会接住 https 学校链接），等于点了没反应。
-+                                    // openInExternalBrowser 会在默认解析回本应用时排除自己另选浏览器；返回 false = 没有别的浏览器。
-                                     option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
--                                        runCatching {
--                                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
--                                                android.net.Uri.parse(browserActionUrl(currentUrl))))
--                                        }.onFailure { com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器") }
-+                                        val opened = runCatching { openInExternalBrowser(context, browserActionUrl(currentUrl)) }.getOrDefault(false)
-+                                        if (!opened) com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
-                                     }
-                                 }
-                             }
-@@ -700,6 +757,9 @@ fun BrowserScreen(
-                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                             super.onPageStarted(view, url, favicon)
-                             isLoading = true
-+                            loadError = null
-+                            retryPending = false
-+                            if (!url.isNullOrBlank()) startedNavigationUrls = (startedNavigationUrls + url).takeLast(8)
-                             // 页面自己跳走了（后退、点别的链接、脚本跳转）：等补新的那次点击作废
-                             cancelPendingCampusOpen()
-                             url?.let {
-@@ -708,7 +768,7 @@ fun BrowserScreen(
-                                 if (host == "servicewechat.com" || host?.endsWith(".servicewechat.com") == true) {
-                                     com.xjtu.toolbox.platform.showBriefMessage("小程序链接请用外部浏览器打开")
-                                 }
--                                syncCookiesToWebView(site, listOfNotNull(host))
-+                                syncCookiesToWebView(site, listOfNotNull(host), restrictToSchool)
-                                 if (!syncExtraCookies(listOfNotNull(host))) {
-                                     view?.stopLoading()
-                                     com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
-@@ -720,9 +780,43 @@ fun BrowserScreen(
-                             view?.let { WebViewNightMode.prepare(it, url, darkState.value) }
-                         }
- 
-+                        /**
-+                         * 主框架加载失败（#1056）：给错误页和重试，不留一张空白页。
-+                         *
-+                         * 只对通用浏览器（policy == null）生效。旧页面被新导航顶掉时 Chromium 也会回一次失败
-+                         * （错误码可能是 -1），这时 WebView 的当前地址已经换成了新页面，按失败地址比对后忽略。
-+                         */
-+                        override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-+                            super.onReceivedError(view, request, error)
-+                            if (policy != null || view == null || request == null || error == null) return
-+                            if (!request.isForMainFrame) return
-+                            val failing = request.url?.toString().orEmpty().trim()
-+                            val current = runCatching { view.url }.getOrNull().orEmpty().trim()
-+                            if (isStaleMainFrameFailure(failing, current, startedNavigationUrls)) return
-+                            val message = browserLoadErrorMessage(isMainFrame = true, errorCode = error.errorCode) ?: return
-+                            isLoading = false
-+                            retryPending = false
-+                            failedUrl = failing.takeIf { it.isNotEmpty() } ?: current.takeIf { it.isNotEmpty() }
-+                            loadError = message
-+                        }
-+
-+                        /**
-+                         * POST 结果页重载时 WebView 默认会取消重发（`dontResend.sendToTarget()`），而且不一定会再回调
-+                         * onPageStarted / onReceivedError；那样错误页的「重试」会一直停在加载圈（#1056 审查）。
-+                         * 这里不自动重发（可能重复提交），而是先把「重试中」状态复原，让用户看到原来的中文错误页
-+                         * 并可再次点重试（reload 仍由 WebView 自己的历史语义决定是否重发）。
-+                         */
-+                        override fun onFormResubmission(view: WebView?, dontResend: android.os.Message?, resend: android.os.Message?) {
-+                            retryPending = false
-+                            isLoading = false
-+                            dontResend?.sendToTarget()
-+                        }
-+
-                         override fun onPageFinished(view: WebView?, url: String?) {
-                             super.onPageFinished(view, url)
-                             isLoading = false
-+                            // 重试后新页面加载完成：错误页可以收了（正常页面早已由 onPageStarted 收掉；走到这里多是重定向/空页等边界）
-+                            retryPending = false
-                             if (policy == null) view?.evaluateJavascript(WebBackBridge.HOOK_JS, null)
-                             url?.let { currentUrl = it }
-                             view?.let { WebViewNightMode.apply(it, darkState.value) }
-@@ -906,14 +1000,14 @@ fun BrowserScreen(
-                         saveHttpDownload.value(url, name, userAgent)
-                     }
- 
--                    // 加载 URL（受控站点要等 prepare 完成，由下方补加载那一路负责）
--                    if (initialUrl.isNotBlank() && policy == null) {
-+                    // 加载 URL（受控站点要等 prepare 完成；#1056 等统一认证补新的走下面的补加载那一路）
-+                    if (initialUrl.isNotBlank() && policy == null && !deferredInitialLoad) {
-                         val normalizedInitialUrl = normalizeUrl(initialUrl)
-                         // 第一次请求之前先把 App 的会话 cookie 注进来。上面的 LaunchedEffect 也会同步，
-                         // 但它要等这一帧组合提交之后才跑，比这里的 loadUrl 晚：WebVPN 打开转换后的网址时，
-                         // 第一个请求不带网关票据，被 302 到网关的登录前页，要用户再点一次「登录」
-                         // （那时 onPageStarted 已经把 cookie 补进去了，所以一点就过）。
--                        syncCookiesToWebView(site, cookieDomains)
-+                        syncCookiesToWebView(site, cookieDomains, restrictToSchool)
-                         syncExtraCookies(cookieDomains)
-                         Log.d(TAG, "load initialUrl=${normalizedInitialUrl.redactUrl()}")
-                         loadUrl(normalizedInitialUrl)
-@@ -937,11 +1031,7 @@ fun BrowserScreen(
+@@ -1035,11 +1031,7 @@ fun BrowserScreen(
              )
              storageWarning?.let { message ->
                  Surface(
@@ -915,1077 +423,106 @@ index 1e5f859cf..2bfb0c369 100644
                      shape = RoundedCornerShape(14.dp),
                      color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
                  ) {
-@@ -953,6 +1043,44 @@ fun BrowserScreen(
-                     )
-                 }
-             }
-+            // 主框架加载失败的错误页（#1056）：盖在 WebView 上，WebView 本身保留着。
-+            // 「重试」后错误页先不撤（retrying = true，按钮转成加载圈），等新页面真的开始加载（onPageStarted）或再次失败
-+            // 才由回调收尾——不让 WebView 在重载期间露出自己的空白页 / 原生错误页再被中文错误页盖回去（#1056 审查）。
-+            loadError?.let { message ->
-+                Surface(
-+                    modifier = Modifier.fillMaxSize().padding(padding),
-+                    color = MiuixTheme.colorScheme.surface,
-+                ) {
-+                    com.xjtu.toolbox.ui.components.ErrorState(
-+                        message = message,
-+                        retrying = retryPending,
-+                        onRetry = {
-+                            // 重试已经发出、还在等回调（onPageStarted / onReceivedError / onPageFinished）收尾时忽略重复点击
-+                            if (retryPending) return@ErrorState
-+                            val web = webViewRef
-+                            // WebView 已经没了（页面被销毁 / 渲染进程崩溃回收）：没有回调会来收尾，直接复原按钮，别卡在加载圈
-+                            if (web == null) {
-+                                retryPending = false
-+                                return@ErrorState
-+                            }
-+                            retryPending = true
-+                            isLoading = true
-+                            val failed = failedUrl
-+                            // 重试的是「失败的那个地址」，不是 WebView 此刻报出来的页面（#1056 审查）：从页面 A 点向 B 失败时
-+                            // view.url 可能仍是 A（内核还没换），以前只在 current 为空 / about:blank 时才 loadUrl(failed)，
-+                            // 结果 reload() 重载的是 A、把 B 的失败页撤掉却根本没重试 B。现在只有「当前地址就是失败地址」
-+                            // 才走 reload()（保留原始请求 / POST 语义），否则明确 loadUrl 失败地址。
-+                            val current = runCatching { web.url }.getOrNull().orEmpty().trim()
-+                            if (!failed.isNullOrEmpty() && current != failed) {
-+                                web.loadUrl(failed)
-+                            } else {
-+                                web.reload()
-+                            }
-+                        },
-+                        modifier = Modifier.fillMaxSize(),
-+                    )
-+                }
-+            }
-         }
-         top.yukonga.miuix.kmp.overlay.OverlayDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
-             onDismissRequest = { confirmLeave = null }) {
-@@ -967,6 +1095,90 @@ fun BrowserScreen(
- /** 默认按桌面版打开的站点：电子凭证平台的表单只按桌面宽度排，手机宽度下文字挤成竖排。 */
- private val DESKTOP_HOSTS = listOf("dzpz.xjtu.edu.cn")
- 
-+/**
-+ * `onReceivedError` 里判断这次主框架失败是不是「旧页面被新导航顶掉」留下的过期回调，该忽略（#1056 审查）。
-+ *
-+ * @param failing 失败回调里带的请求地址
-+ * @param current 回调这一刻 `WebView.url`（可能还是旧页 A，也可能已换成新页，因厂商内核而异）
-+ * @param started 本次页面里按时间先后记录的主框架 `onPageStarted` 地址（最近的在后）
-+ *
-+ * 口径（据 Chromium 源码 `AwWebContentsObserver` / `AwContentsClientBridge`：`onPageStarted` 只在导航**提交**时发，
-+ * 被取消 / 被顶掉的旧导航不回调 `onReceivedError`；而失败时会在 `onReceivedError` 之前先补发一次 `onPageStarted(failing)`）：
-+ * - 失败地址就是最近一次开始加载的地址 → 当前失败，要报错；
-+ * - 失败地址是更早开始加载过的页面（`started` 里排在最近一次之前的地址）→ 过期回调，忽略；
-+ * - 失败地址从未开始加载过（如最近地址重定向到 C 后 C 失败）→ 当前失败，要报错；
-+ * - 没有 `onPageStarted` 记录时退回老口径：`WebView.url` 已换成别的非空地址才当过期。
-+ * 典型场景：页面 A 已显示，点向 B，B 是最近开始加载的地址而 `view.url` 仍是 A → 不忽略，出中文错误页（以前会被丢掉）。
-+ * 「B 重定向回 A 后失败」在真机上会先收到 `onPageStarted(A)`，`started` 末尾就是 A，不会被误判成过期。
-+ */
-+internal fun isStaleMainFrameFailure(failing: String, current: String, started: List<String>): Boolean {
-+    val f = failing.trim()
-+    if (f.isEmpty()) return false
-+    val list = started.map { it.trim() }.filter { it.isNotEmpty() }
-+    val active = list.lastOrNull()
-+    if (active != null) {
-+        if (f == active) return false
-+        return f in list.dropLast(1)
-+    }
-+    val c = current.trim()
-+    return c.isNotEmpty() && c != "about:blank" && f != c
-+}
-+
-+/**
-+ * 「在外部浏览器打开」（#1056 审查）把 [url] 交给本应用之外的浏览器。
-+ *
-+ * 本应用现在声明了学校域名的 https 接管，用户把本应用设为默认处理者后，裸的 `Intent(ACTION_VIEW, url)`
-+ * 会被系统解析回 `MainActivity`（又接住学校链接重新进内置浏览器，等于点了没反应）。
-+ * [externalBrowserChooser] 挑出「别的应用」能打开这条 URL 的入口：默认解析结果不是本应用就直接交给它；
-+ * 解析回本应用（或没有默认）时过滤掉本包候选——只剩一个外部候选就显式启动它，多个则用 `createChooser`
-+ * 并带上 `EXTRA_EXCLUDE_COMPONENTS` 把本包组件全排除。没有外部候选返回 null（调用方提示「没有可用的浏览器」）。
-+ */
-+internal fun openInExternalBrowser(context: android.content.Context, url: String): Boolean {
-+    val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-+    val pm = context.packageManager
-+    val own = context.packageName
-+    val all = runCatching { pm.queryIntentActivities(view, 0) }.getOrDefault(emptyList())
-+    val defaultTarget = runCatching { pm.resolveActivity(view, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY) }.getOrNull()
-+    val candidates = all.mapNotNull { ri -> ri.activityInfo?.let { ai -> ai.packageName to ai.name } }
-+    val intent = externalBrowserChooser(view, defaultTarget?.activityInfo?.packageName, own, candidates)
-+    if (intent == null) return false
-+    // 显式指定外部浏览器失败（比如该组件在查询后被卸载/停用）时，退回带本包排除列表的 chooser 再试一次
-+    if (intent.component != null) {
-+        if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return true
-+        val chooser = Intent.createChooser(view, null).putExtra(
-+            Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents(candidates, own).toTypedArray(),
-+        )
-+        return runCatching { context.startActivity(chooser); true }.getOrDefault(false)
-+    }
-+    return runCatching { context.startActivity(intent); true }.getOrDefault(false)
-+}
-+
-+/** 候选里属于本包的组件（本包的所有入口都排除，不只 MainActivity：别名目标也算）。 */
-+private fun ownComponents(candidates: List<Pair<String, String>>, ownPackage: String): List<ComponentName> =
-+    candidates.filter { it.first == ownPackage }.map { ComponentName(it.first, it.second) }.distinct()
-+
-+/**
-+ * 可单测的纯构造：给定原始 VIEW Intent、默认解析到的包、本包包名、以及能处理该 URL 的候选（包 → 组件名），
-+ * 返回要 startActivity 的 Intent；只有本应用或没有外部候选时返回 null。
-+ *
-+ * - 默认解析到别的应用（用户已把 Chrome 等设为浏览器）→ 原样返回 [view]；
-+ * - 默认解析到本应用 / 没有默认：过滤掉本包组件；剩一个显式启动它，多个用 chooser 排除本包组件。
-+ */
-+internal fun externalBrowserChooser(
-+    view: Intent,
-+    defaultPackage: String?,
-+    ownPackage: String,
-+    candidates: List<Pair<String, String>>,
-+): Intent? {
-+    if (defaultPackage != null && defaultPackage != ownPackage && defaultPackage != "android") return view
-+    val others = candidates.filter { it.first != ownPackage }.distinct()
-+    if (others.isEmpty()) return null
-+    if (others.size == 1) return Intent(view).setComponent(ComponentName(others.single().first, others.single().second))
-+    return Intent.createChooser(view, null).putExtra(
-+        Intent.EXTRA_EXCLUDE_COMPONENTS, ownComponents(candidates, ownPackage).toTypedArray(),
-+    )
-+}
-+
- /** 把 viewport 改成 1280 宽；配合 useWideViewPort / loadWithOverviewMode 缩到整屏，可双指放大。 */
- private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelector('meta[name=viewport]');
- if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
-@@ -1126,9 +1338,20 @@ internal fun acceptTypesToMimeTypes(
- }
- 
- 
--private fun normalizeUrl(input: String): String {
-+private val HTTP_SCHEME_PREFIX = Regex("^https?://", RegexOption.IGNORE_CASE)
-+
-+/**
-+ * 把地址栏 / 路由里的地址规范成 WebView 能直接加载的形式。
-+ *
-+ * 方案名大小写不敏感（`HTTPS://jwxt.xjtu.edu.cn/x` 也是合法网址，okhttp 校验时按小写 scheme 放行）：
-+ * 这里只把方案名规范成小写，路径、查询串、锚点原样保留——否则会被当成「缺方案的域名」再拼一层 `https://`。
-+ */
-+internal fun normalizeUrl(input: String): String {
-     val trimmed = input.trim()
--    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
-+    val scheme = HTTP_SCHEME_PREFIX.find(trimmed)
-+    if (scheme != null) {
-+        return trimmed.substring(0, scheme.value.length).lowercase() + trimmed.substring(scheme.value.length)
-+    }
-     if (trimmed.contains(".") && !trimmed.contains(" ")) return "https://$trimmed"
-     return "https://www.bing.com/search?q=${java.net.URLEncoder.encode(trimmed, "UTF-8")}"
- }
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
-new file mode 100644
-index 000000000..9decf6b90
---- /dev/null
+index 9decf6b90..ebc75f972 100644
+--- a/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinks.kt
-@@ -0,0 +1,459 @@
-+package com.xjtu.toolbox.browser
-+
-+import android.content.Context
-+import android.content.Intent
-+import android.content.pm.verify.domain.DomainVerificationManager
-+import android.net.Uri
-+import android.provider.Settings
-+import com.xjtu.toolbox.nav.AppRoute
-+import com.xjtu.toolbox.platform.showBriefMessage
-+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-+
-+/**
-+ * 学校链接接管（#1056）的判定与系统交互，全部收在这一个文件里，纯逻辑部分可直接单测。
+@@ -12,7 +12,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+ /**
+  * 学校链接接管（#1056）的判定与系统交互，全部收在这一个文件里，纯逻辑部分可直接单测。
+  *
+- * 背景：Android 12 起应用可以在清单里声明要接管的 https 域名，由用户在系统「打开支持的链接」里批准；
++ * 背景：Android 12 起应用可以在清单里声明要接管的学校域名（http 与 https，均带 host），由用户在系统「打开支持的链接」里批准；
+  * 学校网站不放 `assetlinks.json`，所以清单刻意不写 `autoVerify`，只能手动批准。这里负责：
+  * 1. 学校域名白名单（自动登录、cookie 注入、链接入口都只认它）；
+  * 2. 读系统给本应用的域名授权状态（`DomainVerificationManager`）；
+@@ -43,11 +43,15 @@ internal fun isSchoolHost(host: String?): Boolean {
+ }
+ 
+ /**
+- * 系统交进来的 https 学校链接 → 内置浏览器路由；不是学校链接返回 null。
++ * 系统交进来的 http / https 学校链接 → 内置浏览器路由；不是学校链接返回 null。
+  *
+- * 只认 `https`、不带用户信息、主机在学校白名单里。**不解析路径**：路径、查询串、锚点整条原样交给 WebView，
++ * 不带用户信息、主机在学校白名单里。**不解析路径**：路径、查询串、锚点整条原样交给 WebView，
+  * 学校系统自己认不认得由它的页面决定，App 不做「无法识别路径」的兜底 UI。
+  *
++ * `http://` 的学校链接也接（#1056 真机反馈）：在任意文字里选中一个不带 `https://` 的学校链接点系统菜单的
++ * 「打开」，系统（TextClassifier / Linkify）会按 `http://` 把它交出来；只认 https 时这类链接永远进不了盒子。
++ * 收到后**统一升级成 https 再加载**，不把明文请求交给 WebView。
 + *
-+ * 背景：Android 12 起应用可以在清单里声明要接管的 https 域名，由用户在系统「打开支持的链接」里批准；
-+ * 学校网站不放 `assetlinks.json`，所以清单刻意不写 `autoVerify`，只能手动批准。这里负责：
-+ * 1. 学校域名白名单（自动登录、cookie 注入、链接入口都只认它）；
-+ * 2. 读系统给本应用的域名授权状态（`DomainVerificationManager`）；
-+ * 3. 跳系统设置的 Intent 链（三星 One UI 的已知崩溃绕行）；
-+ * 4. 内置浏览器加载失败时的错误文案。
-+ */
-+
-+/** 学校根域名。子域（jwxt、ywtb、library……）都挂在它下面。 */
-+internal const val SCHOOL_ROOT = "xjtu.edu.cn"
-+
-+/**
-+ * 体育场馆系统部署在独立 IP 上，不在 `xjtu.edu.cn` 下（见 VenueLogin.BASE_URL）。
-+ * 场馆预订页自己发起的「先过统一认证、再落到支付页」是应用内受控流程，白名单单独放行这一台主机。
-+ */
-+internal const val VENUE_BROWSER_HOST = "202.117.17.144"
-+
-+/** 系统「按域名管理链接」的设置页。没有公开常量，只能写字面量（Android 12+ 可用）。 */
-+internal const val ACTION_MANAGE_DOMAIN_URLS = "android.settings.MANAGE_DOMAIN_URLS"
-+
-+/**
-+ * [host] 是否在学校域名白名单里：`xjtu.edu.cn` 本身或它的任意子域（大小写不敏感，容忍末尾的根点）。
-+ * 只做字符串后缀判定，`xjtu.edu.cn.evil.com`、`notxjtu.edu.cn`、`evilxjtu.edu.cn` 一概不认。
-+ */
-+internal fun isSchoolHost(host: String?): Boolean {
-+    val h = host?.trim()?.lowercase()?.removeSuffix(".") ?: return false
-+    if (h.isEmpty()) return false
-+    return h == SCHOOL_ROOT || h.endsWith(".$SCHOOL_ROOT")
-+}
-+
-+/**
-+ * 系统交进来的 https 学校链接 → 内置浏览器路由；不是学校链接返回 null。
-+ *
-+ * 只认 `https`、不带用户信息、主机在学校白名单里。**不解析路径**：路径、查询串、锚点整条原样交给 WebView，
-+ * 学校系统自己认不认得由它的页面决定，App 不做「无法识别路径」的兜底 UI。
-+ *
-+ * 例外（#1056 真机反馈，小米 17 Pro Max 微信实测）：从微信里「在默认浏览器打开」交过来的链接，往往是微信
-+ * 内置浏览器已经跟完重定向、**停在统一认证登录页**之后的 URL（`login.xjtu.edu.cn/cas/login?service=…` 或
-+ * `org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=…`）。这种「中转页地址」不是用户想打开的页面：
-+ * 里面的 `service` / `redirect_uri` 是一次性票据参数，微信那一侧已经把会话/票据用掉了，盒子再打开要么停在
-+ * 另一张登录页、要么带着失效的 code/ticket 回跳得到 404。把它还原成最初的校务地址（[unwrapLoginRelay]），
-+ * 盒子按原地址重新走一遍自动登录即可。
-+ */
-+internal fun schoolLinkTarget(raw: String?, gateFor: (String?) -> SchoolLinkGate = { SchoolLinkGate.APPROVED }): AppRoute.Browser? {
-+    val text = raw?.trim().orEmpty()
-+    if (text.isEmpty()) return null
-+    val url = text.toHttpUrlOrNull() ?: return null
-+    if (url.scheme != "https") return null
-+    if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
-+    if (!isSchoolHost(url.host)) return null
-+    // 原始链接与还原后的目标都按 okhttp 规范化后的主机查闸门（#1056 审查：`login。xjtu.edu.cn` 这种全角句点写法
-+    // 经 HttpUrl 规范化后就是 `login.xjtu.edu.cn`，拿原始字符串查会对不上系统里的键而误判成「读不到状态」放行）。
-+    if (gateFor(url.host) == SchoolLinkGate.NOT_APPROVED) return null
-+    // 中转还原会换掉去处（例如 login 子域 → 根域或别的子域）：还原后的目标域名也必须没有被系统明确拒绝授权，
-+    // 否则只批了通配 `*.xjtu.edu.cn`、没批根域 `xjtu.edu.cn` 时，一条 login 子域上的中转链接会被改写成
-+    // 根域链接并以带统一认证会话的浏览器打开（#1056 审查）。目标明确未批准就不还原，按原 URL 打开。
-+    val unwrapped = unwrapLoginRelay(url.toString())?.takeIf { gateFor(it.toHttpUrlOrNull()?.host) != SchoolLinkGate.NOT_APPROVED }
-+    // external：这是从系统 / 粘贴进来的外部入口，不走 dzpz 的登录门禁，直接 WebView.loadUrl
-+    return AppRoute.Browser(unwrapped ?: text, external = true)
-+}
-+
-+/** 登录中转链最多剥几层（CAS → OAuth callbackAuthorize → 开放平台 authorizesw → 原始校务地址）。 */
-+private const val LOGIN_RELAY_MAX_DEPTH = 6
-+
-+/**
-+ * 把一个「学校登录中转页」URL 还原成它最终要跳回的原始校务地址；不是中转页、或还原结果不可信时返回 null。
-+ *
-+ * 认三类中转：
-+ * - `login.xjtu.edu.cn` 的 `/cas/login`、`/cas/oauth2.0/callbackAuthorize`、`/cas/oauth2.0/authorize`（CAS；`service` 或
-+ *   `redirect_uri` 本身可能又是下一跳登录中转，逐层剥）；
-+ * - `org.xjtu.edu.cn/openplatform/oauth/authorize|authorizesw`（学校开放平台 OAuth，带 `redirectUri` / `redirect_uri`）；
-+ * - `cas.xjtu.edu.cn/login`（老式 CAS 入口，带 `TARGET`）。
-+ *
-+ * 从最内层取得的地址必须是 https、学校域名（[isSchoolHost]）、不带用户信息，且**不再是中转页**；途中任何一层的
-+ * 目标缺失、不合法、或绕回已经走过的地址，都整体放弃（返回 null，调用方按原 URL 打开，不做部分改写）。
-+ * 中间层（callbackAuthorize、authorizesw 包一层）被整层剥掉：盒子拿着有效登录态直接回原校务地址，不用再走一次
-+ * 已被别人用掉的 code/ticket。最外层中转页自己的 `ticket` / `code` / `state` 等一次性参数不会带进结果。
-+ *
-+ * 不是中转页（普通校务页面）返回 null——调用方保持原样打开，不做任何改写。
-+ */
-+internal fun unwrapLoginRelay(raw: String?): String? {
-+    var current = raw?.trim().orEmpty().toHttpUrlOrNull() ?: return null
-+    if (!isLoginRelayUrl(current)) return null
-+    val seen = mutableSetOf(current.toString())
-+    var depth = 0
-+    while (depth < LOGIN_RELAY_MAX_DEPTH) {
-+        depth++
-+        val nextRaw = relayTarget(current) ?: return null
-+        val next = nextRaw.toHttpUrlOrNull() ?: return null
-+        if (next.scheme != "https" || next.username.isNotEmpty() || next.password.isNotEmpty() || !isSchoolHost(next.host)) return null
-+        if (!seen.add(next.toString())) return null
-+        current = next
-+        if (!isLoginRelayUrl(current)) return current.toString()
-+    }
-+    return null
-+}
-+
-+/**
-+ * 这个地址是不是学校登录链的中转页（按主机 + **完整路径**精确认，不看参数；用于剥壳终止与防环）。
-+ *
-+ * 路径必须与真实中转端点逐段相等（大小写不敏感、容忍末尾多一个 `/`），不能用 `contains` 之类的子串匹配：
-+ * 普通校务页面的路径里碰巧带着 `/cas/login`、`/login` 这类片段时，如果又带了 `service` / `redirect_uri` /
-+ * `TARGET` 参数，就会被误当成中转页而改写到另一个学校地址（#1056 审查）。
-+ */
-+private fun isLoginRelayUrl(url: okhttp3.HttpUrl): Boolean {
-+    val host = url.host.lowercase()
-+    val path = url.encodedPath.trimEnd('/').lowercase()
-+    return when (host) {
-+        "login.xjtu.edu.cn" -> path == "/cas/login" || path == "/cas/oauth2.0/callbackauthorize" || path == "/cas/oauth2.0/authorize"
-+        "org.xjtu.edu.cn" -> path == "/openplatform/oauth/authorize" || path == "/openplatform/oauth/authorizesw"
-+        "cas.xjtu.edu.cn" -> path == "/login"
-+        else -> false
-+    }
-+}
-+
-+/**
-+ * 中转页这一层指回的目标地址（已解码文本）；该层没有可用的目标参数返回 null。
-+ *
-+ * 形态来自实测的未登录跳转链（jwxt → org 开放平台 → login CAS）：
-+ *   login.xjtu.edu.cn/cas/login?service=login.xjtu.edu.cn/cas/oauth2.0/callbackAuthorize?redirect_uri=org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=jwxt…
-+ */
-+private fun relayTarget(url: okhttp3.HttpUrl): String? {
-+    val host = url.host.lowercase()
-+    val target = when (host) {
-+        "login.xjtu.edu.cn" -> url.queryParameter("service") ?: url.queryParameter("redirect_uri") ?: url.queryParameter("redirectUri")
-+        "org.xjtu.edu.cn" -> url.queryParameter("redirectUri") ?: url.queryParameter("redirect_uri")
-+        "cas.xjtu.edu.cn" -> url.queryParameter("TARGET")
-+        else -> null
-+    }
-+    return target?.trim()?.takeIf { it.isNotEmpty() }
-+}
-+
-+/**
-+ * 场馆预订的内置浏览器流程：统一认证入口（学校域名）→ 场馆 IP 上的支付页；
-+ * 或者直接落在场馆 IP 上的页面。只有这两种才把场馆会话的 cookie 注入 WebView。
-+ */
-+internal fun isVenueBrowserFlow(host: String?, destinationHost: String?): Boolean =
-+    host == VENUE_BROWSER_HOST || (destinationHost == VENUE_BROWSER_HOST && isSchoolHost(host))
-+
-+/**
-+ * 内置浏览器这一页要不要带着学校站点会话（`site`）进来：学校域名、场馆流程，以及「网站导航」目录页。
-+ *
-+ * 目录页（xjtu-links.com）自己的域不是学校域，拿不到任何会话 cookie——注入仍受
-+ * [browserCookieDomains] 的学校白名单约束；但它是校内服务的目录：点开校内链接时要靠这份会话
-+ * 补新 TGC、按当前访问方式决定是否改写成 WebVPN 网关地址（#1020）。少了它，补新照样跑，
-+ * 新 cookie 却注不进去，点开校内站点还得重新登录。
-+ * 其它普通外链一律不带会话——自动登录（cookie / TGC 注入）绝不能被任意网址触发（#1056）。
-+ */
-+internal fun browserCarriesCampusSession(host: String?, destinationHost: String?, url: String): Boolean =
-+    isSchoolHost(host) || isSchoolHost(destinationHost) || isVenueBrowserFlow(host, destinationHost) || isXjtuLinksNavigation(url)
-+
-+/**
-+ * 内置浏览器把 App 的 cookie 注入 WebView 时允许使用的主机名列表。
-+ *
-+ * [restrictToSchool] 为 true 时（普通内置浏览器、学校链接入口）只放行学校域名白名单与场馆 IP：
-+ * 自动登录（TGC 等 cookie 注入）绝不能被任意网址触发。插件页声明的关联站点、体育乐跑等受控页
-+ * 有自己的白名单与会话流程，传 false 保持原样。
-+ */
-+internal fun browserCookieDomains(domains: List<String>, restrictToSchool: Boolean): List<String> {
-+    val normalized = domains.map { it.trim().lowercase().removeSuffix(".") }.filter { it.isNotEmpty() }
-+    val allowed = if (restrictToSchool) normalized.filter { isSchoolHost(it) || it == VENUE_BROWSER_HOST } else normalized
-+    return allowed.distinct()
-+}
-+
-+/** 「学校链接」页输入框的解析结果。 */
-+sealed interface SchoolLinkInput {
-+    /** 可以交给内置浏览器打开的完整地址。 */
-+    data class Open(val url: String) : SchoolLinkInput
-+
-+    /** 不能打开：给用户看的原因。 */
-+    data class Invalid(val message: String) : SchoolLinkInput
-+}
-+
-+private const val INVALID_URL_MESSAGE = "这不是一个有效的网址，请检查后重试"
-+private const val NOT_SCHOOL_MESSAGE = "只支持 xjtu.edu.cn 的学校链接（含子域名）"
-+private const val NOT_HTTPS_MESSAGE = "只支持 https 开头的学校链接"
-+
-+/**
-+ * 解析「学校链接」页输入框里的内容：粘贴的完整网址，或省了 `https://` 的主机名（如 `jwxt.xjtu.edu.cn/`）。
-+ * 只放行 https、主机在学校白名单里、不带用户信息的地址（与清单接管的口径一致）；其他一律说明原因，不替用户去搜网页。
-+ *
-+ * 粘贴进来的若是统一认证 / 开放平台的**登录中转页**（`login.xjtu.edu.cn/cas/login?service=…` 这种，微信里
-+ * 「在默认浏览器打开」传出来的常是它），与实际打开时一样还原成原始校务地址（[unwrapLoginRelay]），
-+ * 避免盒子带着已失效的票据去回跳得到 404（#1056 真机反馈）。
-+ */
-+internal fun parseSchoolLinkInput(raw: String): SchoolLinkInput {
-+    val text = raw.trim()
-+    if (text.isEmpty()) return SchoolLinkInput.Invalid("请先粘贴或输入学校链接")
-+    // 中间带空白说明不是一条链接（粘贴了带标题的分享文本也算），不猜
-+    if (text.any { it.isWhitespace() }) return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
-+    val candidate = if (text.contains("://")) text else "https://$text"
-+    val url = candidate.toHttpUrlOrNull() ?: return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
-+    if (url.scheme != "https") return SchoolLinkInput.Invalid(NOT_HTTPS_MESSAGE)
-+    if (url.username.isNotEmpty() || url.password.isNotEmpty()) return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
-+    if (!isSchoolHost(url.host)) return SchoolLinkInput.Invalid(NOT_SCHOOL_MESSAGE)
-+    return SchoolLinkInput.Open(unwrapLoginRelay(candidate) ?: candidate)
-+}
-+
-+/** `DomainVerificationUserState` 里单个域名的状态值（与系统常量一致，写成字面量便于纯 JVM 单测）。 */
-+internal object SchoolDomainState {
-+    const val NONE = 0
-+    const val SELECTED = 1
-+    const val VERIFIED = 2
-+}
-+
-+/** 本应用对学校域名的接管状态。 */
-+enum class SchoolLinksStatus {
-+    /** 已生效：系统会把学校链接交给本应用。 */
-+    ACTIVE,
-+
-+    /** 部分生效：声明的主机里只有一部分获准。 */
-+    PARTIAL,
-+
-+    /** 没生效：系统没允许，或链接被别的应用接管。 */
-+    INACTIVE,
-+
-+    /** 读不到系统状态（系统实现差异 / 单元测试环境）。 */
-+    UNKNOWN,
-+}
-+
-+/**
-+ * 状态卡用的摘要。[approvedHosts] / [totalHosts] 只统计学校域名那几条声明。
-+ */
-+data class SchoolLinksSummary(
-+    val status: SchoolLinksStatus,
-+    val approvedHosts: Int = 0,
-+    val totalHosts: Int = 0,
-+) {
-+    /** 没生效或部分生效时，要明确提示「可能被其他应用占用」，不能只摆一个灰掉的开关。 */
-+    val showOccupiedHint: Boolean
-+        get() = status == SchoolLinksStatus.INACTIVE || status == SchoolLinksStatus.PARTIAL
-+}
-+
-+/** 清单里声明的学校主机键：根域 `xjtu.edu.cn` + 通配 `*.xjtu.edu.cn`（与 [SchoolLinkGate] 查键、AndroidManifest 的 `<data android:host>` 一致）。 */
-+internal val SCHOOL_LINK_HOST_KEYS = listOf(SCHOOL_ROOT, "*.$SCHOOL_ROOT")
-+
-+/** 清单里声明的学校主机条数：根域 + 通配。 */
-+internal const val SCHOOL_LINK_HOST_COUNT = 2
-+
-+/**
-+ * 把系统的 `isLinkHandlingAllowed` 与 `hostToStateMap` 归纳成页面状态。
-+ *
-+ * 口径：只有 `SELECTED`（用户手动选的本应用）或 `VERIFIED`（自动验证通过）算获准；`NONE` 不算，
-+ * 系统没返回的键也按「未获准」算（不能当作已批准）。`isLinkHandlingAllowed == false`（应用级总开关关了）
-+ * 时即使某个域名记着选中也不算生效。分母固定是清单声明的两条学校主机 [SCHOOL_LINK_HOST_KEYS]——
-+ * 个别 ROM 的 `hostToStateMap` 只返回其中一条（比如只回根域），若拿「回来的条数」作分母就会把 1/1
-+ * 判成全部批准、显示「已设为默认打开方式」，可另一类链接（通配子域或根域）并没有被批准（#1056 审查）。
-+ * 只统计学校主机，别的主机即使获批也不影响结论。
-+ */
-+internal fun summarizeSchoolLinks(
-+    linkHandlingAllowed: Boolean?,
-+    hostStates: Map<String, Int>?,
-+): SchoolLinksSummary {
-+    if (linkHandlingAllowed == null || hostStates == null) return SchoolLinksSummary(SchoolLinksStatus.UNKNOWN)
-+    // 系统键大小写不敏感匹配（个别厂商返回的键带大写）；通配与根域分开计数
-+    val normalized = hostStates.entries.associate { (k, v) -> k.trim().lowercase() to v }
-+    val approved = SCHOOL_LINK_HOST_KEYS.count { key ->
-+        val state = normalized[key]
-+        state == SchoolDomainState.SELECTED || state == SchoolDomainState.VERIFIED
-+    }
-+    val total = SCHOOL_LINK_HOST_COUNT
-+    val status = when {
-+        !linkHandlingAllowed || approved == 0 -> SchoolLinksStatus.INACTIVE
-+        approved >= total -> SchoolLinksStatus.ACTIVE
-+        else -> SchoolLinksStatus.PARTIAL
-+    }
-+    return SchoolLinksSummary(status, approved, total)
-+}
-+
-+/** 页面状态卡用的文案。 */
-+data class SchoolLinksCopy(
-+    val title: String,
-+    val detail: String,
-+    val actionLabel: String,
-+)
-+
-+/** 学校域名被别的应用占用（或开关打不开、列表里找不到本应用）时的明确指引（#1056 要求原样出现）。 */
-+internal const val SCHOOL_LINKS_OCCUPIED_HINT = "需先在系统设置中关闭其他应用的『打开支持的链接』，再回来启用本应用"
-+internal const val SCHOOL_LINKS_OCCUPIED_TITLE = "开关打不开，或列表里没有岱宗盒子？"
-+internal const val SCHOOL_LINKS_OCCUPIED_BODY =
-+    "学校域名可能被其他应用占用了（比如系统浏览器，或另一个也声明接管链接的浏览器）。$SCHOOL_LINKS_OCCUPIED_HINT。"
-+
-+internal fun schoolLinksCopy(summary: SchoolLinksSummary): SchoolLinksCopy = when (summary.status) {
-+    SchoolLinksStatus.ACTIVE -> SchoolLinksCopy(
-+        title = "已设为默认打开方式",
-+        detail = "现在点 xjtu.edu.cn 的学校链接，系统会直接交给岱宗盒子的内置浏览器打开。",
-+        actionLabel = "查看系统设置",
-+    )
-+    SchoolLinksStatus.PARTIAL -> SchoolLinksCopy(
-+        title = "已部分开启（${summary.approvedHosts}/${summary.totalHosts}）",
-+        detail = "部分学校链接已经交给岱宗盒子，还有一部分没有生效。如果个别链接仍跳到别的应用，$SCHOOL_LINKS_OCCUPIED_HINT。",
-+        actionLabel = "去系统设置开启全部",
-+    )
-+    SchoolLinksStatus.INACTIVE -> SchoolLinksCopy(
-+        title = "还没设为默认打开",
-+        detail = "系统目前没把学校链接交给岱宗盒子，或者本应用的「打开支持的链接」是关闭的。" +
-+            "如果开关打不开，或列表里找不到本应用，学校域名可能被其他应用占用了：$SCHOOL_LINKS_OCCUPIED_HINT。",
-+        actionLabel = "去系统设置开启",
-+    )
-+    SchoolLinksStatus.UNKNOWN -> SchoolLinksCopy(
-+        title = "读不到系统授权状态",
-+        detail = "这台手机暂时读不到域名授权情况。可以到系统设置的「打开支持的链接」里查看，或者直接在下面粘贴学校链接打开。",
-+        actionLabel = "去系统设置查看",
-+    )
-+}
-+
-+/**
-+ * 读系统此刻给本应用的域名授权状态（Android 12+ `DomainVerificationManager`）。
-+ * 任何异常（厂商没实现、权限限制）都当作「读不到」，不崩、不瞎猜。
-+ */
-+internal fun readSchoolLinksSummary(context: Context): SchoolLinksSummary {
-+    val state = runCatching {
-+        val manager = context.getSystemService(DomainVerificationManager::class.java) ?: return@runCatching null
-+        manager.getDomainVerificationUserState(context.packageName)
-+    }.getOrNull() ?: return summarizeSchoolLinks(null, null)
-+    return summarizeSchoolLinks(state.isLinkHandlingAllowed, state.hostToStateMap)
-+}
-+
-+/**
-+ * 学校链接授权闸门（#1056 审查）：`MainActivity` 是 exported，别的应用可以显式拉起它并塞一个学校网址；
-+ * 系统「默认打开」则只把链接交给用户批准过的应用。只看网址的话，未开启（或后来关掉）也能被借道发起
-+ * 带统一认证会话的校内请求（补新还可能弹短信验证）。
-+ */
-+internal enum class SchoolLinkGate {
-+    /** 总开关开着，且这条链接对应的学校域名是用户选中（SELECTED）或自动验证通过（VERIFIED）的。 */
-+    APPROVED,
-+
-+    /** 有明确证据没批准：总开关关着，或系统列出了该域名的状态且是「未选中」（NONE）。 */
-+    NOT_APPROVED,
-+
-+    /** 读不到系统状态，或系统没给出该域名的条目（个别 ROM 不填 hostToStateMap）：无法核对，不拦。 */
-+    UNKNOWN,
-+}
-+
-+/**
-+ * 按系统此刻给本应用的授权状态，判断 [host] 这条 https 学校链接能不能接。
-+ *
-+ * 只认系统里真正生效的两条路：总开关开着 + 对应域名选中 / 已验证。
-+ * 清单声明的是根域 `xjtu.edu.cn` 与通配 `*.xjtu.edu.cn` 两条，系统按声明原样给键：
-+ * 根域查 `xjtu.edu.cn`，子域查 `*.xjtu.edu.cn`。
-+ * 查不到该键（或整个 map 为空）时归为 [SchoolLinkGate.UNKNOWN] 而不是拒绝——有些 ROM 的
-+ * `hostToStateMap` 不可靠，不能把那些机型上系统照常派发的链接全挡掉。
-+ */
-+internal fun schoolLinkGate(host: String?, linkHandlingAllowed: Boolean?, hostStates: Map<String, Int>?): SchoolLinkGate {
-+    if (linkHandlingAllowed == null || hostStates == null) return SchoolLinkGate.UNKNOWN
-+    if (!linkHandlingAllowed) return SchoolLinkGate.NOT_APPROVED
-+    val h = host?.trim()?.lowercase()?.removeSuffix(".") ?: return SchoolLinkGate.UNKNOWN
-+    if (!isSchoolHost(h)) return SchoolLinkGate.UNKNOWN
-+    val key = if (h == SCHOOL_ROOT) SCHOOL_ROOT else "*.$SCHOOL_ROOT"
-+    val state = hostStates[key] ?: return SchoolLinkGate.UNKNOWN
-+    return if (state == SchoolDomainState.SELECTED || state == SchoolDomainState.VERIFIED) {
-+        SchoolLinkGate.APPROVED
-+    } else {
-+        SchoolLinkGate.NOT_APPROVED
-+    }
-+}
-+
-+/** 问系统此刻的授权状态，得出 [host] 的闸门结论；任何异常都当作读不到（[SchoolLinkGate.UNKNOWN]）。 */
-+internal fun readSchoolLinkGate(context: Context, host: String?): SchoolLinkGate = readSchoolLinkGateResolver(context)(host)
-+
-+/**
-+ * 读一次系统授权状态，返回「按主机查闸门」的函数（同一份快照）。学校链接解析时原始链接与还原后的目标
-+ * 各要查一次，共用一次读取（#1056 审查：目标域名也必须获准）。
-+ */
-+internal fun readSchoolLinkGateResolver(context: Context): (String?) -> SchoolLinkGate {
-+    val state = runCatching {
-+        val manager = context.getSystemService(DomainVerificationManager::class.java) ?: return@runCatching null
-+        manager.getDomainVerificationUserState(context.packageName)
-+    }.getOrNull() ?: return { SchoolLinkGate.UNKNOWN }
-+    return { host -> schoolLinkGate(host, state.isLinkHandlingAllowed, state.hostToStateMap) }
-+}
-+
-+internal fun isSamsungManufacturer(manufacturer: String?): Boolean =
-+    manufacturer?.trim().equals("samsung", ignoreCase = true)
-+
-+/**
-+ * 进系统设置的候选 Intent 链，按顺序尝试，第一个能拉起的就用。
-+ *
-+ * - 非三星：`ACTION_APP_OPEN_BY_DEFAULT_SETTINGS` 带 `package:`，直达本应用的「打开支持的链接」；
-+ * - 三星（One UI 4 / Android 12 起已知问题）：那个 Action 会直接把设置弄崩，**根本不尝试**，改走
-+ *   `MANAGE_DOMAIN_URLS`（按域名管理链接）；
-+ * - 再不行退回应用详情页，至少让用户能自己找到入口。
-+ *
-+ * 全部带 `FLAG_ACTIVITY_NEW_TASK`：调用方可能是非 Activity 的 Context。
-+ */
-+internal fun appLinksSettingsIntents(packageName: String, manufacturer: String?): List<Intent> {
-+    val byDefault = Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:$packageName"))
-+    val domainUrls = Intent(ACTION_MANAGE_DOMAIN_URLS)
-+    val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
-+    val chain = if (isSamsungManufacturer(manufacturer)) listOf(domainUrls, details) else listOf(byDefault, domainUrls, details)
-+    return chain.map { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-+}
-+
-+/** 打开系统设置；整条链都拉不起来时给一句明确的去处。 */
-+internal fun openAppLinksSettings(
-+    context: Context,
-+    manufacturer: String? = android.os.Build.MANUFACTURER,
-+): Boolean {
-+    for (intent in appLinksSettingsIntents(context.packageName, manufacturer)) {
-+        if (runCatching { context.startActivity(intent) }.isSuccess) return true
-+    }
-+    showBriefMessage("无法打开系统设置，请到系统设置 → 应用 → 岱宗盒子 → 打开支持的链接里手动开启")
-+    return false
-+}
-+
-+/**
-+ * 内置浏览器主框架加载失败时的错误页文案；null = 不当作错误。
-+ *
-+ * 子框架（iframe、统计脚本）失败不影响整页，不弹错误页。
-+ *
-+ * `onReceivedError(WebView, WebResourceRequest, WebResourceError)` 的 `errorCode` 是
-+ * **`WebViewClient.ERROR_*`**（`WebResourceError.getErrorCode()` 的公开契约；Chromium 在
-+ * `AwWebResourceError.convertErrorCode` 里已把 net error 映射成这组值，经 `WebResourceErrorAdapter`
-+ * 交给应用），不是 `net::ERR_*`。所以这里只认 Android 的常量；没列出的（含厂商私有扩展码）一律用兜底文案。
-+ *
-+ * 中止类（`ERROR_UNSUPPORTED_AUTH_SCHEME = -3`、`ERROR_IO = -7`、`ERROR_UNKNOWN = -1`、`ERROR_FAILED_SSL_HANDSHAKE = -11`）
-+ * 恰恰是页面被新导航顶掉或主动 stopLoading 时 Chromium 会上报的码（见 `AwContentsClientBridge.onReceivedError`），
-+ * 不能直接当错误弹页；调用方先按「失败地址是否仍是当前地址」过滤掉被顶掉的旧页面，
-+ * 走到这里的 -3 / -7 / -1 只可能是真失败，给兜底文案而不是吞掉。
-+ */
-+internal fun browserLoadErrorMessage(isMainFrame: Boolean, errorCode: Int): String? {
-+    if (!isMainFrame) return null
-+    return when (errorCode) {
-+        // 连接超时 / 服务器响应超时（Android 的 ERROR_TIMEOUT）
-+        -8 -> "网页打不开：连接超时，请检查网络后重试。"
-+        // 找不到服务器 / 连不上服务器
-+        -2 -> "网页打不开：找不到服务器，请检查网址或网络连接后重试。"
-+        -6 -> "网页打不开：连不上服务器，请检查网络后重试。"
-+        // 安全连接失败
-+        -11, -4, -5 -> "网页打不开：安全连接（HTTPS）失败。"
-+        // 重定向循环
-+        -9 -> "网页打不开：页面重定向次数过多。"
-+        // 地址不合法 / 不支持的协议
-+        -10, -12 -> "网页打不开：不支持或无效的链接。"
-+        // 被系统或管理员拦截、疑似危险网站
-+        -16 -> "网页打不开：已被系统或管理员拦截。"
-+        // 请求过于频繁
-+        -15 -> "网页打不开：请求过于频繁，请稍后重试。"
-+        // 本地文件不存在（content:// 图片等）
-+        -13, -14 -> "网页打不开：找不到要打开的内容。"
-+        // ERROR_UNSUPPORTED_AUTH_SCHEME / ERROR_IO / ERROR_UNKNOWN 等：多为页面被顶掉或主动停止，
-+        // 旧页面已被调用方过滤；能走到这里的按通用失败处理
-+        else -> "网页打不开，请检查网络后重试。"
-+    }
-+}
+  * 例外（#1056 真机反馈，小米 17 Pro Max 微信实测）：从微信里「在默认浏览器打开」交过来的链接，往往是微信
+  * 内置浏览器已经跟完重定向、**停在统一认证登录页**之后的 URL（`login.xjtu.edu.cn/cas/login?service=…` 或
+  * `org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=…`）。这种「中转页地址」不是用户想打开的页面：
+@@ -59,18 +63,22 @@ internal fun schoolLinkTarget(raw: String?, gateFor: (String?) -> SchoolLinkGate
+     val text = raw?.trim().orEmpty()
+     if (text.isEmpty()) return null
+     val url = text.toHttpUrlOrNull() ?: return null
+-    if (url.scheme != "https") return null
++    if (url.scheme != "https" && url.scheme != "http") return null
+     if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+     if (!isSchoolHost(url.host)) return null
+     // 原始链接与还原后的目标都按 okhttp 规范化后的主机查闸门（#1056 审查：`login。xjtu.edu.cn` 这种全角句点写法
+     // 经 HttpUrl 规范化后就是 `login.xjtu.edu.cn`，拿原始字符串查会对不上系统里的键而误判成「读不到状态」放行）。
+     if (gateFor(url.host) == SchoolLinkGate.NOT_APPROVED) return null
++    // http 一律升级成 https（路径、查询串、锚点保留）；https 的原样保留用户给的写法
++    val upgraded = url.newBuilder().scheme("https").build().toString()
++    val target = if (url.scheme == "http") upgraded else text
+     // 中转还原会换掉去处（例如 login 子域 → 根域或别的子域）：还原后的目标域名也必须没有被系统明确拒绝授权，
+     // 否则只批了通配 `*.xjtu.edu.cn`、没批根域 `xjtu.edu.cn` 时，一条 login 子域上的中转链接会被改写成
+     // 根域链接并以带统一认证会话的浏览器打开（#1056 审查）。目标明确未批准就不还原，按原 URL 打开。
+-    val unwrapped = unwrapLoginRelay(url.toString())?.takeIf { gateFor(it.toHttpUrlOrNull()?.host) != SchoolLinkGate.NOT_APPROVED }
++    val relaySource = if (url.scheme == "http") upgraded else url.toString()
++    val unwrapped = unwrapLoginRelay(relaySource)?.takeIf { gateFor(it.toHttpUrlOrNull()?.host) != SchoolLinkGate.NOT_APPROVED }
+     // external：这是从系统 / 粘贴进来的外部入口，不走 dzpz 的登录门禁，直接 WebView.loadUrl
+-    return AppRoute.Browser(unwrapped ?: text, external = true)
++    return AppRoute.Browser(unwrapped ?: target, external = true)
+ }
+ 
+ /** 登录中转链最多剥几层（CAS → OAuth callbackAuthorize → 开放平台 authorizesw → 原始校务地址）。 */
+@@ -187,11 +195,12 @@ sealed interface SchoolLinkInput {
+ 
+ private const val INVALID_URL_MESSAGE = "这不是一个有效的网址，请检查后重试"
+ private const val NOT_SCHOOL_MESSAGE = "只支持 xjtu.edu.cn 的学校链接（含子域名）"
+-private const val NOT_HTTPS_MESSAGE = "只支持 https 开头的学校链接"
++private const val NOT_WEB_SCHEME_MESSAGE = "只支持 http:// 或 https:// 开头的学校链接"
+ 
+ /**
+  * 解析「学校链接」页输入框里的内容：粘贴的完整网址，或省了 `https://` 的主机名（如 `jwxt.xjtu.edu.cn/`）。
+- * 只放行 https、主机在学校白名单里、不带用户信息的地址（与清单接管的口径一致）；其他一律说明原因，不替用户去搜网页。
++ * 只放行 http/https、主机在学校白名单里、不带用户信息的地址（与清单接管的口径一致）；其他一律说明原因，不替用户去搜网页。
++ * `http://` 的学校链接同样接受，并统一升级成 `https://` 再打开（#1056：系统选中文字后点「打开」交来的常是 http）。
+  *
+  * 粘贴进来的若是统一认证 / 开放平台的**登录中转页**（`login.xjtu.edu.cn/cas/login?service=…` 这种，微信里
+  * 「在默认浏览器打开」传出来的常是它），与实际打开时一样还原成原始校务地址（[unwrapLoginRelay]），
+@@ -204,10 +213,11 @@ internal fun parseSchoolLinkInput(raw: String): SchoolLinkInput {
+     if (text.any { it.isWhitespace() }) return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
+     val candidate = if (text.contains("://")) text else "https://$text"
+     val url = candidate.toHttpUrlOrNull() ?: return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
+-    if (url.scheme != "https") return SchoolLinkInput.Invalid(NOT_HTTPS_MESSAGE)
++    if (url.scheme != "https" && url.scheme != "http") return SchoolLinkInput.Invalid(NOT_WEB_SCHEME_MESSAGE)
+     if (url.username.isNotEmpty() || url.password.isNotEmpty()) return SchoolLinkInput.Invalid(INVALID_URL_MESSAGE)
+     if (!isSchoolHost(url.host)) return SchoolLinkInput.Invalid(NOT_SCHOOL_MESSAGE)
+-    return SchoolLinkInput.Open(unwrapLoginRelay(candidate) ?: candidate)
++    val target = if (url.scheme == "http") url.newBuilder().scheme("https").build().toString() else candidate
++    return SchoolLinkInput.Open(unwrapLoginRelay(target) ?: target)
+ }
+ 
+ /** `DomainVerificationUserState` 里单个域名的状态值（与系统常量一致，写成字面量便于纯 JVM 单测）。 */
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinksScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinksScreen.kt
-new file mode 100644
-index 000000000..c8587ed2a
---- /dev/null
+index c8587ed2a..4bdd4a999 100644
+--- a/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinksScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/SchoolLinksScreen.kt
-@@ -0,0 +1,441 @@
-+package com.xjtu.toolbox.browser
-+
-+import androidx.compose.foundation.background
-+import androidx.compose.foundation.layout.Arrangement
-+import androidx.compose.foundation.layout.Column
-+import androidx.compose.foundation.layout.ColumnScope
-+import androidx.compose.foundation.layout.Row
-+import androidx.compose.foundation.layout.Spacer
-+import androidx.compose.foundation.layout.fillMaxSize
-+import androidx.compose.foundation.layout.fillMaxWidth
-+import androidx.compose.foundation.layout.height
-+import androidx.compose.foundation.layout.padding
-+import androidx.compose.foundation.layout.size
-+import androidx.compose.foundation.layout.width
-+import androidx.compose.foundation.shape.RoundedCornerShape
-+import androidx.compose.foundation.text.KeyboardActions
-+import androidx.compose.foundation.text.KeyboardOptions
-+import androidx.compose.foundation.verticalScroll
-+import androidx.compose.material.icons.Icons
-+import androidx.compose.material.icons.filled.CheckCircle
-+import androidx.compose.material.icons.filled.Close
-+import androidx.compose.material.icons.filled.Info
-+import androidx.compose.material.icons.filled.Language
-+import androidx.compose.material.icons.filled.Warning
-+import androidx.compose.runtime.Composable
-+import androidx.compose.runtime.getValue
-+import androidx.compose.runtime.mutableStateOf
-+import androidx.compose.runtime.remember
-+import androidx.compose.runtime.setValue
-+import androidx.compose.ui.Alignment
-+import androidx.compose.ui.Modifier
-+import androidx.compose.ui.draw.clip
-+import androidx.compose.ui.graphics.Color
-+import androidx.compose.ui.graphics.vector.ImageVector
-+import androidx.compose.ui.platform.LocalContext
-+import androidx.compose.ui.text.font.FontWeight
-+import androidx.compose.ui.text.input.ImeAction
-+import androidx.compose.ui.text.input.KeyboardType
-+import androidx.compose.ui.unit.dp
-+import androidx.lifecycle.Lifecycle
-+import androidx.lifecycle.compose.LifecycleEventEffect
-+import com.xjtu.toolbox.platform.showBriefMessage
-+import com.xjtu.toolbox.ui.adaptive.AdaptiveTwoColumns
-+import com.xjtu.toolbox.ui.glass.PageScaffold
-+import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-+import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
-+import com.xjtu.toolbox.ui.theme.SemanticColors
-+import top.yukonga.miuix.kmp.basic.Button
-+import top.yukonga.miuix.kmp.basic.ButtonDefaults
-+import top.yukonga.miuix.kmp.basic.Card
-+import top.yukonga.miuix.kmp.basic.Icon
-+import top.yukonga.miuix.kmp.basic.IconButton
-+import top.yukonga.miuix.kmp.basic.Text
-+import top.yukonga.miuix.kmp.basic.TextField
-+import top.yukonga.miuix.kmp.theme.MiuixTheme
-+import top.yukonga.miuix.kmp.utils.overScrollVertical
-+
-+/**
-+ * 「学校链接」（#1056）独立功能页：不是设置页里的一行。
-+ *
-+ * 顶部一个输入框：粘贴或输入学校链接直接交给内置浏览器打开（辅助入口）；
-+ * 其余篇幅是说明：默认打开是什么、当前系统授权状态、怎么去系统设置开启、域名被其他应用占用怎么办、
-+ * 各厂商入口与叫法的差异。不做首启强引导——用户自己打开这一页才会看到这些。
-+ *
-+ * @param onOpen 把校验通过的学校网址交给导航层（会以 `Browser(url, external = true)` 打开）
-+ * @param stateReader 读系统授权状态；默认问 `DomainVerificationManager`，单测可注入
-+ * @param settingsOpener 跳系统设置；默认走 [openAppLinksSettings] 的回退链，单测可注入
-+ */
-+@Composable
-+fun SchoolLinksScreen(
-+    onBack: () -> Unit,
-+    onOpen: (String) -> Unit,
-+    stateReader: (android.content.Context) -> SchoolLinksSummary = ::readSchoolLinksSummary,
-+    settingsOpener: (android.content.Context) -> Boolean = { openAppLinksSettings(it) },
-+) {
-+    val context = LocalContext.current
-+    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-+    var input by remember { mutableStateOf("") }
-+    var error by remember { mutableStateOf<String?>(null) }
-+    // 系统授权状态只能问 DomainVerificationManager：首次组合读一次，从系统设置返回（ON_RESUME）再读一次
-+    var summary by remember { mutableStateOf(stateReader(context)) }
-+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-+        summary = stateReader(context)
-+    }
-+
-+    fun submit() {
-+        when (val parsed = parseSchoolLinkInput(input)) {
-+            is SchoolLinkInput.Invalid -> error = parsed.message
-+            is SchoolLinkInput.Open -> {
-+                error = null
-+                // 从粘贴入口打开时顺带确认一次授权状态：没开启就给一句轻提示告诉用户去哪儿开，不拦着打开
-+                val fresh = stateReader(context)
-+                summary = fresh
-+                if (fresh.status != SchoolLinksStatus.ACTIVE) {
-+                    showBriefMessage("已用内置浏览器打开。想让学校链接以后默认进这里：在本页点「去系统设置开启」")
-+                }
-+                onOpen(parsed.url)
-+            }
-+        }
-+    }
-+
-+    PageScaffold(
-+        title = "学校链接",
-+        onBack = onBack,
-+        scrollBehavior = scrollBehavior,
-+    ) { page ->
-+        val scroll = rememberReportedScrollState(scrollBehavior)
-+        Column(
-+            Modifier
-+                .fillMaxSize()
-+                .overScrollVertical()
-+                .verticalScroll(scroll)
-+                .padding(horizontal = 16.dp),
-+        ) {
-+            Spacer(Modifier.height(page.top + 8.dp))
-+            // 宽屏两栏：左边是输入框和当前授权状态，右边放说明与厂商差异；窄屏按这个顺序竖着排
-+            AdaptiveTwoColumns(
-+                verticalSpacing = 12.dp,
-+                firstWeight = 1f,
-+                secondWeight = 1f,
-+                first = {
-+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-+                        OpenLinkCard(
-+                            input = input,
-+                            onInputChange = {
-+                                input = it
-+                                error = null
-+                            },
-+                            error = error,
-+                            onClear = {
-+                                input = ""
-+                                error = null
-+                            },
-+                            onSubmit = { submit() },
-+                        )
-+                        StatusCard(
-+                            summary = summary,
-+                            onOpenSettings = { settingsOpener(context) },
-+                        )
-+                    }
-+                },
-+                second = {
-+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-+                        WhatItDoesCard()
-+                        HowToEnableCard()
-+                        VendorDifferencesCard()
-+                    }
-+                },
-+            )
-+            Spacer(Modifier.height(24.dp))
-+        }
-+    }
-+}
-+
-+/** 顶部输入框：粘贴 / 输入学校链接，直接打开。 */
-+@Composable
-+private fun OpenLinkCard(
-+    input: String,
-+    onInputChange: (String) -> Unit,
-+    error: String?,
-+    onClear: () -> Unit,
-+    onSubmit: () -> Unit,
-+) {
-+    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
-+        Column(Modifier.padding(16.dp)) {
-+            Row(verticalAlignment = Alignment.CenterVertically) {
-+                Icon(
-+                    Icons.Default.Language,
-+                    contentDescription = null,
-+                    tint = MiuixTheme.colorScheme.primary,
-+                    modifier = Modifier.size(20.dp),
-+                )
-+                Spacer(Modifier.width(8.dp))
-+                Text(
-+                    "粘贴链接，直接打开",
-+                    style = MiuixTheme.textStyles.subtitle,
-+                    fontWeight = FontWeight.Bold,
-+                    color = MiuixTheme.colorScheme.onSurface,
-+                )
-+            }
-+            Spacer(Modifier.height(6.dp))
-+            Text(
-+                "粘贴或输入 xjtu.edu.cn 的网址，直接交给内置浏览器打开，带着统一认证登录态。",
-+                style = MiuixTheme.textStyles.footnote1,
-+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-+            )
-+            Spacer(Modifier.height(12.dp))
-+            TextField(
-+                value = input,
-+                onValueChange = onInputChange,
-+                label = "学校链接（如 jwxt.xjtu.edu.cn）",
-+                modifier = Modifier.fillMaxWidth(),
-+                singleLine = true,
-+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-+                keyboardActions = KeyboardActions(onGo = { onSubmit() }),
-+                trailingIcon = if (input.isNotEmpty()) {
-+                    {
-+                        IconButton(onClick = onClear, modifier = Modifier.padding(end = 8.dp)) {
-+                            Icon(Icons.Default.Close, contentDescription = "清空输入")
-+                        }
-+                    }
-+                } else null,
-+            )
-+            if (error != null) {
-+                Spacer(Modifier.height(6.dp))
-+                Text(
-+                    error,
-+                    color = MiuixTheme.colorScheme.error,
-+                    style = MiuixTheme.textStyles.footnote1,
-+                    modifier = Modifier.padding(start = 4.dp),
-+                )
-+            }
-+            Spacer(Modifier.height(12.dp))
-+            Button(
-+                onClick = onSubmit,
-+                colors = ButtonDefaults.buttonColorsPrimary(),
-+                modifier = Modifier.fillMaxWidth(),
-+            ) {
-+                Text("打开链接", color = MiuixTheme.colorScheme.onPrimary)
-+            }
-+        }
-+    }
-+}
-+
-+/** 当前系统授权状态 + 去系统设置 + 域名被占用时的明确指引。 */
-+@Composable
-+private fun StatusCard(
-+    summary: SchoolLinksSummary,
-+    onOpenSettings: () -> Unit,
-+) {
-+    val copy = schoolLinksCopy(summary)
-+    val active = summary.status == SchoolLinksStatus.ACTIVE
-+    val tone = if (active) SemanticColors.current.success else SemanticColors.current.warning
-+    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
-+        Column(Modifier.padding(16.dp)) {
-+            Row(verticalAlignment = Alignment.CenterVertically) {
-+                Icon(
-+                    if (active) Icons.Default.CheckCircle else Icons.Default.Warning,
-+                    contentDescription = null,
-+                    tint = tone.foreground,
-+                    modifier = Modifier.size(22.dp),
-+                )
-+                Spacer(Modifier.width(8.dp))
-+                Text(
-+                    "当前状态",
-+                    style = MiuixTheme.textStyles.footnote1,
-+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-+                )
-+            }
-+            Spacer(Modifier.height(6.dp))
-+            Text(
-+                copy.title,
-+                style = MiuixTheme.textStyles.subtitle,
-+                fontWeight = FontWeight.Bold,
-+                color = MiuixTheme.colorScheme.onSurface,
-+            )
-+            Spacer(Modifier.height(6.dp))
-+            Text(
-+                copy.detail,
-+                style = MiuixTheme.textStyles.body2,
-+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-+            )
-+            if (summary.showOccupiedHint) {
-+                Spacer(Modifier.height(12.dp))
-+                // 不能只显示一个灰掉的开关：把「可能被别的应用占用、先去关掉它」说清楚
-+                Column(
-+                    Modifier
-+                        .fillMaxWidth()
-+                        .clip(RoundedCornerShape(12.dp))
-+                        .background(tone.container)
-+                        .padding(12.dp),
-+                    verticalArrangement = Arrangement.spacedBy(4.dp),
-+                ) {
-+                    Text(
-+                        SCHOOL_LINKS_OCCUPIED_TITLE,
-+                        style = MiuixTheme.textStyles.footnote1,
-+                        fontWeight = FontWeight.SemiBold,
-+                        color = tone.foreground,
-+                    )
-+                    Text(
-+                        SCHOOL_LINKS_OCCUPIED_HINT + "。",
-+                        style = MiuixTheme.textStyles.footnote1,
-+                        color = tone.foreground,
-+                    )
-+                }
-+            }
-+            Spacer(Modifier.height(12.dp))
-+            Button(
-+                onClick = onOpenSettings,
-+                colors = ButtonDefaults.buttonColorsPrimary(),
-+                modifier = Modifier.fillMaxWidth(),
-+            ) {
-+                Text(copy.actionLabel, color = MiuixTheme.colorScheme.onPrimary)
-+            }
-+        }
-+    }
-+}
-+
-+/** 说明一：开启后是什么、对哪些网址生效、没开启时怎样。 */
-+@Composable
-+private fun WhatItDoesCard() {
-+    SectionCard(icon = Icons.Default.Info, title = "开启后会怎样") {
-+        TipLine("点学校链接时，系统直接交给岱宗盒子的内置浏览器打开，不用先选浏览器；已经登录过的校内服务带着统一认证登录态，不用再输一次密码。")
-+        TipLine("只对 xjtu.edu.cn 和它的子域名（如 jwxt、ywtb、library）的 https 链接生效；其它网站、http 链接照旧由原来的应用打开。")
-+        TipLine("没开启时，学校链接照常走系统浏览器。盒子不会拦截，也不会弹窗——只有你亲手批准过，系统才会把链接交给盒子。")
-+        TipLine("学校网站没有提供自动验证文件，所以不能自动开启，只能由你在系统设置里手动批准。")
-+    }
-+}
-+
-+/** 说明二：开启步骤。 */
-+@Composable
-+private fun HowToEnableCard() {
-+    SectionCard(icon = Icons.Default.Language, title = "怎么开启") {
-+        StepLine("1", "点上面状态卡里的按钮，会跳到系统里本应用的链接设置。")
-+        StepLine("2", "打开「允许岱宗盒子打开支持的链接」这个总开关（不同系统叫法不同，有的叫「默认打开」）。只打开它还不够：学校域名不会因此自动交给岱宗盒子。")
-+        StepLine("3", "在同一个页面（或点里面的「添加链接」）把 xjtu.edu.cn 和 *.xjtu.edu.cn 都加进来、并选中岱宗盒子。没有自动验证的链接，要在这里逐条手动批准。")
-+        StepLine("4", "返回本页，状态会自动刷新。两个域名都批准后才会显示「已设为默认打开方式」；只批准了一部分会显示已部分开启，一条都没批准仍是「还没设为默认打开」。")
-+        Spacer(Modifier.height(2.dp))
-+        Text(
-+            "在系统设置里找不到入口时：设置 → 应用 → 岱宗盒子 → 默认打开（或「打开支持的链接」）。",
-+            style = MiuixTheme.textStyles.footnote1,
-+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-+        )
-+    }
-+}
-+
-+/** 说明三：各厂商入口、叫法与限制不同，引导不假设每台手机都能看到域名开关。 */
-+@Composable
-+private fun VendorDifferencesCard() {
-+    SectionCard(icon = Icons.Default.Info, title = "不同手机，入口和叫法不一样") {
-+        Text(
-+            "下面只是常见位置，具体名称和层级因系统版本而异；不一定每台手机都能看到 xjtu.edu.cn 的单独开关。",
-+            style = MiuixTheme.textStyles.footnote1,
-+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-+        )
-+        VendorRow(
-+            "三星（One UI）",
-+            "部分 Android 12 机型上系统的「默认打开」页会闪退，所以本应用在这里改跳到「按域名管理链接」：在列表里找到 xjtu.edu.cn，选中岱宗盒子。",
-+        )
-+        VendorRow(
-+            "小米 / 红米",
-+            "应用信息 → 默认打开 → 打开支持的链接。HyperOS / MIUI 有的版本把入口放在「应用管理 → 默认应用」里。",
-+        )
-+        VendorRow(
-+            "华为",
-+            "应用信息 → 默认打开 → 打开支持的链接；部分 HarmonyOS / EMUI 版本要先在「应用启动管理」里允许关联启动，或只在「默认应用」里给总开关。",
-+        )
-+        VendorRow(
-+            "OPPO / 一加 / realme",
-+            "应用信息 → 默认打开 → 打开支持的链接；有的 ColorOS 版本只在「默认应用」里给总开关。",
-+        )
-+        VendorRow(
-+            "vivo / iQOO",
-+            "应用信息 → 默认打开 → 打开支持的链接；部分 OriginOS 版本叫「关联启动」，或只提供总开关。",
-+        )
-+        Text(
-+            "如果只有总开关、没有单个域名的列表，打开它即可；但多数系统还要求你在列表里逐条把 xjtu.edu.cn 和 *.xjtu.edu.cn 添加（或选中）给岱宗盒子，" +
-+                "只开总开关不会生效。如果本应用的开关是灰的、打不开，或列表里找不到岱宗盒子，多半是学校域名被其他应用占用了：" +
-+                SCHOOL_LINKS_OCCUPIED_HINT + "。",
-+            style = MiuixTheme.textStyles.footnote1,
-+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-+        )
-+    }
-+}
-+
-+@Composable
-+private fun SectionCard(
-+    icon: ImageVector,
-+    title: String,
-+    tint: Color = MiuixTheme.colorScheme.primary,
-+    content: @Composable ColumnScope.() -> Unit,
-+) {
-+    Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
-+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-+            Row(verticalAlignment = Alignment.CenterVertically) {
-+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-+                Spacer(Modifier.width(8.dp))
-+                Text(
-+                    title,
-+                    style = MiuixTheme.textStyles.subtitle,
-+                    fontWeight = FontWeight.Bold,
-+                    color = MiuixTheme.colorScheme.onSurface,
-+                )
-+            }
-+            content()
-+        }
-+    }
-+}
-+
-+@Composable
-+private fun TipLine(text: String) {
-+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-+        Text(
-+            "·",
-+            style = MiuixTheme.textStyles.body2,
-+            fontWeight = FontWeight.Bold,
-+            color = MiuixTheme.colorScheme.primary,
-+        )
-+        Text(
-+            text,
-+            style = MiuixTheme.textStyles.body2,
-+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-+            modifier = Modifier.weight(1f),
-+        )
-+    }
-+}
-+
-+@Composable
-+private fun StepLine(index: String, text: String) {
-+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-+        Text(
-+            index,
-+            style = MiuixTheme.textStyles.body2,
-+            fontWeight = FontWeight.Bold,
-+            color = MiuixTheme.colorScheme.primary,
-+        )
-+        Text(
-+            text,
-+            style = MiuixTheme.textStyles.body2,
-+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-+            modifier = Modifier.weight(1f),
-+        )
-+    }
-+}
-+
-+@Composable
-+private fun VendorRow(name: String, detail: String) {
-+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-+        Text(
-+            name,
-+            style = MiuixTheme.textStyles.footnote1,
-+            fontWeight = FontWeight.SemiBold,
-+            color = MiuixTheme.colorScheme.onSurface,
-+        )
-+        Text(
-+            detail,
-+            style = MiuixTheme.textStyles.footnote1,
-+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-+        )
-+    }
-+}
+@@ -301,7 +301,8 @@ private fun StatusCard(
+ private fun WhatItDoesCard() {
+     SectionCard(icon = Icons.Default.Info, title = "开启后会怎样") {
+         TipLine("点学校链接时，系统直接交给岱宗盒子的内置浏览器打开，不用先选浏览器；已经登录过的校内服务带着统一认证登录态，不用再输一次密码。")
+-        TipLine("只对 xjtu.edu.cn 和它的子域名（如 jwxt、ywtb、library）的 https 链接生效；其它网站、http 链接照旧由原来的应用打开。")
++        TipLine("只对 xjtu.edu.cn 和它的子域名（如 jwxt、ywtb、library）生效；其它网站照旧由原来的应用打开。")
++        TipLine("带 https:// 或 http:// 的学校链接都接；http 的会自动升级成 https 再打开。")
+         TipLine("没开启时，学校链接照常走系统浏览器。盒子不会拦截，也不会弹窗——只有你亲手批准过，系统才会把链接交给盒子。")
+         TipLine("学校网站没有提供自动验证文件，所以不能自动开启，只能由你在系统设置里手动批准。")
+     }
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt b/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
 index a83ac36f1..4d80254dc 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
@@ -2015,211 +552,36 @@ index a83ac36f1..4d80254dc 100644
      if (demo == null) FirstRunLogin(restore.gateReady, loginState, router)
  
      val notices = if (demo == null) rememberLaunchNotices(credentialStore) else null
-diff --git a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
-index bfa68e8be..8ffd8259d 100644
---- a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
-+++ b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
-@@ -49,6 +49,10 @@ import com.xjtu.toolbox.auth.ensureLmsWebSso
- import com.xjtu.toolbox.auth.ensureSite
- import com.xjtu.toolbox.auth.ensureYwtbWebSso
- import com.xjtu.toolbox.browser.BrowserScreen
-+import com.xjtu.toolbox.browser.SchoolLinksScreen
-+import com.xjtu.toolbox.browser.browserCarriesCampusSession
-+import com.xjtu.toolbox.browser.isSchoolHost
-+import com.xjtu.toolbox.browser.isVenueBrowserFlow
- import com.xjtu.toolbox.browser.isXjtuLinksNavigation
- import com.xjtu.toolbox.bulletin.NoticeDetailScreen
- import com.xjtu.toolbox.calendar.SchoolCalendarScreen
-@@ -194,6 +198,7 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
-     AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
-     AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
-     AppRoute.OfficialServices,
-+    AppRoute.SchoolLinks,
-     AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks,
-     AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
-     AppRoute.Match,
-@@ -1046,8 +1051,21 @@ private class PageEnv(
-         ) { browser ->
-             val host = remember(browser.url) { runCatching { Uri.parse(browser.url).host?.lowercase() }.getOrNull() }
-             val destinationHost = remember(browser.then) { runCatching { Uri.parse(browser.then).host?.lowercase() }.getOrNull() }
--            val site = loginState.sessionManager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
--                ?: loginState.sessionManager?.getSiteOrNull("jwxt")
-+            // #1056 安全：自动登录（cookie/TGC 注入）只给学校域名白名单与场馆 IP。
-+            // 以前这里对任意网址都回退 jwxt 会话，内置浏览器打开一个普通外链也会被注进学校 cookie。
-+            val manager = loginState.sessionManager
-+            val venueFlow = isVenueBrowserFlow(host, destinationHost)
-+            val campusBrowser = isSchoolHost(host) || isSchoolHost(destinationHost) || venueFlow
-+            // 「网站导航」（xjtu-links.com）不是学校域，但它是校内服务的目录页：同样带 jwxt 会话进来
-+            // （browserCarriesCampusSession，含目录页），点开的校内链接才能补新后注进新 TGC、按当前访问方式
-+            // 走网关（#1020）。cookie 注入仍受 restrictToSchool 白名单约束，目录自己的域拿不到任何会话 cookie。
-+            val carriesSession = browserCarriesCampusSession(host, destinationHost, browser.url)
-+            val site = if (carriesSession) {
-+                manager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
-+                    ?: manager?.getSiteOrNull("jwxt")
-+            } else {
-+                null
-+            }
-             // 这个站点走着 WebVPN（「校外全部经 WebVPN」）时，它的登录态在网关会话里，直连地址上一个 cookie 都没有，
-             // 浏览器打开直连地址就得重新登录（#1015）。改成网关地址打开，cookie 用网关那份
-             val viaGateway = site?.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN
-@@ -1059,16 +1077,26 @@ private class PageEnv(
-             }
-             val url = remember(browser.url, viaGateway) { throughGateway(browser.url) }
-             val thenUrl = remember(browser.then, viaGateway) { throughGateway(browser.then) }
--            val manager = loginState.sessionManager
-             // 「网站导航」（xjtu-links.com）里点开的都是校内服务：进页时先把统一认证的登录态补新，
-             // 点开时注进 WebView 的 TGC 才是活的；补不上（没网、取消短信验证、未登录）也照常打开，
-             // 页里点开时网页还能自己登录。与「官方服务」同一条路，见 ensureYwtbWebSso（#1020、#918）。
--            val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo) {
-+            // #1056：只有学校链接的**外部入口**（系统「默认打开」/页内粘贴，external = true）首载前才补新并等待；
-+            // 普通内置浏览器路由（学籍证明 dzpz、学堂作业提交等应用内页面）保持基线——不额外启动前台补新
-+            // （可能弹短信验证或拖慢首载），也不改变它们原来的首载时序。场馆预订有自己的会话，不额外补新。
-+            val schoolEntry = browser.external && campusBrowser && !venueFlow
-+            // 学校链接外部入口要补的是**目标页真正要用的那一份**登录态（#1056 审查）：「校外全部经 WebVPN」关着时，
-+            // 一网通办 / 教务钉死直连，图书馆、考勤却绑在网关后端——只跑 ensureYwtbWebSso 补的是直连那份，
-+            // 校外打开图书馆 / 考勤的链接时网关会话过期了照样落到网关登录页。目标站点此刻在网关后端（viaGateway，
-+            // 取自同一份 site 快照）时改补网关会话（ensureWebVpnLogin：探活 / 续票 / 必要时重登，顺带覆盖网关背后
-+            // 那份统一认证登录态）；直连目标仍走 ensureYwtbWebSso（同一 NORMAL backend 的 TGC 各站点共用）。
-+            val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo, viaGateway) {
-                 val m = manager
--                if (demo != null || m == null || !isXjtuLinksNavigation(browser.url)) {
-+                if (demo != null || m == null || !(isXjtuLinksNavigation(browser.url) || schoolEntry)) {
-                     null
-                 } else {
--                    val prepare: suspend () -> Unit = { m.ensureYwtbWebSso() }
-+                    val prepare: suspend () -> Unit = {
-+                        if (schoolEntry && viaGateway) m.ensureWebVpnLogin() else m.ensureYwtbWebSso()
-+                    }
-                     prepare
-                 }
-             }
-@@ -1077,8 +1105,13 @@ private class PageEnv(
-                 thenUrl = thenUrl,
-                 site = site,
-                 cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
--                extraCookieDomains = listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway }),
-+                extraCookieDomains = if (carriesSession) {
-+                    listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway })
-+                } else {
-+                    emptyList()
-+                },
-                 prepareWebSso = prepareWebSso,
-+                awaitWebSsoBeforeLoad = schoolEntry && prepareWebSso != null,
-                 onAskAgent = { sendToPidai(it, router::open) },
-                 onBack = back,
-             )
-@@ -1095,6 +1128,15 @@ private class PageEnv(
-                 )
-             }
-         }
-+        // 学校链接（#1056）：独立功能页，不是设置里的一行。顶部粘贴学校网址直接交给内置浏览器，
-+        // 其余篇幅说明默认打开、当前授权状态与厂商差异。外链入口（external）不走 dzpz 登录门禁，
-+        // 没有校园账号也能打开；有登录态时由 Browser 页按学校域名白名单注入。
-+        page<AppRoute.SchoolLinks>(transition = expand(AppRoute.SchoolLinks::class)) {
-+            SchoolLinksScreen(
-+                onBack = back,
-+                onOpen = { url -> router.open(AppRoute.Browser(url, external = true)) },
-+            )
-+        }
-         page<AppRoute.Settings>(transition = expand(AppRoute.Settings::class)) {
-             val context = androidx.compose.ui.platform.LocalContext.current
-             val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
 diff --git a/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt b/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
-index d30d4ee55..948f628fd 100644
+index 948f628fd..69fb76b45 100644
 --- a/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/nav/DeepLinkRouter.kt
-@@ -4,6 +4,7 @@ import android.content.Intent
- import android.net.Uri
- import com.xjtu.toolbox.agent.AgentArticleLink
- import com.xjtu.toolbox.agent.AgentVision
-+import com.xjtu.toolbox.browser.schoolLinkTarget
- import androidx.core.content.IntentCompat
- 
- /** xjtu 深链与“用屁岱阅读”入口。 */
-@@ -26,7 +27,26 @@ object DeepLinkRouter {
-         val mimeType: String? = null,
-     )
- 
--    fun resolve(intent: Intent): DeepLinkTarget? {
-+    /**
-+     * [schoolLinksApproved] 是「用户有没有在系统里批准本应用接管这条学校链接」的闸门（#1056 审查）。
-+     *
-+     * `MainActivity` 是 exported，任何已安装应用都能显式拉起它并塞一个 `https://jwxt.xjtu.edu.cn/...`；
-+     * 只看网址的话，用户没开启（或后来关掉）「打开支持的链接」也能被别的应用借道发起带统一认证会话的校内请求，
-+     * 补新还可能弹短信验证。所以 https 学校链接还必须是 `ACTION_VIEW`、且系统授权状态不是明确的「未批准」
-+     * （[com.xjtu.toolbox.browser.SchoolLinkGate]，读不到状态时不拦，见那里）。
-+     * 登录中转页会被还原成原始校务地址（换掉去处），还原后的目标域名也走同一个闸门——见 [schoolLinkGate]。
-+     * 应用内「学校链接」页的粘贴入口不经过这里，直接 `router.open`，不受影响。
-+     * 生产代码只有 [com.xjtu.toolbox.MainActivity] 的 `resolveLaunchIntent` 一处调用，闸门在那里算好传进来。
-+     */
-+    fun resolve(intent: Intent, schoolLinksApproved: Boolean): DeepLinkTarget? =
-+        resolve(intent) { if (schoolLinksApproved) com.xjtu.toolbox.browser.SchoolLinkGate.APPROVED else com.xjtu.toolbox.browser.SchoolLinkGate.NOT_APPROVED }
-+
-+    /**
-+     * 同 [resolve]，但闸门是按主机查询的函数（[com.xjtu.toolbox.browser.readSchoolLinkGateResolver] 的快照）：
-+     * 原始链接用它判收不收，登录中转还原后的目标域名再判一次能不能换过去（#1056 审查：只批了通配子域、没批根域时，
-+     * 子域上的中转链接不能借还原把去处换成未批准的根域）。
-+     */
-+    internal fun resolve(intent: Intent, schoolLinkGate: (String?) -> com.xjtu.toolbox.browser.SchoolLinkGate): DeepLinkTarget? {
-         if (intent.component?.className == PIDAI_SHARE_ALIAS && intent.action in setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
-             val streams = if (intent.action == Intent.ACTION_SEND_MULTIPLE)
-                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
-@@ -41,6 +61,13 @@ object DeepLinkRouter {
-                 intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString())?.copy(mimeType = intent.type)
-         }
-         if (intent.component?.className == PIDAI_LINK_ALIAS) {
-+            // 系统选中文字后点「小岱」：选中的是链接就按读文章准备草稿，否则把文字填进输入框
-+            if (intent.action == Intent.ACTION_PROCESS_TEXT) {
-+                return processTextTarget(
-+                    intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
-+                        ?: intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT_READONLY)?.toString(),
-+                )
-+            }
-             if (intent.type?.startsWith("image/", ignoreCase = true) == true) {
-                 val streams = when (intent.action) {
-                     Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
-@@ -56,6 +83,17 @@ object DeepLinkRouter {
+@@ -32,7 +32,7 @@ object DeepLinkRouter {
+      *
+      * `MainActivity` 是 exported，任何已安装应用都能显式拉起它并塞一个 `https://jwxt.xjtu.edu.cn/...`；
+      * 只看网址的话，用户没开启（或后来关掉）「打开支持的链接」也能被别的应用借道发起带统一认证会话的校内请求，
+-     * 补新还可能弹短信验证。所以 https 学校链接还必须是 `ACTION_VIEW`、且系统授权状态不是明确的「未批准」
++     * 补新还可能弹短信验证。所以 http / https 学校链接还必须是 `ACTION_VIEW`、且系统授权状态不是明确的「未批准」
+      * （[com.xjtu.toolbox.browser.SchoolLinkGate]，读不到状态时不拦，见那里）。
+      * 登录中转页会被还原成原始校务地址（换掉去处），还原后的目标域名也走同一个闸门——见 [schoolLinkGate]。
+      * 应用内「学校链接」页的粘贴入口不经过这里，直接 `router.open`，不受影响。
+@@ -83,11 +83,12 @@ object DeepLinkRouter {
                  listOfNotNull(intent.getCharSequenceExtra(Intent.EXTRA_TEXT), item?.text, item?.uri?.toString()))
          }
          val uri: Uri = intent.data ?: return null
-+        // 学校域名接管（#1056）：系统「默认打开」交来的 https 学校链接，整条原样交给内置浏览器，
-+        // 不解析路径、不做兜底 UI。未获系统授权时系统不会把链接交给本应用；显式拉起 MainActivity 的
-+        // 第三方 Intent 不是系统派发，也不在用户批准范围内——只认 ACTION_VIEW + 已获批准（见 resolve 重载）。
-+        // 注意顺序：上面处理分享 / 选中文字别名时已经先返回，这里不会拦到那些入口（它们不受闸门影响）。
-+        if (uri.scheme.equals("https", ignoreCase = true)) {
-+            // 原始链接的闸门交给 schoolLinkTarget：它用 okhttp 的 HttpUrl 规范化主机（`login。xjtu.edu.cn` 这种
-+            // 全角句点写法规范化后是 `login.xjtu.edu.cn`）再查，不能拿 Uri.host 的原始字符串查——那样对不上系统里的键，
-+            // 会被误判成「读不到状态」而放行（#1056 审查）。明确未批准（NOT_APPROVED）时它直接返回 null，整个不接。
-+            if (intent.action != Intent.ACTION_VIEW) return null
-+            return schoolLinkTarget(uri.toString(), schoolLinkGate)?.let { DeepLinkTarget(it) }
-+        }
-         if (uri.scheme != SCHEME) return null
-         // 白名单与解析在 `:shared:navigation`（桌面通知点击、命令行参数同用）
-         return XjtuDeepLink.parse(uri.toString())?.let { DeepLinkTarget(it.route, it.prompt) }
-@@ -86,6 +124,23 @@ object DeepLinkRouter {
-         return DeepLinkTarget(AppRoute.Agent, AgentArticleLink.prompt(url), autoSend = false)
-     }
- 
-+    /**
-+     * 选中文字点「小岱」（ACTION_PROCESS_TEXT）：选中的内容里有网页链接就按「读这篇文章」准备草稿；
-+     * 没有链接就把选中的文字原样填进小岱输入框，等用户自己补问题。一律只填草稿、不自动发送。
-+     *
-+     * 链接可以是带 `http(s)://` 的，也可以是**没写协议的裸链接**（如 `mp.weixin.qq.com/s/abc`、
-+     * `www.bilibili.com/video/BV1xx`）——选中文字里经常只有这种（#1056 审查）。带协议的优先。
-+     */
-+    internal fun processTextTarget(text: String?): DeepLinkTarget? {
-+        val raw = text?.trim().orEmpty()
-+        if (raw.isEmpty()) return null
-+        val url = AgentArticleLink.fromText(raw) ?: AgentArticleLink.fromBareText(raw)
-+        val prompt = if (url != null) AgentArticleLink.prompt(url) else raw.take(PROCESS_TEXT_MAX_CHARS)
-+        return DeepLinkTarget(AppRoute.Agent, prompt, autoSend = false)
-+    }
-+
-+    private const val PROCESS_TEXT_MAX_CHARS = 30_000
-+
-     internal fun imageTarget(component: String?, action: String?, mime: String?, uris: List<String>): DeepLinkTarget? {
-         if (component != PIDAI_LINK_ALIAS || mime?.startsWith("image/", ignoreCase = true) != true ||
-             action !in setOf(Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return null
+-        // 学校域名接管（#1056）：系统「默认打开」交来的 https 学校链接，整条原样交给内置浏览器，
+-        // 不解析路径、不做兜底 UI。未获系统授权时系统不会把链接交给本应用；显式拉起 MainActivity 的
+-        // 第三方 Intent 不是系统派发，也不在用户批准范围内——只认 ACTION_VIEW + 已获批准（见 resolve 重载）。
++        // 学校域名接管（#1056）：系统「默认打开」交来的学校链接（http 或 https；选中文字里不带协议的链接点「打开」
++        // 时系统按 http 派发），整条交给内置浏览器，不解析路径、不做兜底 UI；http 由 schoolLinkTarget 升级成 https。
++        // 未获系统授权时系统不会把链接交给本应用；显式拉起 MainActivity 的第三方 Intent 不是系统派发，也不在用户
++        // 批准范围内——只认 ACTION_VIEW + 已获批准（见 resolve 重载）。
+         // 注意顺序：上面处理分享 / 选中文字别名时已经先返回，这里不会拦到那些入口（它们不受闸门影响）。
+-        if (uri.scheme.equals("https", ignoreCase = true)) {
++        if (uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)) {
+             // 原始链接的闸门交给 schoolLinkTarget：它用 okhttp 的 HttpUrl 规范化主机（`login。xjtu.edu.cn` 这种
+             // 全角句点写法规范化后是 `login.xjtu.edu.cn`）再查，不能拿 Uri.host 的原始字符串查——那样对不上系统里的键，
+             // 会被误判成「读不到状态」而放行（#1056 审查）。明确未批准（NOT_APPROVED）时它直接返回 null，整个不接。
 diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginMarket.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginMarket.kt
 index 71a5ebd90..89d017edf 100644
 --- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginMarket.kt
@@ -3080,1066 +1442,150 @@ index 4828faf9f..446c84d33 100644
 -        <exclude domain="sharedpref" path="telemetry*"/>
      </device-transfer>
  </data-extraction-rules>
-diff --git a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt b/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
-index 5ed449185..a5cbed64f 100644
---- a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
-+++ b/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
-@@ -22,4 +22,81 @@ class AgentArticleLinkTest {
-         listOf(null, "", "文章标题", "file:///sdcard/a.html", "javascript:alert(1)", "content://provider/article", "xjtu://agent?q=hello")
-             .forEach { assertNull(AgentArticleLink.fromUrl(it)); assertNull(AgentArticleLink.fromText(it)) }
-     }
-+
-+    @Test fun longParenthesisTailIsTrimmedLinearlyAndKeepsUnbalancedOnesExactly() {
-+        // 原先 while + count + dropLast 是 O(n²)：10 万个 `)` 会卡住主线程。改成一次计数按索引裁后，输出必须与原先逐个 dropLast 相同
-+        val url = "https://example.com/a"
-+        assertTrue(AgentArticleLink.fromText("$url" + ")".repeat(100_000)) == url)
-+        // 有配对的左括号：只去掉「多出来」的右括号（与原先语义一致）
-+        assertEquals("https://example.com/a(b)", AgentArticleLink.fromText("见 $url(b))) 结尾"))
-+        // 无链接时仍是 null，且不会因为长串括号变慢
-+        assertNull(AgentArticleLink.fromText(")".repeat(100_000) + " 只是一串括号"))
-+    }
-+
-+    // ── 没写协议的裸链接（#1056 审查：选中文字里只有主机名时也要能按读文章准备草稿） ──
-+
-+    @Test fun bareWebLinksAreRecognizedWithoutScheme() {
-+        assertEquals("https://mp.weixin.qq.com/s?__biz=abc&sn=xyz", AgentArticleLink.fromBareText("推荐看看 mp.weixin.qq.com/s?__biz=abc&sn=xyz 这篇文章"))
-+        assertEquals("https://www.bilibili.com/video/BV1xx", AgentArticleLink.fromBareText("【标题】www.bilibili.com/video/BV1xx"))
-+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", AgentArticleLink.fromBareText("（jwxt.xjtu.edu.cn/cjcx?xq=1）"))
-+        // 全角括号/句号包住的裸链接：只去掉多余标点（半角右括号不计入）
-+        assertEquals("https://example.com/a", AgentArticleLink.fromBareText("见 example.com/a。"))
-+        // 没写协议且带端口的也算
-+        assertEquals("https://example.com:8443/path", AgentArticleLink.fromBareText("内网 example.com:8443/path"))
-+        // 带协议的链接不走这里（由 fromText 负责）
-+        assertNull(AgentArticleLink.fromBareText("看看 https://mp.weixin.qq.com/s/abc"))
-+    }
-+
-+    @Test fun bareLinkKeepsQueryAndFragmentWithoutSlashAndAcceptsRareTldsWithClearShape() {
-+        // #1056 审查：主机后面直接跟 ? / #（没写 /）时，查询串和锚点不能丢
-+        assertEquals("https://example.com/?article=123#section", AgentArticleLink.fromBareText("看 example.com?article=123#section。"))
-+        assertEquals("https://example.com/#top", AgentArticleLink.fromBareText("见 example.com#top"))
-+        // 有 www. 前缀 / 端口 / 路径等明确网址形态时，不再卡常见顶级域白名单（www.example.museum/article 也要认）
-+        assertEquals("https://www.example.museum/article", AgentArticleLink.fromBareText("www.example.museum/article"))
-+        assertEquals("https://www.bbc.co.uk/news/world", AgentArticleLink.fromBareText("来源 www.bbc.co.uk/news/world。"))
-+        assertEquals("https://example.museum/collection/1", AgentArticleLink.fromBareText("展品 example.museum/collection/1"))
-+        // 仍有歧义的裸名（无 www./端口/后缀）继续用白名单挡文件名
-+        assertNull(AgentArticleLink.fromBareText("README.md"))
-+        assertNull(AgentArticleLink.fromBareText("report.pdf"))
-+        assertNull(AgentArticleLink.fromBareText("main.py"))
-+        // 邮件地址两边的候选都不能被当成链接：本地部分（help.org）与域名（xjtu.edu.cn）都不行
-+        assertNull(AgentArticleLink.fromBareText("help.org@xjtu.edu.cn"))
-+        assertNull(AgentArticleLink.fromBareText("xjtu@mail.xjtu.edu.cn"))
-+        assertNull(AgentArticleLink.fromBareText("first.last@example.com"))
-+        // #1056 审查：本地部分带点 / 加号的完整邮箱（help.org.uk@…、help.org+tag@…）整段剔掉，不再漏出 help.org
-+        assertNull(AgentArticleLink.fromBareText("help.org.uk@xjtu.edu.cn"))
-+        assertNull(AgentArticleLink.fromBareText("help.org+tag@xjtu.edu.cn"))
-+        assertNull(AgentArticleLink.fromBareText("发到 help.org.uk@xjtu.edu.cn 就行"))
-+        // 但独立出现的 help.org 仍然照常认作链接；同一段文字里邮箱被剔掉、真正的链接照样能找到
-+        assertEquals("https://help.org/", AgentArticleLink.fromBareText("help.org"))
-+        assertEquals("https://mp.weixin.qq.com/s/abc", AgentArticleLink.fromBareText("发到 help.org.uk@xjtu.edu.cn，或看 mp.weixin.qq.com/s/abc"))
-+    }
-+
-+    @Test fun portBearingFileLineReferencesAreNotMistakenForLinks() {
-+        // #1056 审查：带端口的裸名也要过顶级域白名单，`build.gradle.kts:12`、`README.md:80` 这种文件名:行号 不是链接
-+        assertNull(AgentArticleLink.fromBareText("build.gradle.kts:12"))
-+        assertNull(AgentArticleLink.fromBareText("README.md:80"))
-+        assertNull(AgentArticleLink.fromBareText("App.kt:123 和 main.py:45"))
-+        // 白名单里的顶级域带端口仍然认
-+        assertEquals("https://example.com:8080/", AgentArticleLink.fromBareText("example.com:8080"))
-+        assertEquals("https://example.com:8443/path", AgentArticleLink.fromBareText("内网 example.com:8443/path"))
-+        // www. 前缀或路径/查询/锚点后缀的明确网址形态不卡白名单
-+        assertEquals("https://www.example.museum/article", AgentArticleLink.fromBareText("www.example.museum/article"))
-+        assertEquals("https://example.museum:8443/a", AgentArticleLink.fromBareText("example.museum:8443/a"))
-+    }
-+
-+    @Test fun bareLinkDetectionRejectsPlainTextFilesEmailsAndNumbers() {
-+        listOf(
-+            "明天下午三点开组会",
-+            "版本 1.2.3，占比 3.14%",
-+            "README.md、main.py、report.pdf、screenshot.png、build.gradle.kts",
-+            "发到 xjtu@mail.xjtu.edu.cn 或 first.last@example.com",
-+            "服务器 202.117.17.144 和 127.0.0.1",
-+            "时间是 10:30，编号 12345.678",
-+            "节 1.2、第 3.4 条",
-+            "",
-+        ).forEach { text ->
-+            assertNull(text, AgentArticleLink.fromBareText(text))
-+        }
-+    }
- }
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt
-new file mode 100644
-index 000000000..2d6445bd6
---- /dev/null
+index 2d6445bd6..093bc750c 100644
+--- a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksScreenUiTest.kt
-@@ -0,0 +1,125 @@
-+package com.xjtu.toolbox.browser
-+
-+import androidx.compose.runtime.CompositionLocalProvider
-+import androidx.compose.ui.test.assertIsDisplayed
-+import androidx.compose.ui.test.hasSetTextAction
-+import androidx.compose.ui.test.junit4.createComposeRule
-+import androidx.compose.ui.test.onNodeWithText
-+import androidx.compose.ui.test.performClick
-+import androidx.compose.ui.test.performScrollTo
-+import androidx.compose.ui.test.performTextInput
-+import com.xjtu.toolbox.platform.BriefMessages
-+import com.xjtu.toolbox.testing.ComposeTestApplication
-+import com.xjtu.toolbox.ui.components.LocalReducedEffects
-+import org.junit.After
-+import org.junit.Assert.assertEquals
-+import org.junit.Assert.assertTrue
-+import org.junit.Before
-+import org.junit.Rule
-+import org.junit.Test
-+import org.junit.runner.RunWith
-+import org.robolectric.RobolectricTestRunner
-+import org.robolectric.annotation.Config
-+import org.robolectric.annotation.LooperMode
-+import top.yukonga.miuix.kmp.theme.MiuixTheme
-+
-+/**
-+ * 「学校链接」功能页（#1056）的界面行为：一个输入框 + 说明 tip；粘贴链接直接打开，未授权时轻提示；
-+ * 状态卡与占用指引；去系统设置。
-+ */
-+@RunWith(RobolectricTestRunner::class)
-+@Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp")
-+@LooperMode(LooperMode.Mode.PAUSED)
-+class SchoolLinksScreenUiTest {
-+    @get:Rule val compose = createComposeRule()
-+
-+    private val briefs = mutableListOf<String>()
-+
-+    @Before fun captureBriefs() { BriefMessages.sink = { briefs += it } }
-+    @After fun releaseBriefs() { BriefMessages.sink = null }
-+
-+    private fun setScreen(
-+        summary: SchoolLinksSummary,
-+        onOpen: (String) -> Unit = {},
-+        onSettings: () -> Unit = {},
-+    ) {
-+        compose.setContent {
-+            MiuixTheme {
-+                CompositionLocalProvider(LocalReducedEffects provides true) {
-+                    SchoolLinksScreen(
-+                        onBack = {},
-+                        onOpen = onOpen,
-+                        stateReader = { summary },
-+                        settingsOpener = { onSettings(); true },
-+                    )
-+                }
-+            }
-+        }
-+    }
-+
-+    private fun typeLink(text: String) {
-+        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput(text)
-+    }
-+
-+    @Test fun invalidInputShowsInlineErrorAndDoesNotOpen() {
-+        val opened = mutableListOf<String>()
-+        setScreen(SchoolLinksSummary(SchoolLinksStatus.INACTIVE, 0, 2), onOpen = { opened += it })
-+        compose.onNodeWithText("粘贴链接，直接打开").assertIsDisplayed()
-+        typeLink("https://example.com/")
-+        compose.onNodeWithText("打开链接").performScrollTo().performClick()
-+        compose.onNodeWithText("只支持 xjtu.edu.cn 的学校链接（含子域名）").assertIsDisplayed()
-+        assertTrue(opened.isEmpty())
-+        assertTrue(briefs.isEmpty())
-+    }
-+
-+    @Test fun validSchoolLinkOpensAndUndelegatedStateGivesBriefHint() {
-+        val opened = mutableListOf<String>()
-+        setScreen(SchoolLinksSummary(SchoolLinksStatus.INACTIVE, 0, 2), onOpen = { opened += it })
-+        typeLink("jwxt.xjtu.edu.cn/cjcx?xq=1")
-+        compose.onNodeWithText("打开链接").performScrollTo().performClick()
-+        assertEquals(listOf("https://jwxt.xjtu.edu.cn/cjcx?xq=1"), opened)
-+        // 未授权：轻提示去哪儿开，但不拦着打开
-+        assertEquals(1, briefs.size)
-+        assertTrue(briefs.single().contains("去系统设置"))
-+    }
-+
-+    @Test fun activeStateOpensWithoutHint() {
+@@ -1,6 +1,7 @@
+ package com.xjtu.toolbox.browser
+ 
+ import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.ui.test.assertDoesNotExist
+ import androidx.compose.ui.test.assertIsDisplayed
+ import androidx.compose.ui.test.hasSetTextAction
+ import androidx.compose.ui.test.junit4.createComposeRule
+@@ -83,6 +84,15 @@ class SchoolLinksScreenUiTest {
+         assertTrue(briefs.single().contains("去系统设置"))
+     }
+ 
++    @Test fun httpSchoolLinkIsUpgradedToHttpsWhenOpenedFromInput() {
 +        val opened = mutableListOf<String>()
 +        setScreen(SchoolLinksSummary(SchoolLinksStatus.ACTIVE, 2, 2), onOpen = { opened += it })
-+        compose.onNodeWithText("已设为默认打开方式").assertIsDisplayed()
-+        typeLink("https://ywtb.xjtu.edu.cn/")
++        typeLink("http://jwxt.xjtu.edu.cn/cjcx?xq=1")
 +        compose.onNodeWithText("打开链接").performScrollTo().performClick()
-+        assertEquals(listOf("https://ywtb.xjtu.edu.cn/"), opened)
-+        assertTrue(briefs.isEmpty())
++        // http 的学校链接也接受，但交给内置浏览器的已是 https 地址
++        assertEquals(listOf("https://jwxt.xjtu.edu.cn/cjcx?xq=1"), opened)
 +    }
 +
-+    @Test fun inactiveStateExplainsDomainOccupationInsteadOfOnlyGreySwitch() {
-+        var settings = 0
-+        setScreen(SchoolLinksSummary(SchoolLinksStatus.INACTIVE, 0, 2), onSettings = { settings++ })
-+        compose.onNodeWithText("还没设为默认打开").assertExists()
-+        // 明确文案：先关闭其他应用的『打开支持的链接』，再回来启用本应用
-+        compose.onNodeWithText(SCHOOL_LINKS_OCCUPIED_HINT + "。").assertExists()
-+        compose.onNodeWithText("去系统设置开启").performScrollTo().performClick()
-+        compose.runOnIdle { assertEquals(1, settings) }
-+    }
-+
-+    @Test fun tipsExplainDefaultOpenAndVendorDifferences() {
-+        setScreen(SchoolLinksSummary(SchoolLinksStatus.ACTIVE, 2, 2))
-+        compose.onNodeWithText("开启后会怎样").assertExists()
-+        compose.onNodeWithText("怎么开启").performScrollTo().assertExists()
-+        compose.onNodeWithText("不同手机，入口和叫法不一样").performScrollTo().assertExists()
-+        listOf("三星（One UI）", "小米 / 红米", "华为", "OPPO / 一加 / realme", "vivo / iQOO").forEach {
-+            compose.onNodeWithText(it).performScrollTo().assertExists()
-+        }
-+    }
-+
-+    @Test fun enableStepsRequireApprovingTheSchoolDomainsNotJustTheMasterSwitch() {
-+        setScreen(SchoolLinksSummary(SchoolLinksStatus.INACTIVE, 0, 2))
-+        // 只开总开关不会生效：必须把 xjtu.edu.cn 与 *.xjtu.edu.cn 逐条批准，状态才可能变成「已设为默认打开方式」
-+        compose.onNodeWithText("xjtu.edu.cn 和 *.xjtu.edu.cn 都加进来", substring = true).performScrollTo().assertExists()
-+        compose.onNodeWithText("只打开它还不够", substring = true).performScrollTo().assertExists()
-+        compose.onNodeWithText("两个域名都批准后才会显示「已设为默认打开方式」", substring = true).performScrollTo().assertExists()
-+        // 厂商差异说明里不能再出现「只有总开关，打开它即可」这种把总开关说成充分的说法
-+        compose.onNodeWithText("只开总开关不会生效", substring = true).performScrollTo().assertExists()
-+    }
-+}
+     @Test fun activeStateOpensWithoutHint() {
+         val opened = mutableListOf<String>()
+         setScreen(SchoolLinksSummary(SchoolLinksStatus.ACTIVE, 2, 2), onOpen = { opened += it })
+@@ -106,6 +116,10 @@ class SchoolLinksScreenUiTest {
+     @Test fun tipsExplainDefaultOpenAndVendorDifferences() {
+         setScreen(SchoolLinksSummary(SchoolLinksStatus.ACTIVE, 2, 2))
+         compose.onNodeWithText("开启后会怎样").assertExists()
++        // 说明里不能再说「只对 https 链接生效」：http 学校链接也接并升级成 https
++        compose.onNodeWithText("只对 xjtu.edu.cn 和它的子域名", substring = true).assertExists()
++        compose.onNodeWithText("带 https:// 或 http:// 的学校链接都接", substring = true).assertExists()
++        compose.onNodeWithText("http 链接照旧", substring = true).assertDoesNotExist()
+         compose.onNodeWithText("怎么开启").performScrollTo().assertExists()
+         compose.onNodeWithText("不同手机，入口和叫法不一样").performScrollTo().assertExists()
+         listOf("三星（One UI）", "小米 / 红米", "华为", "OPPO / 一加 / realme", "vivo / iQOO").forEach {
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
-new file mode 100644
-index 000000000..297856a28
---- /dev/null
+index 297856a28..4d7885cfa 100644
+--- a/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/SchoolLinksTest.kt
-@@ -0,0 +1,540 @@
-+package com.xjtu.toolbox.browser
-+
-+import android.content.Intent
-+import android.app.Application
-+import android.provider.Settings
-+import org.junit.Assert.assertEquals
-+import org.junit.Assert.assertFalse
-+import org.junit.Assert.assertNotEquals
-+import org.junit.Assert.assertNotNull
-+import org.junit.Assert.assertNull
-+import org.junit.Assert.assertTrue
-+import org.junit.Test
-+import org.junit.runner.RunWith
-+import org.robolectric.RobolectricTestRunner
-+import org.robolectric.annotation.Config
-+
-+/**
-+ * 学校链接接管（#1056）的逻辑：域名白名单、输入解析、系统设置 Intent 链、授权状态归纳、错误页文案、cookie 注入范围。
-+ * 用 Robolectric 只为让 `Intent` / `Uri` / `Settings` 常量真跑起来（纯 JVM 单测里它们是未实现的桩）。
-+ */
-+@RunWith(RobolectricTestRunner::class)
-+@Config(manifest = Config.NONE, sdk = [35], application = Application::class)
-+class SchoolLinksTest {
-+    // ── 域名白名单 ──
-+
-+    @Test fun schoolHostWhitelistAcceptsRootAndSubdomainsOnly() {
-+        listOf("xjtu.edu.cn", "jwxt.xjtu.edu.cn", "a.b.xjtu.edu.cn", "XJTU.EDU.CN", "Jwxt.Xjtu.Edu.Cn", "jwxt.xjtu.edu.cn.").forEach {
-+            assertTrue(it, isSchoolHost(it))
-+        }
-+        listOf(
-+            "", " ", null, "edu.cn", "xjtu.edu", "notxjtu.edu.cn", "evilxjtu.edu.cn",
-+            "xjtu.edu.cn.evil.com", "jwxt.xjtu.edu.cn.evil.com", "xjtu.edu.cn@evil.com",
-+            "jwxt.xjtu.edu.cn:8080", "202.117.17.144", "example.com",
-+        ).forEach { assertFalse(it.toString(), isSchoolHost(it)) }
-+    }
-+
-+    @Test fun schoolLinkTargetOnlyAcceptsHttpsSchoolUrlsWithoutUserInfo() {
-+        val url = "https://jwxt.xjtu.edu.cn/cjcx?xq=2025-2026-1&wd=成绩#top"
-+        val route = schoolLinkTarget(url)
-+        assertNotNull(route)
-+        // 整条原样交给 WebView，不解析路径、不改写 query / fragment
-+        assertEquals(url, route!!.url)
-+        assertTrue(route.external)
-+        assertNull(route.loginType)
-+        assertEquals("https://xjtu.edu.cn/", schoolLinkTarget("https://xjtu.edu.cn/")?.url)
-+        assertEquals("https://JWXT.xjtu.edu.cn/Path?A=B#C", schoolLinkTarget("https://JWXT.xjtu.edu.cn/Path?A=B#C")?.url)
-+
-+        listOf(
-+            "http://jwxt.xjtu.edu.cn/", "https://user@jwxt.xjtu.edu.cn/", "https://user:pass@jwxt.xjtu.edu.cn/",
-+            "https://notxjtu.edu.cn/", "https://xjtu.edu.cn.evil.com/", "https://example.com/?next=https://jwxt.xjtu.edu.cn/",
-+            "javascript:alert(1)", "file:///etc/hosts", "xjtu://schedule", "data:text/html,hi", "", "   ",
-+        ).forEach { assertNull(it, schoolLinkTarget(it)) }
-+    }
-+
-+    // ── 登录中转页还原（#1056 真机反馈：微信里「在默认浏览器打开」交来的是登录页 URL） ──
-+
-+    @Test fun loginRelayChainIsUnwrappedBackToOriginalCampusDestination() {
-+        // 实测的未登录跳转链：jwxt → org 开放平台 → login CAS（三层都是中转页）
-+        val cas = "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Flogin.xjtu.edu.cn%2Fcas%2Foauth2.0%2FcallbackAuthorize%3Fclient_id%3D1675%26redirect_uri%3Dhttps%253A%252F%252Forg.xjtu.edu.cn%252Fopenplatform%252Foauth%252Fauthorizesw%253Fredirect_uri%253Dhttps%253A%252F%252Fjwxt.xjtu.edu.cn%252Fjwapp%252Fsys%252Fhomeapp%252Findex.do%26response_type%3Dcode%26client_name%3DCasOAuthClient"
-+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", unwrapLoginRelay(cas))
-+        // right after the redirect the URL is a CAS login page; schoolLinkTarget rewrites it to the original destination
-+        // (external entry), so the in-app browser loads the real page with its refreshed cookies instead of a dead ticket URL
-+        val route = schoolLinkTarget(cas)!!
-+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", route.url)
-+        assertTrue(route.external)
-+        // 「学校链接」页粘贴同一条登录页 URL 也还原成原校务地址；普通校务地址原样保留
-+        assertEquals(SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do"), parseSchoolLinkInput(cas))
-+        assertEquals(SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/cjcx?xq=1"), parseSchoolLinkInput("https://jwxt.xjtu.edu.cn/cjcx?xq=1"))
-+        // 宿主页（login.xjtu.edu.cn）裸粘贴、没有可还原目标时不改写
-+        assertEquals(SchoolLinkInput.Open("https://login.xjtu.edu.cn/cas/login"), parseSchoolLinkInput("https://login.xjtu.edu.cn/cas/login"))
-+
-+        // single-hop CAS login
-+        assertEquals("https://ywtb.xjtu.edu.cn/main.html",
-+            unwrapLoginRelay("https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fywtb.xjtu.edu.cn%2Fmain.html&submit=1"))
-+        // open-platform OAuth relay (authorizesw / authorize, redirect_uri and redirectUri spellings)
-+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do",
-+            unwrapLoginRelay("https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=https%3A%2F%2Fjwxt.xjtu.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do&code=abc&state=xyz"))
-+        assertEquals("https://ss.xjtu.edu.cn/",
-+            unwrapLoginRelay("https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1659&redirectUri=https%3A%2F%2Fss.xjtu.edu.cn%2F"))
-+        // legacy cas.xjtu.edu.cn/login?TARGET=…
-+        assertEquals("https://gste.xjtu.edu.cn/login.do",
-+            unwrapLoginRelay("https://cas.xjtu.edu.cn/login?TARGET=https%3A%2F%2Fgste.xjtu.edu.cn%2Flogin.do"))
-+        // inner destination keeps its own query string and fragment untouched
-+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top",
-+            unwrapLoginRelay("https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top", "UTF-8")))
-+    }
-+
-+    @Test fun ordinaryCampusUrlsAndUntrustedRelayTargetsAreNotRewritten() {
-+        // ordinary campus page: not a relay, leave alone (null from unwrap, schoolLinkTarget keeps original text)
-+        val plain = "https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do?code=SW-abc&state=xyz"
-+        assertNull(unwrapLoginRelay(plain))
-+        assertEquals(plain, schoolLinkTarget(plain)?.url)
-+        assertNull(unwrapLoginRelay("https://xjtu.edu.cn/"))
-+        assertNull(unwrapLoginRelay(""))
-+        assertNull(unwrapLoginRelay(null))
-+        // relay targets pointing outside the school whitelist, over http, or with userinfo must NOT be followed:
-+        // the original URL is opened as-is (no rewriting to an attacker-chosen destination)
-+        listOf(
-+            "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://evil.example/steal", "UTF-8"),
-+            "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("http://jwxt.xjtu.edu.cn/", "UTF-8"),
-+            "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://user@jwxt.xjtu.edu.cn/", "UTF-8"),
-+            "https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn.evil.com/", "UTF-8"),
-+        ).forEach { relay ->
-+            assertNull(relay, unwrapLoginRelay(relay))
-+            assertEquals(relay, schoolLinkTarget(relay)?.url)
-+        }
-+        // self-referencing (service points back at a CAS login page) is not rewritten: loop protection leaves the URL alone
-+        val self = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://login.xjtu.edu.cn/cas/login", "UTF-8")
-+        assertNull(unwrapLoginRelay(self))
-+        // a legitimate round trip with a real final destination still unwraps to that destination (not blocked just because an
-+        // intermediate layer is itself a relay): org -> login?service=org?redirect_uri=jwxt
-+        val org = "https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=https%3A%2F%2Fjwxt.xjtu.edu.cn%2Fcjcx"
-+        val roundTrip = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode(org, "UTF-8")
-+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx", unwrapLoginRelay(roundTrip))
-+    }
-+    // ── 中转还原必须尊重目标域名的系统授权（#1056 审查：只批了通配子域、根域被明确拒绝时不能借还原换到根域） ──
-+
-+    @Test fun relayRewriteIsNotAllowedToAnExplicitlyUnapprovedDestination() {
-+        val wildcardApproved = mapOf("xjtu.edu.cn" to 0, "*.xjtu.edu.cn" to 1)
-+        val gate: (String?) -> SchoolLinkGate = { host -> schoolLinkGate(host, true, wildcardApproved) }
-+        // 原始链接在已批准的子域上：接受
-+        val relay = "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fjwxt.xjtu.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do"
-+        assertEquals(SchoolLinkGate.APPROVED, gate("login.xjtu.edu.cn"))
-+        // 还原目标 jwxt.xjtu.edu.cn 仍是通配批准的 → 还原
-+        val sub = schoolLinkTarget(relay, gate)!!
-+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", sub.url)
-+        // 还原目标是根域 xjtu.edu.cn（明确未批准）→ 不还原，按原 URL 打开
-+        val toRoot = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://xjtu.edu.cn/portal", "UTF-8")
-+        val kept = schoolLinkTarget(toRoot, gate)!!
-+        assertEquals(toRoot, kept.url)
-+        assertTrue(kept.external)
-+        // 没传闸门（默认，视为已批准）时照常还原
-+        assertEquals("https://xjtu.edu.cn/portal", schoolLinkTarget(toRoot)?.url)
-+        // 读不到状态（UNKNOWN）时也不拦
-+        val unknown: (String?) -> SchoolLinkGate = { SchoolLinkGate.UNKNOWN }
-+        assertEquals("https://xjtu.edu.cn/portal", schoolLinkTarget(toRoot, unknown)?.url)
-+        // 自定义闸门按主机判：目标域名被明确拒绝时同样不还原（不只是根域，任何目标主机都受同一闸门约束）
-+        val denyYwtb = { h: String? -> if (h == "ywtb.xjtu.edu.cn") SchoolLinkGate.NOT_APPROVED else SchoolLinkGate.APPROVED }
-+        val toDenied = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://ywtb.xjtu.edu.cn/main.html", "UTF-8")
-+        assertEquals(toDenied, schoolLinkTarget(toDenied, denyYwtb)?.url)
-+        assertEquals("https://ywtb.xjtu.edu.cn/main.html", schoolLinkTarget(toDenied, { SchoolLinkGate.APPROVED })?.url)
-+    }
-+
-+    @Test fun relayPathsMustMatchExactlyNotBySubstring() {
-+        // 真实中转端点（大小写不敏感、容忍末尾斜杠）照常还原
-+        assertEquals("https://jwxt.xjtu.edu.cn/x",
-+            unwrapLoginRelay("https://LOGIN.XJTU.EDU.CN/cas/login/?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/x", "UTF-8")))
-+        assertEquals("https://jwxt.xjtu.edu.cn/x",
-+            unwrapLoginRelay("https://org.xjtu.edu.cn/openplatform/oauth/authorizesw/?redirect_uri=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/x", "UTF-8")))
-+        // 只是路径里带着中转片段的普通校务页：不能当成中转页改写到别的地址
-+        val target = java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/elsewhere", "UTF-8")
-+        listOf(
-+            "https://login.xjtu.edu.cn/cas/login/help?service=$target",
-+            "https://login.xjtu.edu.cn/cas/loginHistory?service=$target",
-+            "https://login.xjtu.edu.cn/cas/oauth2.0/authorize/extra?redirect_uri=$target",
-+            "https://login.xjtu.edu.cn/cas/oauth2.0/callbackAuthorizeNotes?redirect_uri=$target",
-+            "https://org.xjtu.edu.cn/openplatform/oauth/authorizeHelp?redirectUri=$target",
-+            "https://org.xjtu.edu.cn/openplatform/oauth/authorizesw-docs?redirect_uri=$target",
-+            "https://cas.xjtu.edu.cn/login/help?TARGET=$target",
-+            "https://cas.xjtu.edu.cn/loginhelp?TARGET=$target",
-+        ).forEach { url ->
-+            assertNull(url, unwrapLoginRelay(url))
-+            assertEquals(url, schoolLinkTarget(url)?.url)
-+        }
-+        // 其它主机上即使路径一模一样也不算（只认这三个学校认证主机）
-+        assertNull(unwrapLoginRelay("https://jwxt.xjtu.edu.cn/cas/login?service=$target"))
-+        assertNull(unwrapLoginRelay("https://example.com/openplatform/oauth/authorize?redirectUri=$target"))
-+    }
-+
-+    // ── 旧页面失败回调的判定（#1056 审查：从 A 点向 B 失败时 view.url 可能仍是 A） ──
-+
-+    @Test fun staleMainFrameFailureIsDecidedByStartedNavigations() {
-+        val a = "https://jwxt.xjtu.edu.cn/a"
-+        val b = "https://jwxt.xjtu.edu.cn/b"
-+        val c = "https://jwxt.xjtu.edu.cn/c"
-+        // 首载 B 失败：view.url 可能为空或 about:blank 或 B → 都要报错
-+        assertFalse(isStaleMainFrameFailure(b, "", listOf(b)))
-+        assertFalse(isStaleMainFrameFailure(b, "about:blank", listOf(b)))
-+        assertFalse(isStaleMainFrameFailure(b, b, listOf(b)))
-+        // 页面 A 已显示，点向 B 失败而 view.url 仍是 A：B 是最近开始加载的地址 → 不是过期回调，要出中文错误页
-+        assertFalse(isStaleMainFrameFailure(b, a, listOf(a, b)))
-+        // A 被 B 顶掉后，A 的失败回调晚到（failing = A，最近开始加载的是 B）→ 过期，忽略
-+        assertTrue(isStaleMainFrameFailure(a, b, listOf(a, b)))
-+        assertTrue(isStaleMainFrameFailure(a, a, listOf(a, b)))
-+        // 最近开始加载的地址 B 重定向到 C 后 C 失败：C 从未开始加载过 → 当前失败，要报错
-+        assertFalse(isStaleMainFrameFailure(c, b, listOf(a, b)))
-+        // 没有 onPageStarted 记录时退回老口径：当前地址已换成别的非空地址才忽略
-+        assertTrue(isStaleMainFrameFailure(a, b, emptyList()))
-+        assertFalse(isStaleMainFrameFailure(b, b, emptyList()))
-+        assertFalse(isStaleMainFrameFailure(b, "", emptyList()))
-+        assertFalse(isStaleMainFrameFailure(b, "about:blank", emptyList()))
-+        // 空失败地址不当作过期
-+        assertFalse(isStaleMainFrameFailure("", b, listOf(a, b)))
-+        // B 重定向回已开过的 A 后失败：真机 WebView 会先补发 onPageStarted(A)（见 AwContentsClientBridge.onReceivedError），
-+        // 那时 started 末尾就是 A，failing=A 是当前失败、要出中文错误页，不能被当成 A 的旧回调吞掉
-+        assertFalse(isStaleMainFrameFailure(a, a, listOf(a, b, a)))
-+        // A 被 B 顶掉后 A 的失败晚到：最近开始加载的是 B，A 在更早的位置 → 过期
-+        assertTrue(isStaleMainFrameFailure(a, b, listOf(a, b)))
-+        // 同一地址连续两次开始加载后又重定向到别的地址失败：失败地址没在 started 里出现过 → 当前失败
-+        assertFalse(isStaleMainFrameFailure("https://jwxt.xjtu.edu.cn/d", b, listOf(a, b)))
-+    }
-+
-+    // ── 重试必须重试失败的那个地址，而不是 WebView 此刻报出来的旧页面（#1056 审查） ──
-+
-+    @Test fun retryTargetsTheFailedUrlEvenWhenWebViewStillReportsThePreviousPage() {
-+        val a = "https://jwxt.xjtu.edu.cn/a"
-+        val b = "https://jwxt.xjtu.edu.cn/b"
-+        // 与 onRetry 里的判定同式：failed 非空且 current != failed → 明确 loadUrl(failed)；否则 reload()
-+        fun retriesExplicitly(failed: String?, current: String): Boolean = !failed.isNullOrEmpty() && current.trim() != failed
-+        // 从 A 点向 B 失败、WebView.url 仍是 A：必须明确 loadUrl(B)，不能 reload() 重载 A
-+        assertTrue(retriesExplicitly(b, a))
-+        // 首载失败、当前地址为空 / about:blank：明确 loadUrl(B)
-+        assertTrue(retriesExplicitly(b, ""))
-+        assertTrue(retriesExplicitly(b, "about:blank"))
-+        // 当前地址就是失败地址：走 reload()，保留原始请求 / POST 语义
-+        assertFalse(retriesExplicitly(b, b))
-+        assertFalse(retriesExplicitly(b, " $b "))
-+        // 没有记录到失败地址：退回 reload()
-+        assertFalse(retriesExplicitly(null, a))
-+        assertFalse(retriesExplicitly("", a))
-+    }
-+
-+    // ── 原始主机必须用规范化后的形式查闸门（#1056 审查：`login。xjtu.edu.cn` 全角句点） ──
-+
-+    @Test fun originalHostIsCanonicalizedBeforeTheGateCheck() {
-+        // 系统里只批了根域、没批通配：ASCII 写法与全角句点写法都该被拒
-+        val rootOnly = mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 0)
-+        val gate: (String?) -> SchoolLinkGate = { h -> schoolLinkGate(h, true, rootOnly) }
-+        assertEquals(SchoolLinkGate.NOT_APPROVED, gate("login.xjtu.edu.cn"))
-+        val ascii = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://xjtu.edu.cn/portal", "UTF-8")
-+        assertNull(schoolLinkTarget(ascii, gate))
-+        // 全角句点 U+3002：okhttp 规范化后就是 login.xjtu.edu.cn，同样拒绝（以前拿原始 Uri.host 查会得到 UNKNOWN 放行）
-+        val fullwidth = ascii.replaceFirst("login.xjtu.edu.cn", "login\u3002xjtu.edu.cn")
-+        assertNull(schoolLinkTarget(fullwidth, gate))
-+        // 普通（非中转）学校链接在原始域名被明确拒绝时也不接
-+        assertNull(schoolLinkTarget("https://login.xjtu.edu.cn/cas/login", gate))
-+        // 通配已批时，全角写法同样按规范化后的主机放行（不再返回 null）。注意：okhttp 对 U+3002 的 host 规范化与
-+        // toString 输出形态不一致，全角写法的中转还原可能原样透传；这条只断言「放行且 external」，还原正确性由上面的 ASCII 用例覆盖。
-+        val wildcard = mapOf("xjtu.edu.cn" to 0, "*.xjtu.edu.cn" to 1)
-+        val allow: (String?) -> SchoolLinkGate = { h -> schoolLinkGate(h, true, wildcard) }
-+        val opened = schoolLinkTarget(fullwidth, allow)
-+        assertNotNull(opened)
-+        assertTrue(opened!!.external)
-+        // 读不到系统状态时仍不拦
-+        assertNotNull(schoolLinkTarget(fullwidth) { SchoolLinkGate.UNKNOWN })
-+    }
-+    // ── 输入框解析 ──
-+
-+    @Test fun pastedInputGetsHttpsAndKeepsPath() {
-+        assertEquals(SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/"), parseSchoolLinkInput("  jwxt.xjtu.edu.cn/  "))
-+        assertEquals(SchoolLinkInput.Open("https://ywtb.xjtu.edu.cn/a/b?x=1#f"), parseSchoolLinkInput("https://ywtb.xjtu.edu.cn/a/b?x=1#f"))
-+        assertEquals(SchoolLinkInput.Open("https://xjtu.edu.cn"), parseSchoolLinkInput("xjtu.edu.cn"))
-+    }
-+
-+    @Test fun invalidInputExplainsWhyWithoutOpeningAnything() {
-+        val empty = parseSchoolLinkInput("   ")
-+        assertTrue(empty is SchoolLinkInput.Invalid && empty.message.contains("请先"))
-+        listOf(
-+            "https://example.com/", "example.com", "https://notxjtu.edu.cn/", "https://xjtu.edu.cn.evil.com/x",
-+            "https://github.com/xjtu-dzhz/dzhz",
-+        ).forEach { input ->
-+            val result = parseSchoolLinkInput(input)
-+            assertTrue(input, result is SchoolLinkInput.Invalid && result.message.contains("xjtu.edu.cn"))
-+        }
-+        val http = parseSchoolLinkInput("http://jwxt.xjtu.edu.cn/")
-+        assertTrue(http is SchoolLinkInput.Invalid && http.message.contains("https"))
-+        listOf("javascript:alert(1)", "file:///sdcard/a.html", "jwxt.xjtu.edu.cn 教务处", "https://user@jwxt.xjtu.edu.cn/").forEach { input ->
-+            assertTrue(input, parseSchoolLinkInput(input) is SchoolLinkInput.Invalid)
-+        }
-+    }
-+
-+    // ── 系统设置 Intent 链 ──
-+
-+    @Test fun samsungSkipsTheCrashingActionAndGoesToDomainUrls() {
-+        listOf("samsung", "SAMSUNG", "Samsung", " samsung ").forEach { maker ->
-+            val chain = appLinksSettingsIntents("com.xjtu.toolbox.debug", maker)
-+            assertEquals("android.settings.MANAGE_DOMAIN_URLS", chain.first().action)
-+            assertTrue(chain.none { it.action == Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS })
-+            // 失败回退：域名管理 → 应用详情
-+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, chain.last().action)
-+            assertEquals("package:com.xjtu.toolbox.debug", chain.last().dataString)
-+            assertTrue(chain.all { it.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0 })
-+        }
-+    }
-+
-+    @Test fun otherManufacturersOpenAppByDefaultFirstThenFallBack() {
-+        listOf("Xiaomi", "HUAWEI", "HONOR", "OPPO", "realme", "vivo", "iQOO", "Google", "", null).forEach { maker ->
-+            val chain = appLinksSettingsIntents("com.xjtu.toolbox.debug", maker)
-+            assertEquals(listOf(
-+                Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
-+                "android.settings.MANAGE_DOMAIN_URLS",
-+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-+            ), chain.map { it.action })
-+            val first = chain.first()
-+            assertEquals("package:com.xjtu.toolbox.debug", first.dataString)
-+            assertEquals("com.xjtu.toolbox.debug", first.data?.schemeSpecificPart)
-+            assertTrue(chain.all { it.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0 })
-+        }
-+    }
-+
-+    // ── 授权状态归纳 ──
-+
-+    private val declared = mapOf("xjtu.edu.cn" to 0, "*.xjtu.edu.cn" to 0)
-+
-+    @Test fun allSelectedOrVerifiedMeansActive() {
-+        val selected = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 1))
-+        assertEquals(SchoolLinksStatus.ACTIVE, selected.status)
-+        assertEquals(2, selected.approvedHosts)
-+        assertFalse(selected.showOccupiedHint)
-+        val verified = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 2, "*.xjtu.edu.cn" to 2))
-+        assertEquals(SchoolLinksStatus.ACTIVE, verified.status)
-+    }
-+
-+    @Test fun partialApprovalIsReportedAsPartialWithOccupiedHint() {
-+        val partial = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 0))
-+        assertEquals(SchoolLinksStatus.PARTIAL, partial.status)
-+        assertEquals(1, partial.approvedHosts)
-+        assertEquals(2, partial.totalHosts)
-+        assertTrue(partial.showOccupiedHint)
-+        assertTrue(schoolLinksCopy(partial).detail.contains(SCHOOL_LINKS_OCCUPIED_HINT))
-+    }
-+
-+    @Test fun disabledOrAllNoneIsInactiveWithExplicitOccupiedGuidance() {
-+        val none = summarizeSchoolLinks(true, declared)
-+        assertEquals(SchoolLinksStatus.INACTIVE, none.status)
-+        assertTrue(none.showOccupiedHint)
-+        // 不能只显示灰开关：必须明确写出「先关闭其他应用的『打开支持的链接』，再回来启用」
-+        val copy = schoolLinksCopy(none)
-+        assertTrue(copy.detail.contains("需先在系统设置中关闭其他应用的『打开支持的链接』，再回来启用本应用"))
-+        assertTrue(copy.actionLabel.contains("去系统设置"))
-+        assertTrue(SCHOOL_LINKS_OCCUPIED_HINT in SCHOOL_LINKS_OCCUPIED_BODY)
-+
-+        // 应用级总开关关了：即使域名记着选中也不算生效
-+        val off = summarizeSchoolLinks(false, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 1))
-+        assertEquals(SchoolLinksStatus.INACTIVE, off.status)
-+        assertTrue(off.showOccupiedHint)
-+
-+        // 只统计学校主机；别的主机即使获批也不影响结论
-+        val otherOnly = summarizeSchoolLinks(true, mapOf("evil.example" to 2))
-+        assertEquals(SchoolLinksStatus.INACTIVE, otherOnly.status)
-+        assertEquals(2, otherOnly.totalHosts)
-+    }
-+
-+    @Test fun unreadableSystemStateIsUnknownNotCrash() {
-+        assertEquals(SchoolLinksStatus.UNKNOWN, summarizeSchoolLinks(null, declared).status)
-+        assertEquals(SchoolLinksStatus.UNKNOWN, summarizeSchoolLinks(true, null).status)
-+        val unknown = schoolLinksCopy(summarizeSchoolLinks(null, null))
-+        assertTrue(unknown.title.isNotBlank() && unknown.detail.isNotBlank() && unknown.actionLabel.isNotBlank())
-+        // 真去问系统：Robolectric / 缺实现的厂商下读不到状态也只能是 UNKNOWN，绝不能崩
-+        val summary = readSchoolLinksSummary(org.robolectric.RuntimeEnvironment.getApplication())
-+        assertEquals(SchoolLinksStatus.UNKNOWN, summary.status)
-+    }
-+
-+    // ── 状态分母固定为清单声明的两条学校主机（#1056 审查：ROM 只回一条时不能误报「已设为默认打开方式」） ──
-+
-+    @Test fun partialSystemReportNeverClaimsFullyActive() {
-+        // 系统只回了根域且已选中：1/2，只能报「已部分开启」，不能 1/1 冒充全部批准
-+        val onlyRoot = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 1))
-+        assertEquals(SchoolLinksStatus.PARTIAL, onlyRoot.status)
-+        assertEquals(1, onlyRoot.approvedHosts)
-+        assertEquals(2, onlyRoot.totalHosts)
-+        assertNotEquals("已设为默认打开方式", schoolLinksCopy(onlyRoot).title)
-+        // 只回了通配且已验证：同样 1/2
-+        val onlyWildcard = summarizeSchoolLinks(true, mapOf("*.xjtu.edu.cn" to 2))
-+        assertEquals(SchoolLinksStatus.PARTIAL, onlyWildcard.status)
-+        assertEquals(1, onlyWildcard.approvedHosts)
-+        assertEquals(2, onlyWildcard.totalHosts)
-+        // 只回了一条没批准的（NONE）：0/2，仍是未生效
-+        val oneNone = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 0))
-+        assertEquals(SchoolLinksStatus.INACTIVE, oneNone.status)
-+        assertEquals(0, oneNone.approvedHosts)
-+        // 系统键带大小写也能正确对上
-+        val mixedCase = summarizeSchoolLinks(true, mapOf("XJTU.EDU.CN" to 1, "*.XJTU.EDU.CN" to 1))
-+        assertEquals(SchoolLinksStatus.ACTIVE, mixedCase.status)
-+        // 多返回了别的主机也不影响分母：仍是两条学校主机
-+        val withExtra = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 1, "evil.example" to 2, "www.xjtu.edu.cn" to 1))
-+        assertEquals(SchoolLinksStatus.ACTIVE, withExtra.status)
-+        assertEquals(2, withExtra.approvedHosts)
-+        assertEquals(2, withExtra.totalHosts)
-+    }
-+
-+    // ── 错误页文案 ──
-+
-+    @Test fun onlyMainFrameFailuresBecomeErrorPageWithWebViewClientCodes() {
-+        // 子框架失败不影响整页
-+        assertNull(browserLoadErrorMessage(isMainFrame = false, errorCode = -2))
-+        assertNull(browserLoadErrorMessage(isMainFrame = false, errorCode = -8))
-+        // errorCode 是 WebViewClient.ERROR_*：-8 才是超时，-2 找不到服务器，-6 连不上
-+        assertTrue(browserLoadErrorMessage(true, -8)!!.contains("超时"))
-+        assertTrue(browserLoadErrorMessage(true, -2)!!.contains("找不到服务器"))
-+        assertTrue(browserLoadErrorMessage(true, -6)!!.contains("连不上服务器"))
-+        assertTrue(browserLoadErrorMessage(true, -9)!!.contains("重定向"))
-+        assertTrue(browserLoadErrorMessage(true, -11)!!.contains("HTTPS"))
-+        assertTrue(browserLoadErrorMessage(true, -15)!!.contains("频繁"))
-+        assertTrue(browserLoadErrorMessage(true, -16)!!.contains("拦截"))
-+        // -3（不支持的认证方式）/ -7（IO）/ -1（未知）也是页面被顶掉或 stopLoading 时会上报的码：
-+        // 旧页面由调用方按失败地址过滤；走到这里的真失败不能吞掉，给通用中文文案
-+        listOf(-1, -3, -4, -5, -7, -10, -12, -13, -14, -100, -105, -118, -200, -302, -310).forEach { code ->
-+            val message = browserLoadErrorMessage(isMainFrame = true, errorCode = code)
-+            assertNotNull("错误码 $code 应有文案", message)
-+            assertTrue("错误码 $code 的文案应是中文说明：$message", message!!.startsWith("网页打不开"))
-+        }
-+        assertTrue(browserLoadErrorMessage(true, -3)!!.startsWith("网页打不开"))
-+        assertEquals("网页打不开，请检查网络后重试。", browserLoadErrorMessage(true, -7))
-+    }
-+
-+    // ── 地址规范化（#1056 审查：大写方案名不能被再拼一层 https://） ──
-+
-+    @Test fun normalizeUrlLowercasesSchemeOnlyAndKeepsPathQueryFragment() {
-+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xqdm=1&wd=%E6%88%90%E7%BB%A9#top",
-+            normalizeUrl("HTTPS://jwxt.xjtu.edu.cn/cjcx?xqdm=1&wd=%E6%88%90%E7%BB%A9#top"))
-+        assertEquals("http://202.117.17.144:8080/web/pay/show.html?id=1", normalizeUrl("Http://202.117.17.144:8080/web/pay/show.html?id=1"))
-+        // 已是小写、或没写方案的照旧
-+        assertEquals("https://ywtb.xjtu.edu.cn/a?b=1#c", normalizeUrl("https://ywtb.xjtu.edu.cn/a?b=1#c"))
-+        assertEquals("https://jwxt.xjtu.edu.cn/Path?A=B", normalizeUrl("jwxt.xjtu.edu.cn/Path?A=B"))
-+        assertEquals("https://xjtu.edu.cn", normalizeUrl("xjtu.edu.cn"))
-+        // 方案名之外的 http 字样不动
-+        assertEquals("https://example.com/?next=https://a", normalizeUrl("https://example.com/?next=https://a"))
-+    }
-+
-+    // ── 「在外部浏览器打开」不再被自己的学校链接接管截胡（#1056 审查） ──
-+
-+    @Test fun externalBrowserChooserSkipsOwnPackageWhenItIsTheDefaultSchoolLinkHandler() {
-+        val view = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://jwxt.xjtu.edu.cn/cjcx"))
-+        val own = "com.xjtu.toolbox"
-+        // 用户已把 Chrome 设为默认浏览器：原样交给它
-+        assertEquals(view, externalBrowserChooser(view, "com.android.chrome", own, listOf(own to "com.xjtu.toolbox.MainActivity", "com.android.chrome" to "com.android.chrome.ChromeTabbedActivity")))
-+        // 默认解析回自己（学校链接接管生效）：只剩 Chrome 一个外部候选 → 显式指定它，不弹选择器、不再回到自己
-+        val onlyChrome = externalBrowserChooser(view, own, own, listOf(own to "com.xjtu.toolbox.MainActivity", "com.android.chrome" to "com.android.chrome.ChromeTabbedActivity"))!!
-+        assertEquals("com.android.chrome", onlyChrome.component?.packageName)
-+        assertEquals("com.android.chrome.ChromeTabbedActivity", onlyChrome.component?.className)
-+        assertEquals(android.content.Intent.ACTION_VIEW, onlyChrome.action)
-+        assertEquals("https://jwxt.xjtu.edu.cn/cjcx", onlyChrome.dataString)
-+        // 多个外部浏览器且默认是自己：弹 chooser，并在 EXTRA_EXCLUDE_COMPONENTS 里排除本包组件（含别名）
-+        val many = externalBrowserChooser(view, own, own, listOf(
-+            own to "com.xjtu.toolbox.MainActivity",
-+            own to "com.xjtu.toolbox.agent.ReadWithPidai",
-+            "com.android.chrome" to "com.android.chrome.ChromeTabbedActivity",
-+            "org.mozilla.firefox" to "org.mozilla.firefox.App",
-+        ))!!
-+        assertEquals(android.content.Intent.ACTION_CHOOSER, many.action)
-+        @Suppress("DEPRECATION")
-+        val excluded = many.getParcelableArrayExtra(android.content.Intent.EXTRA_EXCLUDE_COMPONENTS)
-+            ?.map { it as android.content.ComponentName }.orEmpty()
-+        assertEquals(setOf("com.xjtu.toolbox.MainActivity", "com.xjtu.toolbox.agent.ReadWithPidai"), excluded.map { it.className }.toSet())
-+        assertTrue(excluded.all { it.packageName == own })
-+        // 没有默认浏览器、但除自己外有外部候选：同样走排除自己的路
-+        val noDefault = externalBrowserChooser(view, null, own, listOf(own to "com.xjtu.toolbox.MainActivity", "com.android.chrome" to "com.android.chrome.ChromeTabbedActivity"))!!
-+        assertEquals("com.android.chrome", noDefault.component?.packageName)
-+        // 只有自己能处理：返回 null，调用方提示「没有可用的浏览器」，绝不回弹自己
-+        assertNull(externalBrowserChooser(view, own, own, listOf(own to "com.xjtu.toolbox.MainActivity")))
-+        assertNull(externalBrowserChooser(view, null, own, emptyList()))
-+    }
-+    // ── cookie 注入范围（#1056 安全） ──
-+
-+    @Test fun genericBrowserOnlyInjectsCookiesForSchoolHostsAndVenue() {
-+        val domains = listOf("jwxt.xjtu.edu.cn", "JWXT.XJTU.EDU.CN", "xjtu.edu.cn", "202.117.17.144", "evil.example", "xjtu.edu.cn.evil.com", "notxjtu.edu.cn", "example.com", "", "  ")
-+        assertEquals(
-+            listOf("jwxt.xjtu.edu.cn", "xjtu.edu.cn", "202.117.17.144"),
-+            browserCookieDomains(domains, restrictToSchool = true),
-+        )
-+        // 插件页 / 受控站点不过滤（它们有自己的站点清单与登录流程）
-+        assertEquals(
-+            listOf("jwxt.xjtu.edu.cn", "xjtu.edu.cn", "202.117.17.144", "evil.example", "xjtu.edu.cn.evil.com", "notxjtu.edu.cn", "example.com"),
-+            browserCookieDomains(domains, restrictToSchool = false),
-+        )
-+    }
-+
-+    @Test fun venueFlowIsOnlyTheOauthEntryToVenueIpOrTheVenueIpItself() {
-+        val oauth = "https://org.xjtu.edu.cn/openplatform/oauth/authorize?appId=1659&redirectUri=http://202.117.17.144:8080/web/cas/oauth2url.html"
-+        val pay = "http://202.117.17.144:8080/web/pay/show.html?id=1"
-+        assertTrue(isVenueBrowserFlow("org.xjtu.edu.cn", "202.117.17.144"))
-+        assertTrue(isVenueBrowserFlow("202.117.17.144", null))
-+        // 学校页面跳到场馆 IP 但起点不是学校域名：不算场馆流程
-+        assertFalse(isVenueBrowserFlow("evil.example", "202.117.17.144"))
-+        // 学校页面跳到别的地址：不算
-+        assertFalse(isVenueBrowserFlow("org.xjtu.edu.cn", "example.com"))
-+        assertFalse(isVenueBrowserFlow("example.com", null))
-+        assertFalse(isVenueBrowserFlow(null, null))
-+        assertNotNull(schoolLinkTarget(oauth))
-+        assertNull(schoolLinkTarget(pay))
-+    }
-+
-+    // ── 会话来源（#1056 审查：目录页不能丢 jwxt 后端，普通外链仍不得带会话） ──
-+
-+    @Test fun campusSessionIsCarriedForSchoolVenueAndDirectoryButNeverForOtherLinks() {
-+        // 学校域名（含只有跳转目标在校内的情况）与场馆流程
-+        assertTrue(browserCarriesCampusSession("jwxt.xjtu.edu.cn", null, "https://jwxt.xjtu.edu.cn/cjcx"))
-+        assertTrue(browserCarriesCampusSession(null, "xjtu.edu.cn", "https://example.com/"))
-+        assertTrue(browserCarriesCampusSession("org.xjtu.edu.cn", "202.117.17.144", "https://org.xjtu.edu.cn/"))
-+        assertTrue(browserCarriesCampusSession("202.117.17.144", null, "http://202.117.17.144:8080/web/pay/show.html"))
-+        // 网站导航目录页（含 www）：保留 jwxt 会话来源，点开校内链接才能补新后注 cookie、按后端改写网关地址
-+        assertTrue(browserCarriesCampusSession("xjtu-links.com", null, "https://xjtu-links.com/"))
-+        assertTrue(browserCarriesCampusSession("www.xjtu-links.com", null, "https://www.xjtu-links.com/#/home"))
-+        // 普通外链、近似域名、大小写异常都不带会话
-+        listOf(
-+            Triple("example.com", null, "https://example.com/"),
-+            Triple("github.com", null, "https://github.com/xjtu-dzhz/dzhz"),
-+            Triple("xjtu-links.com.evil.com", null, "https://xjtu-links.com.evil.com/"),
-+            Triple("notxjtu.edu.cn", null, "https://notxjtu.edu.cn/"),
-+            Triple(null, "example.com", "https://example.com/?next=https://jwxt.xjtu.edu.cn/"),
-+        ).forEach { (h, d, u) -> assertFalse("$h / $d / $u", browserCarriesCampusSession(h, d, u)) }
-+        // 目录页带进来的会话仍只给学校白名单注 cookie：目录自己的域一个都拿不到
-+        assertEquals(
-+            listOf("jwxt.xjtu.edu.cn"),
-+            browserCookieDomains(listOf("xjtu-links.com", "www.xjtu-links.com", "jwxt.xjtu.edu.cn"), restrictToSchool = true),
-+        )
-+    }
-+
-+    // ── 系统授权闸门（#1056 审查：导出的 MainActivity 被第三方显式拉起） ──
-+
-+    @Test fun schoolLinkGateRequiresMasterSwitchOnAndTheMatchingHostApproved() {
-+        val both = mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 1)
-+        // 总开关开着且对应域名选中 / 已验证：放行
-+        assertEquals(SchoolLinkGate.APPROVED, schoolLinkGate("jwxt.xjtu.edu.cn", true, both))
-+        assertEquals(SchoolLinkGate.APPROVED, schoolLinkGate("xjtu.edu.cn", true, both))
-+        assertEquals(SchoolLinkGate.APPROVED, schoolLinkGate("XJTU.EDU.CN.", true, both))
-+        assertEquals(SchoolLinkGate.APPROVED, schoolLinkGate("ywtb.xjtu.edu.cn", true, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 2)))
-+        // 总开关开着但一条都没选中（只开了总开关）：明确未批准
-+        assertEquals(SchoolLinkGate.NOT_APPROVED, schoolLinkGate("jwxt.xjtu.edu.cn", true, declared))
-+        // 只有一部分批准：根域看根域自己的状态，子域看通配的状态，互不借用
-+        val rootOnly = mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 0)
-+        assertEquals(SchoolLinkGate.APPROVED, schoolLinkGate("xjtu.edu.cn", true, rootOnly))
-+        assertEquals(SchoolLinkGate.NOT_APPROVED, schoolLinkGate("jwxt.xjtu.edu.cn", true, rootOnly))
-+        val subOnly = mapOf("xjtu.edu.cn" to 0, "*.xjtu.edu.cn" to 1)
-+        assertEquals(SchoolLinkGate.NOT_APPROVED, schoolLinkGate("xjtu.edu.cn", true, subOnly))
-+        assertEquals(SchoolLinkGate.APPROVED, schoolLinkGate("jwxt.xjtu.edu.cn", true, subOnly))
-+        // 总开关关着：即使域名记着选中也不算批准
-+        assertEquals(SchoolLinkGate.NOT_APPROVED, schoolLinkGate("jwxt.xjtu.edu.cn", false, both))
-+        // 读不到状态、map 里没有该键、或主机根本不是学校域：无法核对，不拦
-+        assertEquals(SchoolLinkGate.UNKNOWN, schoolLinkGate("jwxt.xjtu.edu.cn", null, both))
-+        assertEquals(SchoolLinkGate.UNKNOWN, schoolLinkGate("jwxt.xjtu.edu.cn", true, null))
-+        assertEquals(SchoolLinkGate.UNKNOWN, schoolLinkGate("jwxt.xjtu.edu.cn", true, emptyMap()))
-+        assertEquals(SchoolLinkGate.UNKNOWN, schoolLinkGate("jwxt.xjtu.edu.cn", true, mapOf("xjtu.edu.cn" to 1)))
-+        assertEquals(SchoolLinkGate.UNKNOWN, schoolLinkGate(null, true, both))
-+        assertEquals(SchoolLinkGate.UNKNOWN, schoolLinkGate("example.com", true, both))
-+        // 真去问系统：Robolectric 里读不到状态，只能 UNKNOWN，绝不能崩
-+        assertEquals(SchoolLinkGate.UNKNOWN, readSchoolLinkGate(org.robolectric.RuntimeEnvironment.getApplication(), "jwxt.xjtu.edu.cn"))
-+    }
-+}
-diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
-index a2c971d3a..0ad066bf3 100644
---- a/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
-+++ b/app/src/test/java/com/xjtu/toolbox/nav/ArticleEntryTest.kt
-@@ -56,4 +56,44 @@ class ArticleEntryTest {
-         assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_VIEW, "file:///a.html"))
-         assertNull(DeepLinkRouter.articleTarget(DeepLinkRouter.PIDAI_LINK_ALIAS, Intent.ACTION_SEND, null, listOf("只有标题")))
+@@ -46,12 +46,41 @@ class SchoolLinksTest {
+         assertEquals("https://JWXT.xjtu.edu.cn/Path?A=B#C", schoolLinkTarget("https://JWXT.xjtu.edu.cn/Path?A=B#C")?.url)
+ 
+         listOf(
+-            "http://jwxt.xjtu.edu.cn/", "https://user@jwxt.xjtu.edu.cn/", "https://user:pass@jwxt.xjtu.edu.cn/",
++            "https://user@jwxt.xjtu.edu.cn/", "https://user:pass@jwxt.xjtu.edu.cn/",
+             "https://notxjtu.edu.cn/", "https://xjtu.edu.cn.evil.com/", "https://example.com/?next=https://jwxt.xjtu.edu.cn/",
+             "javascript:alert(1)", "file:///etc/hosts", "xjtu://schedule", "data:text/html,hi", "", "   ",
+         ).forEach { assertNull(it, schoolLinkTarget(it)) }
      }
+ 
++    // ── http 学校链接也接，并升级成 https（#1056 真机反馈：选中不带协议的学校链接点「打开」，系统按 http:// 派发） ──
 +
-+    // ── 选中文字入口（ACTION_PROCESS_TEXT，#1056 起替代「用其他方式打开」承接文本） ──
-+
-+    @Test fun selectedTextWithLinkBecomesDraftReadingRequest() {
-+        val target = DeepLinkRouter.processTextTarget("推荐看看 https://mp.weixin.qq.com/s?__biz=abc&sn=xyz 这篇文章")!!
-+        assertEquals(AppRoute.Agent, target.route)
-+        assertFalse(target.autoSend)
-+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://mp.weixin.qq.com/s?__biz=abc&sn=xyz", target.prompt)
-+    }
-+
-+    @Test fun selectedTextWithSchemeLessLinkAlsoBecomesDraftReadingRequest() {
-+        // #1056 审查：选中文字里经常是没写 https:// 的裸链接，点小岱也要套用「读这篇文章」模板，不自动发送
-+        val target = DeepLinkRouter.processTextTarget("推荐看看 mp.weixin.qq.com/s?__biz=abc&sn=xyz 这篇文章")!!
-+        assertEquals(AppRoute.Agent, target.route)
-+        assertFalse(target.autoSend)
-+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://mp.weixin.qq.com/s?__biz=abc&sn=xyz", target.prompt)
-+        // 带协议的优先于裸链接
-+        val both = DeepLinkRouter.processTextTarget("先 www.bilibili.com/video/BV1xx 再 https://example.com/a 完")!!
-+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://example.com/a", both.prompt)
-+        // 裸的是纯文字 / 文件名 / 邮箱时仍原样填入，不误判成链接
-+        assertEquals("README.md 和 main.py", DeepLinkRouter.processTextTarget("README.md 和 main.py")!!.prompt)
-+        assertEquals("xjtu@mail.xjtu.edu.cn", DeepLinkRouter.processTextTarget("xjtu@mail.xjtu.edu.cn")!!.prompt)
-+        // #1056 审查：本地部分是 .org 的邮箱（help.org@xjtu.edu.cn）不能被当成裸链接 help.org
-+        assertEquals("help.org@xjtu.edu.cn", DeepLinkRouter.processTextTarget("help.org@xjtu.edu.cn")!!.prompt)
-+        // 裸链接带 ?/# 后缀时查询串与锚点保留；冷门顶级域 + 路径也认
-+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://example.com/?article=123#section", DeepLinkRouter.processTextTarget("看 example.com?article=123#section")!!.prompt)
-+        assertEquals("请阅读这篇文章，概括主要内容和要点：\nhttps://www.example.museum/article", DeepLinkRouter.processTextTarget("www.example.museum/article")!!.prompt)
-+    }
-+
-+    @Test fun selectedTextWithoutLinkIsFilledAsDraftOnly() {
-+        val target = DeepLinkRouter.processTextTarget("  明天下午三点开组会  ")!!
-+        assertEquals(AppRoute.Agent, target.route)
-+        assertFalse(target.autoSend)
-+        assertEquals("明天下午三点开组会", target.prompt)
-+        assertNull(DeepLinkRouter.processTextTarget("   "))
-+        assertNull(DeepLinkRouter.processTextTarget(null))
-+        // 超长选中文本截断，和分享材料同一个上限
-+        assertEquals(30_000, DeepLinkRouter.processTextTarget("字".repeat(40_000))!!.prompt!!.length)
-+    }
-+
- }
-diff --git a/app/src/test/java/com/xjtu/toolbox/nav/BrowserClassManifestGuardTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/BrowserClassManifestGuardTest.kt
-new file mode 100644
-index 000000000..fdf8967bf
---- /dev/null
-+++ b/app/src/test/java/com/xjtu/toolbox/nav/BrowserClassManifestGuardTest.kt
-@@ -0,0 +1,99 @@
-+package com.xjtu.toolbox.nav
-+
-+import android.content.Intent
-+import org.junit.Assert.assertEquals
-+import org.junit.Assert.assertNotNull
-+import org.junit.Assert.assertTrue
-+import org.junit.Test
-+import org.w3c.dom.Element
-+import org.w3c.dom.Node
-+import java.io.File
-+import javax.xml.parsers.DocumentBuilderFactory
-+
-+/**
-+ * 清单守卫（#1056）：整个包不能再被系统当成「浏览器类应用」。
-+ *
-+ * 背景：Android 的 `IntentFilter.handleAllWebDataURI()` 把「ACTION_VIEW + CATEGORY_BROWSABLE + http/https
-+ * 且不带 host」的过滤器视为「处理全部网页」，`AppUtils.isBrowserApp()` 据此把整个包判成浏览器候选。
-+ * 原生 Android 随后直接隐藏应用信息里的「默认打开」项，MagicOS 则把「在应用中打开支持的链接」整项置灰、
-+ * 详情页不列任何域名——于是 `MainActivity` 上声明接管的 xjtu.edu.cn 过滤器永远没法手动开启。
-+ * 编译器、lint、单测都发现不了这件事（只有真机设置页看得见），所以在这里扫源清单拦一道。
-+ */
-+class BrowserClassManifestGuardTest {
-+
-+    private val manifest: Element = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-+        .parse(File("src/main/AndroidManifest.xml"))
-+        .documentElement
-+
-+    private fun Element.children(tag: String): List<Element> =
-+        (0 until childNodes.length).map { childNodes.item(it) }
-+            .filter { it.nodeType == Node.ELEMENT_NODE && (it as Element).tagName == tag }
-+            .map { it as Element }
-+
-+    private fun Element.dataValues(attr: String): List<String> =
-+        children("data").mapNotNull { it.getAttribute(attr).takeIf(String::isNotEmpty) }
-+
-+    private fun Element.hasCategory(name: String): Boolean =
-+        children("category").any { it.getAttribute("android:name") == name }
-+
-+    private fun Element.actions(): List<String> = children("action").map { it.getAttribute("android:name") }
-+
-+    /** 清单里所有带 intent-filter 的导出组件（activity 与 activity-alias），连同它们的过滤器。 */
-+    private fun exportedFilters(): List<Pair<String, Element>> =
-+        manifest.children("application").flatMap { app ->
-+            (app.children("activity") + app.children("activity-alias"))
-+                .filter { it.getAttribute("android:exported") == "true" }
-+                .flatMap { component ->
-+                    component.children("intent-filter").map { component.getAttribute("android:name") to it }
-+                }
-+        }
-+
-+    @Test
-+    fun `没有任何导出组件声明不带 host 的 http 或 https VIEW 过滤器`() {
-+        val offenders = exportedFilters().filter { (_, filter) ->
-+            val schemes = filter.dataValues("android:scheme").map { it.lowercase() }
-+            val hosts = filter.dataValues("android:host")
-+            val web = schemes.any { it == "http" || it == "https" }
-+            web &&
-+                Intent.ACTION_VIEW in filter.actions() &&
-+                filter.hasCategory(Intent.CATEGORY_BROWSABLE) &&
-+                hosts.isEmpty()
-+        }.map { (component, _) -> component }
-+        assertTrue(
-+            "这些导出组件声明了不带 host 的 http/https VIEW+BROWSABLE 过滤器，整个包会被系统判成浏览器，" +
-+                "「打开支持的链接」将无法开启（见 AndroidManifest.xml 里 ReadWithPidai 的注释）：$offenders",
-+            offenders.isEmpty(),
++    @Test fun plainHttpSchoolLinksAreAcceptedAndUpgradedToHttps() {
++        // 保留路径 / 查询串 / 锚点，只把 scheme 换成 https
++        assertEquals(
++            "https://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top",
++            schoolLinkTarget("http://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top")?.url,
 +        )
++        assertEquals("https://xjtu.edu.cn/", schoolLinkTarget("http://xjtu.edu.cn/")?.url)
++        assertEquals("https://ywtb.xjtu.edu.cn/main.html", schoolLinkTarget("http://ywtb.xjtu.edu.cn/main.html")?.url)
++        assertEquals("https://unknown-sub.xjtu.edu.cn/whatever/path", schoolLinkTarget("http://unknown-sub.xjtu.edu.cn/whatever/path")?.url)
++        // external 入口不变
++        assertTrue(schoolLinkTarget("http://jwxt.xjtu.edu.cn/")!!.external)
++        // http 的登录中转页：先升级再还原成原始校务地址（https）
++        val relay = "http://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", "UTF-8")
++        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", schoolLinkTarget(relay)?.url)
++        // 非学校域 / 带用户信息的 http 照样拒绝；其它 scheme 一律不接
++        listOf("http://example.com/", "http://notxjtu.edu.cn/", "http://xjtu.edu.cn.evil.com/", "http://user@jwxt.xjtu.edu.cn/", "http://user:pass@jwxt.xjtu.edu.cn/", "ftp://jwxt.xjtu.edu.cn/", "javascript:alert(1)")
++            .forEach { assertNull(it, schoolLinkTarget(it)) }
++        // http 也要过授权闸门：原始域名被明确拒绝时不接
++        val rootOnly = mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 0)
++        assertNull(schoolLinkTarget("http://jwxt.xjtu.edu.cn/") { h -> schoolLinkGate(h, true, rootOnly) })
++        // 「学校链接」页输入框同样接受 http 并升级成 https
++        assertEquals(SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/cjcx?xq=1"), parseSchoolLinkInput("http://jwxt.xjtu.edu.cn/cjcx?xq=1"))
++        assertEquals(SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/"), parseSchoolLinkInput("  HTTP://JWXT.xjtu.edu.cn/  "))
++        assertEquals(SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do"),
++            parseSchoolLinkInput("http://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", "UTF-8")))
 +    }
 +
-+    @Test
-+    fun `学校域名过滤器仍带 DEFAULT、BROWSABLE 与主机白名单，且不写 autoVerify`() {
-+        val school = exportedFilters().map { it.second }.singleOrNull { filter ->
-+            "https" in filter.dataValues("android:scheme").map { it.lowercase() } && "xjtu.edu.cn" in filter.dataValues("android:host")
-+        }
-+        assertNotNull("清单里找不到 xjtu.edu.cn 的 https 过滤器", school)
-+        school!!
-+        assertEquals(listOf(Intent.ACTION_VIEW), school.actions())
-+        // 缺 CATEGORY_DEFAULT 系统不会把隐式链接交给它；BROWSABLE 是网页链接必需
-+        assertTrue(school.hasCategory(Intent.CATEGORY_DEFAULT))
-+        assertTrue(school.hasCategory(Intent.CATEGORY_BROWSABLE))
-+        assertEquals(setOf("xjtu.edu.cn", "*.xjtu.edu.cn"), school.dataValues("android:host").toSet())
-+        assertEquals(listOf("https"), school.dataValues("android:scheme").map { it.lowercase() }.distinct())
-+        // 学校不放 assetlinks.json，autoVerify 必然失败；刻意不写，靠用户手动批准
-+        assertTrue(school.getAttribute("android:autoVerify").isEmpty())
-+    }
-+
-+    @Test
-+    fun `小岱的选中文字入口用 PROCESS_TEXT 而不是通配网页的 VIEW`() {
-+        val reader = exportedFilters().filter { it.first == ".agent.ReadWithPidai" }.map { it.second }
-+        val processText = reader.singleOrNull { Intent.ACTION_PROCESS_TEXT in it.actions() }
-+        assertNotNull("小岱缺少选中文字的 PROCESS_TEXT 入口", processText)
-+        processText!!
-+        assertTrue(processText.hasCategory(Intent.CATEGORY_DEFAULT))
-+        assertEquals(listOf("text/plain"), processText.dataValues("android:mimeType"))
-+        // 分享入口仍由「小岱收纳」承接
-+        val share = exportedFilters().filter { it.first == ".agent.ShareWithPidai" }.map { it.second }
-+        assertTrue(share.any { Intent.ACTION_SEND in it.actions() })
-+        assertTrue(share.any { Intent.ACTION_SEND_MULTIPLE in it.actions() })
-+    }
-+}
+     // ── 登录中转页还原（#1056 真机反馈：微信里「在默认浏览器打开」交来的是登录页 URL） ──
+ 
+     @Test fun loginRelayChainIsUnwrappedBackToOriginalCampusDestination() {
+@@ -262,9 +291,10 @@ class SchoolLinksTest {
+             val result = parseSchoolLinkInput(input)
+             assertTrue(input, result is SchoolLinkInput.Invalid && result.message.contains("xjtu.edu.cn"))
+         }
+-        val http = parseSchoolLinkInput("http://jwxt.xjtu.edu.cn/")
+-        assertTrue(http is SchoolLinkInput.Invalid && http.message.contains("https"))
+-        listOf("javascript:alert(1)", "file:///sdcard/a.html", "jwxt.xjtu.edu.cn 教务处", "https://user@jwxt.xjtu.edu.cn/").forEach { input ->
++        // http 的学校链接已改为接受并升级成 https（见 plainHttpSchoolLinksAreAcceptedAndUpgradedToHttps）；非 http(s) 才拒绝
++        val ftp = parseSchoolLinkInput("ftp://jwxt.xjtu.edu.cn/")
++        assertTrue(ftp is SchoolLinkInput.Invalid && ftp.message.contains("http"))
++        listOf("javascript:alert(1)", "file:///sdcard/a.html", "jwxt.xjtu.edu.cn 教务处", "https://user@jwxt.xjtu.edu.cn/", "http://user@jwxt.xjtu.edu.cn/").forEach { input ->
+             assertTrue(input, parseSchoolLinkInput(input) is SchoolLinkInput.Invalid)
+         }
+     }
+diff --git a/app/src/test/java/com/xjtu/toolbox/nav/BrowserClassManifestGuardTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/BrowserClassManifestGuardTest.kt
+index fdf8967bf..5d043f7bf 100644
+--- a/app/src/test/java/com/xjtu/toolbox/nav/BrowserClassManifestGuardTest.kt
++++ b/app/src/test/java/com/xjtu/toolbox/nav/BrowserClassManifestGuardTest.kt
+@@ -78,7 +78,8 @@ class BrowserClassManifestGuardTest {
+         assertTrue(school.hasCategory(Intent.CATEGORY_DEFAULT))
+         assertTrue(school.hasCategory(Intent.CATEGORY_BROWSABLE))
+         assertEquals(setOf("xjtu.edu.cn", "*.xjtu.edu.cn"), school.dataValues("android:host").toSet())
+-        assertEquals(listOf("https"), school.dataValues("android:scheme").map { it.lowercase() }.distinct())
++        // http 与 https 都声明（选中文字点「打开」按 http 派发），但 http 不得单独存在、也不得不带 host
++        assertEquals(setOf("http", "https"), school.dataValues("android:scheme").map { it.lowercase() }.toSet())
+         // 学校不放 assetlinks.json，autoVerify 必然失败；刻意不写，靠用户手动批准
+         assertTrue(school.getAttribute("android:autoVerify").isEmpty())
+     }
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
-index 630588df4..ede26f21a 100644
+index ede26f21a..14f1e6f1d 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
-@@ -6,6 +6,7 @@ import android.net.Uri
- import com.xjtu.toolbox.MainActivity
- import org.junit.Assert.assertEquals
- import org.junit.Assert.assertFalse
-+import org.junit.Assert.assertNotNull
- import org.junit.Assert.assertNull
- import org.junit.Assert.assertTrue
- import org.junit.Test
-@@ -54,11 +55,127 @@ class ExternalEntrySecurityTest {
-                     "&body=%E7%82%B9%E5%87%BB%E9%A2%86%E5%8F%96&url=https://evil.example",
-             ),
-         )
--        val target = DeepLinkRouter.resolve(intent)!!
-+        val target = DeepLinkRouter.resolve(intent, schoolLinksApproved = true)!!
-         assertEquals(AppRoute.NoticeDetail(noticeId = "bulletin-2026"), target.route)
- 
-         // 缺少或空白 id 的深链直接拒绝
--        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?title=fake"))))
--        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?id=%20%20"))))
-+        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?title=fake")), schoolLinksApproved = true))
-+        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://notice_detail?id=%20%20")), schoolLinksApproved = true))
-+    }
-+
-+    @Test
-+    fun `系统交来的 https 学校链接原样进内置浏览器，其它一律拒绝`() {
-+        // 系统「默认打开」把学校链接交给本应用：整条原样交给内置浏览器（external），不解析路径
-+        listOf(
-+            "https://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top",
-+            "https://xjtu.edu.cn/",
-+            "https://ywtb.xjtu.edu.cn/dataService/H5/pc/index.html?code=a%2Fb#/home",
-+            "https://unknown-sub.xjtu.edu.cn/whatever/path",
-+        ).forEach { url ->
+@@ -77,9 +77,23 @@ class ExternalEntrySecurityTest {
+             assertTrue(url, (target?.route as AppRoute.Browser).external)
+             assertNull(target?.prompt)
+         }
+-        // http、非学校域、近似域名、带用户信息、非 https scheme 都不走这个入口
++        // http 学校链接也接（系统选中文字点「打开」按 http:// 派发），并升级成 https 再打开
+         listOf(
+-            "http://jwxt.xjtu.edu.cn/",
++            "http://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top" to "https://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top",
++            "http://jwxt.xjtu.edu.cn/" to "https://jwxt.xjtu.edu.cn/",
++            "http://ywtb.xjtu.edu.cn/main.html" to "https://ywtb.xjtu.edu.cn/main.html",
++            "http://unknown-sub.xjtu.edu.cn/x" to "https://unknown-sub.xjtu.edu.cn/x",
++        ).forEach { (url, expected) ->
 +            val target = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(url)), schoolLinksApproved = true)
-+            assertEquals(url, (target?.route as? AppRoute.Browser)?.url)
++            assertEquals(url, expected, (target?.route as? AppRoute.Browser)?.url)
 +            assertTrue(url, (target?.route as AppRoute.Browser).external)
-+            assertNull(target?.prompt)
 +        }
-+        // http、非学校域、近似域名、带用户信息、非 https scheme 都不走这个入口
++        // 非学校域、近似域名、带用户信息、非 http(s) scheme 都不走这个入口
 +        listOf(
-+            "http://jwxt.xjtu.edu.cn/",
-+            "https://example.com/",
-+            "https://xjtu.edu.cn.evil.com/",
-+            "https://notxjtu.edu.cn/",
-+            "https://user@jwxt.xjtu.edu.cn/",
-+            "https://user:pass@jwxt.xjtu.edu.cn/",
-+            "https://example.com/?next=https://jwxt.xjtu.edu.cn/",
-+            "javascript:alert(1)",
-+            "file:///etc/hosts",
-+        ).forEach { url ->
-+            assertNull(url, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(url)), schoolLinksApproved = true))
-+        }
-+        // xjtu:// 深链照常
-+        assertEquals(AppRoute.Schedule, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://schedule")), schoolLinksApproved = true)?.route)
-+    }
-+
-+    @Test
-+    fun `https 学校链接只认 ACTION_VIEW 且必须未被系统明确拒绝授权`() {
-+        val school = Uri.parse("https://jwxt.xjtu.edu.cn/cjcx?xqdm=1")
-+        // 系统「默认打开」派发的是 VIEW；其它 action 带 https 数据（显式拉起 MainActivity 伪造）一律不接
-+        listOf(Intent.ACTION_SEND, Intent.ACTION_MAIN, Intent.ACTION_PROCESS_TEXT, "com.example.ACTION_CUSTOM").forEach { action ->
-+            val intent = Intent(action).apply { data = school; addCategory(Intent.CATEGORY_BROWSABLE) }
-+            // 即使系统授权闸门放行（true），非 VIEW 的 https Intent 也不接
-+            assertNull(action, DeepLinkRouter.resolve(intent, schoolLinksApproved = true))
-+        }
-+        // 未获用户批准（或后来关掉了「打开支持的链接」）：哪怕 action 是 VIEW 也不接
-+        val view = Intent(Intent.ACTION_VIEW, school)
-+        assertNull(DeepLinkRouter.resolve(view, schoolLinksApproved = false))
-+        // 已批准 / 读不到状态时放行
-+        assertNotNull(DeepLinkRouter.resolve(view, schoolLinksApproved = true))
-+        // Robolectric 里读不到系统授权状态（UNKNOWN）→ 不拦，与 MainActivity 的闸门口径一致
-+        assertEquals(AppRoute.Browser("https://jwxt.xjtu.edu.cn/cjcx?xqdm=1", external = true), DeepLinkRouter.resolve(view, schoolLinksApproved = true)?.route)
-+        // 闸门只针对 https 学校链接：xjtu:// 与选中文字入口不受影响
-+        assertEquals(AppRoute.Schedule, DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse("xjtu://schedule")), schoolLinksApproved = false)?.route)
-+        val processText = Intent(Intent.ACTION_PROCESS_TEXT).apply {
-+            component = android.content.ComponentName("com.xjtu.toolbox", DeepLinkRouter.PIDAI_LINK_ALIAS)
-+            type = "text/plain"
-+            putExtra(Intent.EXTRA_PROCESS_TEXT, "明天开会")
-+        }
-+        assertEquals("明天开会", DeepLinkRouter.resolve(processText, schoolLinksApproved = false)?.prompt)
-+    }
-+
-+    @Test
-+    fun `登录中转链接还原后的目标域名也走同一个授权闸门`() {
-+        val relay = Uri.parse("https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", "UTF-8"))
-+        val view = Intent(Intent.ACTION_VIEW, relay)
-+        // 只批了通配子域、根域被明确拒绝：原始 login 子域放行，还原目标 jwxt 仍是通配批准的子域 → 还原后打开
-+        val wildcardOnly = mapOf("xjtu.edu.cn" to 0, "*.xjtu.edu.cn" to 1)
-+        val subGate = { host: String? -> com.xjtu.toolbox.browser.schoolLinkGate(host, true, wildcardOnly) }
-+        val opened = DeepLinkRouter.resolve(view, subGate)!!.route as AppRoute.Browser
-+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", opened.url)
-+        assertTrue(opened.external)
-+        // 原始链接所在子域已获准、但还原目标是根域且根域被明确拒绝：不还原，按原 URL 打开（不借还原换到未批准的根域）
-+        val toRoot = Uri.parse("https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://xjtu.edu.cn/portal", "UTF-8"))
-+        val kept = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, toRoot), subGate)!!.route as AppRoute.Browser
-+        assertEquals(toRoot.toString(), kept.url)
-+        // 原始链接所在域名本身被明确拒绝：整个不接（连还原都不做）
-+        assertNull(DeepLinkRouter.resolve(view) { _: String? -> com.xjtu.toolbox.browser.SchoolLinkGate.NOT_APPROVED })
-+        // 读不到状态：不拦，照常还原
-+        val unknown = DeepLinkRouter.resolve(view) { _: String? -> com.xjtu.toolbox.browser.SchoolLinkGate.UNKNOWN }!!.route as AppRoute.Browser
-+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", unknown.url)
-+        // #1056 审查：原始主机必须按规范化后的形式查闸门。只批根域、没批通配时，ACTION_VIEW 进来的 ASCII 与
-+        // 全角句点（U+3002）写法都要被拒——以前拿 Uri.host 原始串查，全角写法对不上系统里的键会得到 UNKNOWN 放行
-+        val rootOnly = mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 0)
-+        val rootGate = { host: String? -> com.xjtu.toolbox.browser.schoolLinkGate(host, true, rootOnly) }
-+        val ascii = "https://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://xjtu.edu.cn/portal", "UTF-8")
-+        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(ascii)), rootGate))
-+        val fullwidth = ascii.replaceFirst("login.xjtu.edu.cn", "login\u3002xjtu.edu.cn")
-+        assertNull(DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(fullwidth)), rootGate))
-+        // 通配已批时全角写法照常还原并打开（闸门按规范化后的主机放行；还原结果取自原始字符串，不含一次性票据）。
-+        // 注意：Android 的 Uri.parse 对全角句点不做 IDN 规范化，而 okhttp 的 HttpUrl 会把 login。xjtu.edu.cn 规范成
-+        // login.xjtu.edu.cn 并保留全角原貌输出——所以这里只断言「不是原始登录页、指向原校务地址」，不锁死主机拼写。
-+        val wildcardGate = { host: String? -> com.xjtu.toolbox.browser.schoolLinkGate(host, true, wildcardOnly) }
-+        val fwOpened = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(fullwidth)), wildcardGate)!!.route as AppRoute.Browser
-+        assertTrue(fwOpened.external)
-+        assertTrue(fwOpened.url, fwOpened.url.contains("xjtu.edu.cn"))
-+    }
-+
-+    @Test
-+    fun `选中文字点小岱走 PROCESS_TEXT 入口，只准备草稿不自动发送`() {
-+        fun processText(text: String) = Intent(Intent.ACTION_PROCESS_TEXT).apply {
-+            component = android.content.ComponentName("com.xjtu.toolbox", DeepLinkRouter.PIDAI_LINK_ALIAS)
-+            type = "text/plain"
-+            putExtra(Intent.EXTRA_PROCESS_TEXT, text)
-+            putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
-+        }
-+        // 选中的是带链接的文字：按「读这篇文章」准备草稿
-+        val link = DeepLinkRouter.resolve(processText("推荐看看 https://mp.weixin.qq.com/s/abc 这篇文章"), schoolLinksApproved = true)!!
-+        assertEquals(AppRoute.Agent, link.route)
-+        assertFalse(link.autoSend)
-+        assertTrue(link.prompt!!.endsWith("https://mp.weixin.qq.com/s/abc"))
-+        // 选中的是普通文字：原样填进输入框，等用户自己补问题
-+        val plain = DeepLinkRouter.resolve(processText("明天下午三点开组会"), schoolLinksApproved = true)!!
-+        assertEquals(AppRoute.Agent, plain.route)
-+        assertFalse(plain.autoSend)
-+        assertEquals("明天下午三点开组会", plain.prompt)
-+        // 空选中内容不产生草稿
-+        assertNull(DeepLinkRouter.resolve(processText("   "), schoolLinksApproved = true))
-     }
- }
++            "http://example.com/",
++            "http://notxjtu.edu.cn/",
++            "http://xjtu.edu.cn.evil.com/",
++            "http://user@jwxt.xjtu.edu.cn/",
+             "https://example.com/",
+             "https://xjtu.edu.cn.evil.com/",
+             "https://notxjtu.edu.cn/",
 diff --git a/app/src/test/java/com/xjtu/toolbox/plugin/MarketIndexParserTest.kt b/app/src/test/java/com/xjtu/toolbox/plugin/MarketIndexParserTest.kt
 index f9d753b5b..58367e4e0 100644
 --- a/app/src/test/java/com/xjtu/toolbox/plugin/MarketIndexParserTest.kt
@@ -4676,19 +2122,6 @@ index dc088715b..9dc66a242 100644
  
  /** 打包机是不是 Windows：jpackage 不能交叉构建，安装包与 app-image 都在本机系统上产出。 */
  val isWindowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
-diff --git a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt
-index 478e4d739..aa88a3630 100644
---- a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt
-+++ b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt
-@@ -1000,6 +1000,8 @@ private fun DesktopMiscPage(
- 
-         // 官方服务的屏在 :app：免密靠内置浏览器注入统一认证的 TGC，桌面端没有这一套。
-         AppRoute.OfficialServices -> NotPortedScreen(onNavigate)
-+        // 学校链接（#1056）是 Android 专属：域名接管靠清单声明与系统「打开支持的链接」，桌面端没有这一套。
-+        AppRoute.SchoolLinks -> NotPortedScreen(onNavigate)
- 
-         // 插件系统整块在 :app：dex 加载、内置浏览器、本机文件与通知都是安卓专属，桌面端没有这一套。
-         AppRoute.Plugins -> NotPortedScreen(onNavigate)
 diff --git a/docs/plugins.md b/docs/plugins.md
 index 7984aa349..d0819c0e0 100644
 --- a/docs/plugins.md
@@ -4713,19 +2146,6 @@ index 7984aa349..d0819c0e0 100644
  ---
  
  ## 安全模型
-diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt
-index da263c7c9..cf5456deb 100644
---- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt
-+++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt
-@@ -20,7 +20,7 @@ val APP_GUIDE: String by lazy {
-         append("- 小岱支持多会话、图片提问、工具结果卡片、记忆偏好；内置工具能否执行以本端实际提供的工具清单为准。\n")
-         append("- 反馈与建议：首页「社区」（基于 GitHub Discussions，发帖需登录 GitHub，找不到可全局搜索）或 GitHub https://github.com/xjtu-dzhz/dzhz 提 Issue。App 由交大学生维护、开源公益，开发者会看反馈但不保证排期。\n")
-         append("- 对话标题：首条消息发出后自动起名；聊着聊着话题明显换了，小岱会自己改标题；用户在侧栏手动改过名的不再自动改；用户也可以直接让小岱改（rename_conversation）。\n")
--        append("- Android 阅读文章和图片：在微信等应用的「使用其他方式打开」或系统「分享」中选择「小岱」，自动新开对话阅读链接或识别图片，每次最多 4 张图片。\n")
-+        append("- Android 阅读文章和图片：在微信等应用的「分享」里选「小岱收纳」，链接、文字和图片先收进分享材料，预览确认后发给小岱；在任意应用里选中文字后点「小岱」，选中的是网页链接会直接准备阅读草稿，否则把文字填进输入框；在相册里选「使用其他方式打开 → 小岱」可直接识别图片，每次最多 4 张图片。\n")
-         append("- 日程页支持手动添加、编辑和删除自建日程，也可让小岱按明确要求添加；有截止时间、不占时段的事项记进「消息 → 待办」（收纳页右上角 ＋ 手建，可挑颜色、标重要程度）。\n")
-         append("- 我的：账号管理（切换或添加账号）、下载管理（课件和回放），右上角是扫一扫。在读证明、学籍证明、学信网材料在首页「证明材料」里，学业进度、成绩单也在首页。我的 → 设置：外观（主题、首页内容、底栏）、通用（连接模式、课表来源等）、通知与提醒（Android）、小岱、关于（更新日志、清除缓存、崩溃上报、导出/导入数据存档）。校园账号凭据保存在本机；对话和工具结果会发给用户配置的模型服务，MCP 调用会把确认的参数发给对应服务。\n")
-         append("功能目录（名称：说明）：\n")
 diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/DiscussionsScreen.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/DiscussionsScreen.kt
 index ea5384c7d..beab97ea7 100644
 --- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/DiscussionsScreen.kt
@@ -4748,30 +2168,6 @@ index ea5384c7d..beab97ea7 100644
                  )
                  TextField(
                      value = state.title,
-diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardTint.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardTint.kt
-index eb46ed680..0b0b67647 100644
---- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardTint.kt
-+++ b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardTint.kt
-@@ -87,6 +87,7 @@ private val VIVID_PALETTE: Map<String, VividPair> = mapOf(
-     AppRoute.Agent.id to VividPair(Color(0xFF7C3AED), Color(0xFFA78BFA), Color(0xFF6D28D9)),
-     AppRoute.Community.id to VividPair(Color(0xFFCA8A04), Color(0xFFFACC15), Color(0xFFA16207)),
-     AppRoute.WebVpnConverter.id to VividPair(Color(0xFF64748B), Color(0xFF94A3B8), Color(0xFF475569)),
-+    AppRoute.SchoolLinks.id to VividPair(Color(0xFF0EA5E9), Color(0xFF38BDF8), Color(0xFF0369A1)),
-     AppRoute.Match.id to VividPair(Color(0xFFDB2777), Color(0xFFF9A8D4), Color(0xFF9D174D)),
-     AppRoute.Games.id to VividPair(Color(0xFFFF5722), Color(0xFFFF8A65), Color(0xFFD84315)),
-     AppRoute.GameXiangqi.id to VividPair(Color(0xFFDC2626), Color(0xFFF87171), Color(0xFFB91C1C)),
-diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeIcons.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeIcons.kt
-index 7bb4d59bc..abedcfd3d 100644
---- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeIcons.kt
-+++ b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeIcons.kt
-@@ -150,6 +150,7 @@ object HomeIcons {
-         AppRoute.DegreeProgress -> Icons.Default.Timeline
-         AppRoute.WebVpnConverter -> Icons.Default.VpnKey
-         AppServices.XJTU_LINKS -> Icons.Default.TravelExplore
-+        AppRoute.SchoolLinks -> Icons.Outlined.Language
-         AppRoute.Agent -> Icons.Default.SmartToy
-         AppRoute.Community -> Icons.Default.Forum
-         AppRoute.Games -> Icons.Default.SportsEsports
 diff --git a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/Eula.kt b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/Eula.kt
 index c273fb20f..c4fb896d7 100644
 --- a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/Eula.kt
@@ -4824,53 +2220,6 @@ index 4c05931e2..5dd3527f8 100644
  const val OTHER_CHOICE = "其他"
  
  /**
-diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt
-index aff379b8d..993e97a11 100644
---- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt
-+++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt
-@@ -3,6 +3,7 @@ package com.xjtu.toolbox.ui.components
- import top.yukonga.miuix.kmp.theme.MiuixTheme
- import top.yukonga.miuix.kmp.basic.Button
- import top.yukonga.miuix.kmp.basic.ButtonDefaults
-+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
- import top.yukonga.miuix.kmp.basic.Text
- import top.yukonga.miuix.kmp.basic.Icon
- 
-@@ -77,13 +78,18 @@ fun LoadingState(
- 
- /**
-  * 统一错误状态组件（带重试按钮）
-+ *
-+ * @param retrying 为 true 时重试按钮换成加载圈且不可再点（重试已发出、结果还没回来），
-+ *   让调用方可以直接用 [retrying] 当「错误页仍然盖着」的依据——错误页在重试期间不撤，
-+ *   后面的 WebView 就不会在重载开始时先露出它自己的空白/原生错误页再被盖回去（#1056 审查）。
-  */
- @Composable
- fun ErrorState(
-     message: String,
-     onRetry: (() -> Unit)? = null,
-     modifier: Modifier = Modifier,
--    icon: ImageVector = Icons.Outlined.ErrorOutline
-+    icon: ImageVector = Icons.Outlined.ErrorOutline,
-+    retrying: Boolean = false,
- ) {
-     Box(
-         modifier = modifier
-@@ -109,8 +115,12 @@ fun ErrorState(
-             )
-             if (onRetry != null) {
-                 Spacer(Modifier.height(16.dp))
--                Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
--                    Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-+                if (retrying) {
-+                    CircularProgressIndicator(size = 24.dp, strokeWidth = 2.dp)
-+                } else {
-+                    Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
-+                        Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-+                    }
-                 }
-             }
-         }
 diff --git a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/community/GithubDiscussions.kt b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/community/GithubDiscussions.kt
 index df68c7f2f..57cb2fb39 100644
 --- a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/community/GithubDiscussions.kt
@@ -4948,163 +2297,3 @@ index 79e9af628..9366fd798 100644
 +        assertEquals("写好的", bodyForCategory(general, "写好的"))
      }
  }
-diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
-index d3626e774..066d7af90 100644
---- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
-+++ b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
-@@ -132,6 +132,13 @@ object AppServices {
-                 "校内服务：学校标为校内的服务，在校外自动经 WebVPN 打开",
-             )),
-         AppService(AppRoute.Agent, "小岱", "校园 AI 助手", ServiceCategory.TOOL, listOf("问小岱", "屁岱", "ai", "助手")),
-+        // #1056：独立功能页（不是设置里的一行）——粘贴学校链接直接开，并引导把本应用设为学校网址的默认打开方式
-+        AppService(AppRoute.SchoolLinks, "学校链接", "让学校网址默认用岱宗盒子打开", ServiceCategory.TOOL,
-+            listOf("默认打开", "默认打开学校链接", "学校域名", "域名接管", "打开支持的链接", "school_links", "domain"),
-+            features = listOf(
-+                "打开学校链接：粘贴或输入 xjtu.edu.cn 的网址，直接交给内置浏览器打开并带上登录态",
-+                "设为默认打开方式：查看系统是否已允许本应用打开学校链接，一键跳到系统设置",
-+            )),
-         AppService(AppRoute.Community, "社区", "提建议、报问题", ServiceCategory.TOOL, listOf("社区讨论", "讨论", "论坛", "交流", "建议", "github")),
-         AppService(AppRoute.Feedback, "反馈中心", "报问题、提建议、看回复、参与投票", ServiceCategory.TOOL, listOf("反馈", "建议", "投票", "bug", "issue", "闪退"), showOnHome = false),
- 
-diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
-index 44690ec0d..abc513bc9 100644
---- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
-+++ b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
-@@ -170,10 +170,21 @@ sealed interface AppRoute : NavKey {
-         override val id get() = "iclassface"
-         override val loginType get() = LoginType.ICLASSFACE
-     }
--    /** [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。 */
--    @Serializable data class Browser(val url: String = "", val then: String = "") : AppRoute {
--        override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}")
--        override val loginType get() = LoginType.DZPZ.takeIf { url.startsWith("https://dzpz.xjtu.edu.cn/") }
-+    /**
-+     * [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。
-+     *
-+     * [external]：由系统「默认打开」或「学校链接」页粘贴交进来的学校网址（#1056）。这类入口只做一件事——
-+     * 直接交给 WebView 加载，不先等电子凭证平台的登录门禁（dzpz 的网页自己会走统一认证）；登录态照常按
-+     * 学校域名白名单注入。应用内自己的入口（证明材料里的 dzpz 项等）保持 `false`，行为不变。
-+     */
-+    @Serializable data class Browser(
-+        val url: String = "",
-+        val then: String = "",
-+        val external: Boolean = false,
-+    ) : AppRoute {
-+        override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}") +
-+            (if (external) "&external=1" else "")
-+        override val loginType get() = LoginType.DZPZ.takeIf { !external && url.startsWith("https://dzpz.xjtu.edu.cn/") }
-     }
-     /**
-      * 插件自己的一级公开页（`page` 空串 = 清单里的第一页）。
-@@ -271,6 +282,13 @@ sealed interface AppRoute : NavKey {
-         override val loginType get() = LoginType.YWTB
-     }
- 
-+    /**
-+     * 学校链接（#1056，`:app` 安卓专属）：把 xjtu.edu.cn 的网址交给内置浏览器打开，并引导用户把本应用
-+     * 设为学校链接的默认打开方式。不是设置页里的一行，是一个独立功能页：顶部一个输入框（粘贴链接直接开），
-+     * 其余篇幅讲清系统「打开支持的链接」怎么开、各厂商入口差异和域名被其他应用占用时怎么办。
-+     */
-+    @Serializable data object SchoolLinks : AppRoute { override val id get() = "school_links" }
-+
-     // ── 小游戏：各游戏单独一条路由，全局搜索能直达 ──
-     @Serializable data object Games : AppRoute { override val id get() = "games" }
-     @Serializable data object Game2048 : AppRoute { override val id get() = "game_2048" }
-@@ -294,7 +312,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
-     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
-     AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
-     AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,
--    AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
-+    AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.SchoolLinks, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
-     AppRoute.GameBlocks, AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi, AppRoute.Match,
-     AppRoute.Tips,
- ).associateBy { it.id }
-@@ -318,7 +336,7 @@ fun appRouteOf(id: String): AppRoute? {
-             val activityId = param("activityId")?.toIntOrNull()?.takeIf { it > 0 }
-             AppRoute.Lms(courseId, activityId)
-         }
--        path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty())
-+        path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty(), external = param("external") == "1")
-         path == "plugins" -> AppRoute.Plugins
-         path.startsWith("plugin-web/") -> path.removePrefix("plugin-web/")
-             .takeIf { it.isNotBlank() }
-diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/tips/Tips.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/tips/Tips.kt
-index 8a5ba8ebb..672e03b3e 100644
---- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/tips/Tips.kt
-+++ b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/tips/Tips.kt
-@@ -47,7 +47,7 @@ object Tips {
-             "长按顶部卡片可以换配色和流动速度，背景有液体、森林、像素、纯色，也能用自己的图片。",
-             newcomer = true),
-         Tip("pidai-share", TipKind.FEATURE, "文章和图片，交给小岱读",
--            "在微信、浏览器或相册里选「使用其他方式打开 → 小岱」或「分享 → 小岱收纳」，会新开对话阅读链接或识别图片，每次最多 4 张。",
-+            "在微信、浏览器或相册里选「分享 → 小岱收纳」，链接、文字和图片会先收进分享材料，确认后发给小岱；在相册里选「使用其他方式打开 → 小岱」可直接识别图片；在任意应用里选中文字后点「小岱」，能读选中的链接或把文字填进输入框。每次最多 4 张图片。",
-             newcomer = true, androidOnly = true),
-         Tip("widgets", TipKind.FEATURE, "不打开 App 也能看日程和待办",
-             "长按桌面空白处添加小组件：日程、校园卡余额、教务通知、待办，还有智能卡片——课前显示这节课和考勤入口，饭点显示余额和付款码。",
-@@ -92,6 +92,9 @@ object Tips {
-             "「匹配交友」比对课表，找共同空闲一起自习，也能扫码匹配。", AppRoute.Match),
-         Tip("submit-homework", TipKind.FEATURE, "作业在哪交",
-             "在「思源」的作业详情里点「去提交作业」，会打开学堂官方的提交页。", AppRoute.Lms()),
-+        Tip("school-links", TipKind.FEATURE, "学校网址，默认用岱宗盒子打开",
-+            "「学校链接」里可以把自己设为 xjtu.edu.cn 网址的默认打开方式：开启后点学校链接直接在内置浏览器里打开，已登录的服务不用再输密码；也可以把链接粘贴到那一页打开。",
-+            AppRoute.SchoolLinks, androidOnly = true),
-         Tip("data-archive", TipKind.FEATURE, "换手机前导出数据",
-             "「我的 → 设置 → 关于」里可以导出数据存档，到新手机上导入。", AppRoute.Settings),
- 
-diff --git a/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt b/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt
-index b8cdcc1ad..cda38b8eb 100644
---- a/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt
-+++ b/shared/navigation/src/commonTest/kotlin/com/xjtu/toolbox/nav/AppRouteTest.kt
-@@ -1,7 +1,9 @@
- package com.xjtu.toolbox.nav
- 
- import kotlin.test.assertEquals
-+import kotlin.test.assertNotEquals
- import kotlin.test.assertNull
-+import kotlin.test.assertTrue
- import kotlin.test.Test
- 
- /**
-@@ -29,11 +31,29 @@ class AppRouteTest {
- 
-     @Test
-     fun `无参数路由来回一致`() {
--        listOf(AppRoute.Main, AppRoute.Settings, AppRoute.Jiaocai1, AppRoute.Match, AppRoute.Game2048, AppRoute.QrScan, AppRoute.OfficialServices).forEach { route ->
-+        listOf(AppRoute.Main, AppRoute.Settings, AppRoute.Jiaocai1, AppRoute.Match, AppRoute.Game2048, AppRoute.QrScan, AppRoute.OfficialServices, AppRoute.SchoolLinks).forEach { route ->
-             assertEquals(route, appRouteOf(route.id))
-         }
-     }
- 
-+    /** 学校链接入口（#1056）：external 随路由字符串来回，且不走 dzpz 的登录门禁。 */
-+    @Test
-+    fun `学校链接浏览器路由保留 external 标记`() {
-+        val url = "https://jwxt.xjtu.edu.cn/cjcx?xq=2025-2026-1#top"
-+        val external = AppRoute.Browser(url, external = true)
-+        assertEquals(external, appRouteOf(external.id))
-+        assertTrue(external.id.contains("&external=1"))
-+        assertNotEquals(external.id, AppRoute.Browser(url).id)
-+        // 旧的 browser?url=… 字符串解析出来仍是应用内入口（external = false）
-+        assertEquals(AppRoute.Browser(url, external = false), appRouteOf(AppRoute.Browser(url).id))
-+        // 外部学校链接即使落在电子凭证平台也不先等 dzpz 登录门禁；应用内入口照旧
-+        assertNull(AppRoute.Browser("https://dzpz.xjtu.edu.cn/", external = true).loginType)
-+        assertEquals(com.xjtu.toolbox.auth.LoginType.DZPZ, AppRoute.Browser("https://dzpz.xjtu.edu.cn/").loginType)
-+        // 服务目录里有「学校链接」独立入口（不是设置页里的一行）
-+        val service = com.xjtu.toolbox.home.AppServices.all.firstOrNull { it.route == AppRoute.SchoolLinks }
-+        assertTrue(service != null && service.showOnHome)
-+    }
-+
-     @Test
-     fun `社区帖子编号来回一致`() {
-         assertEquals(AppRoute.CommunityPost(42), appRouteOf(AppRoute.CommunityPost(42).id))
-diff --git a/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebSupport.kt b/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebSupport.kt
-index 720a18d40..5f62acf01 100644
---- a/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebSupport.kt
-+++ b/web/src/wasmJsMain/kotlin/com/xjtu/toolbox/web/WebSupport.kt
-@@ -24,6 +24,7 @@ import kotlin.reflect.KClass
-  * - `SsActivity`：活动报名的屏与智慧社区登录都在 `:app`（安卓专属），本端没有对应屏，落 `NotPortedScreen`；
-  * - `TermReport`：学期总结在 `:app` 里按本机数据现算（课表、成绩、校园卡、小游戏时长），本端没有这些本地数据，也没有这一屏。
-  * - `OfficialServices`：官方服务页在 `:app`（安卓专属），靠内置浏览器注入统一认证的 TGC 免密，本端没有对应屏，落 `NotPortedScreen`；
-+ * - `SchoolLinks`：学校链接（#1056）是 Android 专属——让系统把 `xjtu.edu.cn` 的链接交给本应用，靠的是安卓清单里的域名声明与系统「打开支持的链接」，本端没有对应屏，落 `NotPortedScreen`；
-  * - `Plugins` / `PluginDetail` / `PluginTools` / `PluginWeb` / `Plugin`：插件系统整块在 `:app`——
-  *   dex 加载、内置浏览器、本机文件与通知都是安卓专属能力，本端没有插件运行时，这几条一律落 `NotPortedScreen`。
-  */
