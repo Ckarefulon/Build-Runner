@@ -388,12 +388,14 @@ jobs:
       # expire after 7 days unused, and vanish when anyone clears caches. Each
       # eviction silently changes the signing identity.
       #
-      # So the keystore lives IN THIS REPOSITORY (`android/debug.keystore`) and is
-      # copied into place every run. It is not a secret: the Android debug key is
-      # a well-known SDK artifact (storepass/keypass `android`). What matters is
-      # only that it never changes.
-      # Cache kept ONLY as a fallback for repositories that have not checked in
-      # `android/debug.keystore` yet; the repository copy always wins.
+      # So the keystore lives IN THE ENGINE REPOSITORY (`android/debug.keystore`)
+      # and is fetched into place every run. It is not a secret: the Android debug
+      # key is a well-known SDK artifact (storepass/keypass `android`). What
+      # matters is only that it never changes.
+      #
+      # This workflow only checks out the TARGET repo, so the engine's copy is
+      # NOT at $GITHUB_WORKSPACE/android/debug.keystore — it is fetched from
+      # raw.githubusercontent.com. The cache is only a fallback.
       - name: Restore Android debug keystore
         id: androidkey
         if: ${{ true }}
@@ -412,13 +414,19 @@ jobs:
           set +o pipefail
           mkdir -p "$HOME/.android"
           target="$HOME/.android/debug.keystore"
+          engine_ks="https://raw.githubusercontent.com/${{ github.repository }}/main/android/debug.keystore"
 
-          if [ -f "$GITHUB_WORKSPACE/android/debug.keystore" ]; then
-            # Durable source of truth: the checked-in keystore always wins, so
-            # losing the cache can never change the signing identity.
+          if curl -fsSL --retry 3 --retry-delay 2 "$engine_ks" -o /tmp/engine-debug.keystore \
+             && [ -s /tmp/engine-debug.keystore ]; then
+            # Durable source of truth: the engine's checked-in keystore always
+            # wins, so losing the cache can never change the signing identity.
+            cp -f /tmp/engine-debug.keystore "$target"
+            chmod 600 "$target" 2>/dev/null
+            echo "已安装引擎仓库内的固定 debug.keystore"
+          elif [ -f "$GITHUB_WORKSPACE/android/debug.keystore" ]; then
             cp -f "$GITHUB_WORKSPACE/android/debug.keystore" "$target"
             chmod 600 "$target" 2>/dev/null
-            echo "已安装仓库内的固定 debug.keystore"
+            echo "已安装目标仓库内的 debug.keystore"
           elif [ -f "$target" ]; then
             echo "使用缓存中的 debug.keystore"
           elif command -v keytool >/dev/null 2>&1; then
@@ -439,9 +447,15 @@ jobs:
             keytool -list -keystore "$target" -storepass android 2>/dev/null \
               | grep -i "SHA-256\|SHA1" | head -1
           fi
-          exit 0
-            fi
-          fi
+
+          # AGP 9 reads the default debug keystore from AndroidLocationsProvider,
+          # which prefers $XDG_CONFIG_HOME/.android over ~/.android whenever that
+          # directory already exists. Hosted ubuntu-26.04 sets XDG_CONFIG_HOME
+          # and the setup step creates ~/.config/.android — so without pinning
+          # ANDROID_USER_HOME, AGP ignores the keystore above and silently
+          # generates a fresh random key on every build. Pin it for every later
+          # step (Run command / Build / Serve commands).
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
           exit 0
 
       # Toolchain probe used to take 29s — longer than the build itself — because
