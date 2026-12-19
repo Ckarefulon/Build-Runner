@@ -212,6 +212,14 @@ jobs:
             fi
           done
           [ -f "$HOME/.android/debug.keystore" ] || echo "::warning::没有固定 keystore，签名可能在每次会话间变化"
+          # AGP 9 reads the default debug keystore from AndroidLocationsProvider,
+          # which prefers $XDG_CONFIG_HOME/.android over ~/.android whenever that
+          # directory already exists. Hosted ubuntu-26.04 sets XDG_CONFIG_HOME
+          # and setup/emulator steps create ~/.config/.android — so without
+          # pinning ANDROID_USER_HOME, AGP ignores the keystore installed above
+          # and silently generates a fresh random key on every build. Pin it for
+          # every later step (emulator, Gradle tuning, Serve commands).
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
           exit 0
 
       # Boot an Android emulator, so the agent can install and exercise the app
