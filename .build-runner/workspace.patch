@@ -1,3 +1,322 @@
+diff --git a/.github/DISCUSSION_TEMPLATE/announcements.yml b/.github/DISCUSSION_TEMPLATE/announcements.yml
+new file mode 100644
+index 000000000..075eb4b03
+--- /dev/null
++++ b/.github/DISCUSSION_TEMPLATE/announcements.yml
+@@ -0,0 +1,73 @@
++# 公告分类（slug 必须是 announcements，文件名跟 slug 走；GitHub 不认中文 slug）的发帖表单。帖子标题 = 公告标题；发出、编辑、关闭后由 .github/workflows/announce.yml
++# 同步进 App 的公告（bulletin.json → announce 分支）。之后直接改帖子正文也行，保留「### 小标题」结构即可。
++# 不写 title：GitHub 不接受空字符串，填了又会成为标题前缀进到 App 里。
++body:
++  - type: markdown
++    attributes:
++      value: |
++        发出后几分钟内进 App。**改帖子 = 改公告；关帖 = 删除（投票也一样，要提前结束投票就改截止时间）**。
++        填了「投票选项」就是投票：票写进反馈后端，App 里实时显示结果，讨论区不公布票数。机器人会在帖子里回复解析结果。
++  - type: dropdown
++    id: level
++    attributes:
++      label: 等级
++      description: 普通 / 提醒在首页公告条；重要、强制更新会弹窗
++      options:
++        - 普通
++        - 提醒
++        - 更新
++        - 重要
++        - 强制更新
++      default: 0
++    validations:
++      required: true
++  - type: textarea
++    id: body
++    attributes:
++      label: 正文
++      description: App 支持 Markdown 排版，例如标题、列表、强调和链接
++    validations:
++      required: true
++  - type: input
++    id: url
++    attributes:
++      label: 链接
++      description: 可不填；点公告打开的地址
++  - type: input
++    id: starts
++    attributes:
++      label: 开始时间
++      description: 可不填（立即生效）。格式 2026-12-01 或 2026-12-01 08:00，北京时间
++  - type: input
++    id: ends
++    attributes:
++      label: 截止时间
++      description: 可不填（一直显示）。投票不填默认 7 天后 23:59
++  - type: input
++    id: min_version
++    attributes:
++      label: 最低版本
++      description: 可不填；低于这个版本的不显示，如 6.0.2
++  - type: input
++    id: max_version
++    attributes:
++      label: 最高版本
++      description: 可不填；高于这个版本的不显示
++  - type: input
++    id: force_below
++    attributes:
++      label: 低于此版本强制更新
++      description: 可不填；只对「更新」等级有意义
++  - type: textarea
++    id: options
++    attributes:
++      label: 投票选项
++      description: 可不填。每行一个，2～10 个；写一行「其他」= 附一个自己填的框
++  - type: checkboxes
++    id: flags
++    attributes:
++      label: 设置
++      options:
++        - label: 投票可多选
++        - label: 必须点确认才能关掉
++        - label: 启动时拦住不让用（慎用）
+diff --git a/.github/ISSUE_TEMPLATE/announce.yml b/.github/ISSUE_TEMPLATE/announce.yml
+new file mode 100644
+index 000000000..fbd35a137
+--- /dev/null
++++ b/.github/ISSUE_TEMPLATE/announce.yml
+@@ -0,0 +1,55 @@
++# 维护者：核实后在网页上「转为讨论」放进 Announcements 分类即可发布（announce.py 按最后一项「### 正文」取内容，
++# 标题开头的「[系统]」自动去掉）。正文空着会被机器人回执拦下，补上再保存；恢复了就关帖撤下。
++name: 校园系统状态
++description: 学校某系统挂了、在维护、已恢复——热心同学用来通知大家，不是报盒子自己的 Bug
++title: "[系统] "
++body:
++  - type: markdown
++    attributes:
++      value: |
++        盒子能连上，但学校那边异常时，用这一张表。维护者核实后会把它转成应用内公告。
++
++        盒子闪退、页面错乱请走「缺陷反馈」。不要贴密码、验证码、Cookie、完整学号。
++  - type: dropdown
++    id: system
++    attributes:
++      label: 哪个系统
++      options:
++        - 统一认证 / CAS / 扫码登录
++        - WebVPN / 校外访问
++        - 教务（课表、成绩、考试、评教）
++        - 校园卡 / 消费
++        - 图书馆
++        - 思源学堂
++        - 电费 / 水控
++        - 其它（下面写清）
++    validations:
++      required: true
++  - type: dropdown
++    id: status
++    attributes:
++      label: 现在怎样
++      options:
++        - 打不开 / 一直转圈 / 报错
++        - 学校公告维护中
++        - 部分功能不行（请在下面写清）
++        - 已经恢复，可以撤提示了
++    validations:
++      required: true
++  - type: textarea
++    id: evidence
++    attributes:
++      label: 你怎么确认的
++      description: 大致时间、校内还是校外、网页和盒子是否一样。有官方维护通知可以贴链接，不要贴自己的登录过程。
++      placeholder: |
++        例如：今晚 18:30 起校外 WebVPN 进教务 502，校内网页同样进不去
++        例如：信息化通知说统一认证今晚检修到 22:00
++    validations:
++      required: true
++  - type: textarea
++    id: suggest
++    attributes:
++      # 标题必须就叫「正文」：转为讨论后公告脚本按「### 正文」取这一段显示在 App 里
++      label: 正文
++      description: 希望大家在盒子里看到的话（可选）。一两句人话即可，文案和维护者一起定；没有就空着。
++      placeholder: 例如：统一认证今晚检修到 22:00，期间登录不了，之后再试
+diff --git a/.github/pull_request_template.md b/.github/pull_request_template.md
+index 8dfc4d735..a2092c132 100644
+--- a/.github/pull_request_template.md
++++ b/.github/pull_request_template.md
+@@ -18,4 +18,4 @@
+ 
+ - [ ] 不含密钥、账号材料、HAR、带学号的导出文件
+ - [ ] 用户可见文案已核对，没有半截调试字
+-- [ ] 应用内公告与投票由管理后台 `admin.dzhz.top/announcements` 维护，不要在仓库里手改 `announce` 分支的生成文件
++- [ ] 若只报学校系统状态：不必提 PR，开一个「校园系统状态」Issue 即可（公告由维护者在讨论区「通知公告」分类发帖生成）
+diff --git a/.github/scripts/pr_gate_changes.py b/.github/scripts/pr_gate_changes.py
+index 862f09bc3..7d4ce8e89 100644
+--- a/.github/scripts/pr_gate_changes.py
++++ b/.github/scripts/pr_gate_changes.py
+@@ -221,6 +221,7 @@ def self_test() -> None:
+             ".github/DISCUSSION_TEMPLATE/feedback.yml",
+             ".github/scripts/discussion_commands.py",
+             ".github/workflows/discussion-commands.yml",
++            ".github/workflows/announce.yml",
+             ".github/workflows/codeql.yml",
+             ".github/workflows/vote-tally.yml",
+         ],
+diff --git a/.github/workflows/announce.yml b/.github/workflows/announce.yml
+new file mode 100644
+index 000000000..943b747b2
+--- /dev/null
++++ b/.github/workflows/announce.yml
+@@ -0,0 +1,41 @@
++name: Announce
++
++# 讨论区「通知公告」分类 = App 公告的唯一编辑处。分类按 ID 认，改名不影响；这里只是事件入口，
++# 实现在 xjtu-dzhz/automation。
++#
++#   讨论区有变动：重建 bulletin.json、帖子里回一条解析结果；关帖 = 删除
++#
++# 不再统计投票（原先每 4 天定时一趟，外加手动 / 评论区 /tally 派发）：App 自 6.3.0 起投票结果从反馈后端
++# 实时读（/polls/results）、到期公告按 endsAt 自己滤掉、「大家在问」优先读后端实时问答
++# （feedback-qa.json 只是后端出错时的兜底），讨论区也不再公布票数。
++#
++# 改实现：automation 推送并通过 Test 后，把下面两处 SHA 一起换掉。
++# discussion 事件只认默认分支上的 workflow，改动要先合到 main。
++
++on:
++  discussion:
++    types: [created, edited, deleted, closed, reopened, category_changed]
++
++permissions:
++  contents: write
++  discussions: write
++
++concurrency:
++  group: announce
++  cancel-in-progress: false
++
++jobs:
++  announce:
++    # 别的分类的帖子不管；改分类可能是移进 / 移出，都重建一次
++    if: >-
++      github.event.discussion.category.node_id == 'DIC_kwDORTKuMs4DGBYS' ||
++      github.event.action == 'category_changed'
++    uses: xjtu-dzhz/automation/.github/workflows/announce.yml@970defbba1bf74f08e5f28a007b9fd2ece8aa1a6
++    with:
++      ref: 970defbba1bf74f08e5f28a007b9fd2ece8aa1a6
++      mode: event
++      poll: ''
++      dry_run: false
++      feedback_base_url: ${{ vars.FEEDBACK_BASE_URL || 'https://api.dzhz.top/feedback' }}
++    secrets:
++      FEEDBACK_ADMIN_TOKEN: ${{ secrets.FEEDBACK_ADMIN_TOKEN }}
+diff --git a/.github/workflows/discussion-commands.yml b/.github/workflows/discussion-commands.yml
+index 2953f1b06..f682401ad 100644
+--- a/.github/workflows/discussion-commands.yml
++++ b/.github/workflows/discussion-commands.yml
+@@ -25,9 +25,9 @@ concurrency:
+ 
+ jobs:
+   commands:
+-    uses: xjtu-dzhz/automation/.github/workflows/discussion-commands.yml@66d0b096133ed9bb218202e56facc5c1f89e1a27
++    uses: xjtu-dzhz/automation/.github/workflows/discussion-commands.yml@687f9d71c8d9a220ff28df8ef54d34f2bdeab713
+     with:
+-      ref: 66d0b096133ed9bb218202e56facc5c1f89e1a27
++      ref: b4690bbff8205cc48f1c6e5e00896519769b5de4
+       feedback_base_url: ${{ vars.FEEDBACK_BASE_URL || 'https://api.dzhz.top/feedback' }}
+       market_repo: ${{ vars.MARKET_REPO || 'xjtu-dzhz/dzhz-server' }}
+       market_r2_account_id: ${{ vars.MARKET_R2_ACCOUNT_ID }}
+diff --git a/.github/workflows/market-download-counts.yml b/.github/workflows/market-download-counts.yml
+deleted file mode 100644
+index cce96f99d..000000000
+--- a/.github/workflows/market-download-counts.yml
++++ /dev/null
+@@ -1,28 +0,0 @@
+-name: Sync plugin download counts
+-
+-on:
+-  schedule:
+-    - cron: '17 3 * * *'
+-  workflow_dispatch:
+-    inputs:
+-      dry_run:
+-        description: 只预览统计，不写入市场索引
+-        type: boolean
+-        default: true
+-
+-permissions:
+-  contents: read
+-
+-concurrency:
+-  group: market-download-counts
+-  cancel-in-progress: false
+-
+-jobs:
+-  sync:
+-    if: github.ref == 'refs/heads/main'
+-    uses: xjtu-dzhz/automation/.github/workflows/market-download-counts.yml@66d0b096133ed9bb218202e56facc5c1f89e1a27
+-    with:
+-      ref: 66d0b096133ed9bb218202e56facc5c1f89e1a27
+-      dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+-    secrets:
+-      MARKET_SYNC_TOKEN: ${{ secrets.MARKET_SYNC_TOKEN }}
+diff --git a/.github/workflows/pr-gate.yml b/.github/workflows/pr-gate.yml
+index a8391f69c..3d35df57f 100644
+--- a/.github/workflows/pr-gate.yml
++++ b/.github/workflows/pr-gate.yml
+@@ -28,6 +28,7 @@ on:
+       - '.github/DISCUSSION_TEMPLATE/**'
+       - '.github/scripts/**'
+       - '!.github/scripts/pr_gate_changes.py'
++      - '.github/workflows/announce.yml'
+       - '.github/workflows/discussion-commands.yml'
+       - '.github/workflows/vote-tally.yml'
+       - '.github/workflows/beta-sync.yml'
+diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
+index 13851dfc4..3b339bbd9 100644
+--- a/CONTRIBUTING.md
++++ b/CONTRIBUTING.md
+@@ -194,12 +194,12 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
+ 
+ - 功能与修复分支从 `dev` 拉出，默认合回 `dev`；只有发版时才把 `dev` 合入 `main`。
+ - 推送到 `main` 后，CI 用签名密钥构建 Release APK，并按 `versionName` 创建或更新对应的 GitHub Release；Release 说明由 `AppChangelog.kt` 自动生成，其中 `issues` 字段写发版时仍存在的问题。
+-- 应用内公告（含投票）统一在 `dzhz-server` 管理后台 `https://admin.dzhz.top/announcements` 创建、编辑、发布和下线；`announce` 分支的 `bulletin.json` 是服务端为旧版 App 自动导出的兼容产物，不要手改或再用讨论区发公告。
++- 校园系统临时故障或维护公告：开一个「校园系统状态」Issue。App 公告只在讨论区「通知公告」分类编辑，`announce` 分支的 `bulletin.json` 由工作流每次重建，手改会被覆盖。
+ - 开发版的发与不发由 head commit 的 `[skip dev]` 决定，测试版由 `beta-sync` 或手动触发决定；不要通过删除或修改已有 Release 来模拟跳过。
+ - 不得直接向 `main` 推送日常开发提交；紧急热修复也应当通过分支与 PR 完成。
+ - 进 `main` 的 PR 只收 `dev`、`hotfix/*` 和只改 `.github/` 的 `ci/*`，由 `main-guard` 检查。
+ - `main` 上的独有提交当天合回 `dev`；暂时合不了的开 Issue 记录原因。
+-- 讨论区命令、插件市场、投票统计的实现在 [`xjtu-dzhz/automation`](https://github.com/xjtu-dzhz/automation)，本仓库只留事件入口，按 SHA 固定。改实现去那边，再更新入口的 SHA；应用内公告不再走 `automation`。
++- 公告、讨论区命令、插件市场、投票统计的实现在 [`xjtu-dzhz/automation`](https://github.com/xjtu-dzhz/automation)，本仓库只留事件入口，按 SHA 固定。改实现去那边，再更新入口的 SHA。
+ - 不得手动创建或删除 CI 生成的 Release/tag，不得修改其版本号或安装包附件；发布记录的止血操作按预览渠道文档执行。
+ - 预览渠道的止血与分发细节见 [`docs/release.md`](docs/release.md)。该文档如与本文冲突，以本文为准。
+ 
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 3b5a216dc..57797173c 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -34,8 +34,8 @@ android {
+         // Android 12 起可装；低于 Android 15 时玻璃特效统一退回朴素外观（见 GlassSupport），PDF 取文字不可用
+         minSdk = 31
+         targetSdk = 36
+-        versionCode = 110
+-        versionName = "6.6.7"
++        versionCode = 109
++        versionName = "6.6.6"
+         // 本地 dev.local 包没有序号，检查更新拿最近一次提交的时间和远端 dev 的发布时间比
+         // （见 AppUpdater.isNewerUpdate）。取提交时间而不是构建时刻：同一提交反复构建值不变，不打断构建缓存
+         val commitSeconds = runCatching {
+@@ -60,13 +60,6 @@ android {
+                 ?: "https://api.dzhz.top/feedback"
+             buildConfigField("String", "FEEDBACK_BASE_URL", "\"$fbUrl\"")
+ 
+-            // 第一方匿名遥测（dzhz-server services/telemetry）。地址是公开的只写入口，不是密钥；
+-            // 默认指向正式环境，本地联调可用环境变量 TELEMETRY_BASE_URL 覆盖。
+-            // 正式版、预览版与 CI 的 Dev 预览包在用户明确同意后才上报；普通本地 debug 不上报。
+-            val telemetryUrl = System.getenv("TELEMETRY_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+-                ?: "https://api.dzhz.top/telemetry"
+-            buildConfigField("String", "TELEMETRY_BASE_URL", "\"$telemetryUrl\"")
+-
+             // 小游戏全服榜的服务端地址（服务端在独立仓库 Guochaoo/dzhz-server 的 services/leaderboard）。
+             //
+             // 新版本直连 Cloudflare Worker（api.dzhz.top/games/*）；老版本里写死的
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
 index 651a1b519..6f8323eb3 100644
 --- a/app/src/main/AndroidManifest.xml
@@ -60,6 +379,19 @@ index 651a1b519..6f8323eb3 100644
              </intent-filter>
              <intent-filter>
                  <action android:name="android.intent.action.VIEW" />
+diff --git a/app/src/main/java/com/xjtu/toolbox/AppForeground.kt b/app/src/main/java/com/xjtu/toolbox/AppForeground.kt
+index ea587ea58..2c488f6f3 100644
+--- a/app/src/main/java/com/xjtu/toolbox/AppForeground.kt
++++ b/app/src/main/java/com/xjtu/toolbox/AppForeground.kt
+@@ -19,8 +19,6 @@ import kotlinx.coroutines.launch
+ internal class AppForeground(private val app: Context, private val scope: CoroutineScope) : DefaultLifecycleObserver {
+ 
+     override fun onStart(owner: LifecycleOwner) {
+-        // 匿名遥测：仅用户明确同意后、且非 debug 构建才上报每天一条活跃记录；失败静默入队重试。
+-        com.xjtu.toolbox.telemetry.TelemetryRecorder.onAppForeground()
+         SessionKeepAlive.start()
+         scope.launch(Dispatchers.IO) { com.xjtu.toolbox.termreport.recordAppLaunch() }
+         // 小岱「上次见还是十天前」：今天第一次回到前台时记下隔了几天
 diff --git a/app/src/main/java/com/xjtu/toolbox/MainActivity.kt b/app/src/main/java/com/xjtu/toolbox/MainActivity.kt
 index 39f8f1035..2f571fb89 100644
 --- a/app/src/main/java/com/xjtu/toolbox/MainActivity.kt
@@ -104,6 +436,19 @@ index 39f8f1035..2f571fb89 100644
      /**
       * 只在 debug 包生效的插件调试入口：不用点设置页，命令行一步到位。
       *
+diff --git a/app/src/main/java/com/xjtu/toolbox/XjtuApp.kt b/app/src/main/java/com/xjtu/toolbox/XjtuApp.kt
+index 207a25702..6c48294ed 100644
+--- a/app/src/main/java/com/xjtu/toolbox/XjtuApp.kt
++++ b/app/src/main/java/com/xjtu/toolbox/XjtuApp.kt
+@@ -83,8 +83,6 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
+         super.onCreate()
+         if (BuildConfig.DEBUG) com.xjtu.toolbox.debug.StateWriteTracer.install()
+         com.xjtu.toolbox.platform.initAndroidPlatform(this)
+-        // 第一方匿名遥测：只建本机状态机，此时不会发送任何网络请求，需用户单独同意后才启用。
+-        com.xjtu.toolbox.telemetry.TelemetryRecorder.install(this, applicationScope)
+         // 同一件事的 :data 版：会话内核要的密文存储（cookie / 站点快照）按名字从
+         // `:data` 的平台缝取，Android 那份 actual 同样需要进程级 Context。
+         com.xjtu.toolbox.platform.initDataPlatform(this)
 diff --git a/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt b/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
 index e21502535..dd04f5d07 100644
 --- a/app/src/main/java/com/xjtu/toolbox/agent/AgentArticleLink.kt
@@ -195,7 +540,7 @@ index e21502535..dd04f5d07 100644
      fun prompt(url: String): String = "请阅读这篇文章，概括主要内容和要点：\n$url"
  }
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index c0bc6f54d..8ff8beeb1 100644
+index 1e5f859cf..8ff8beeb1 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 @@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
@@ -321,7 +666,20 @@ index c0bc6f54d..8ff8beeb1 100644
          return true
      }
      if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
-@@ -379,12 +412,20 @@ fun BrowserScreen(
+@@ -286,11 +319,7 @@ fun BrowserScreen(
+                     "当前系统 WebView 不支持独立网页会话，请更新后重试。"
+                 }
+             } else if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
+-                storageWarning = if (requireConfirmedStorage) {
+-                    "当前系统 WebView 无法确认本地存储已清空，如遇登录状态异常请重新进入。（点击关闭）"
+-                } else {
+-                    "网页存储清理未确认，当前网页可能保留旧登录状态。（点击关闭）"
+-                }
++                storageWarning = "网页存储清理未确认，当前网页可能保留旧登录状态。校园业务请从应用对应入口重新打开。"
+             }
+             check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
+             if (policy != null) {
+@@ -383,12 +412,20 @@ fun BrowserScreen(
  
      // 进页先把统一认证的登录态补新（#1020，网站导航）：补完把新 TGC 重新注进 WebView。
      // 初始注入的那份可能早就过期了——App 各站点会话比统一认证活得久（#454、#918）。
@@ -344,7 +702,7 @@ index c0bc6f54d..8ff8beeb1 100644
              try {
                  prepare()
              } catch (e: CancellationException) {
-@@ -394,27 +435,34 @@ fun BrowserScreen(
+@@ -398,27 +435,34 @@ fun BrowserScreen(
                  Log.w(TAG, "web SSO warm-up failed: ${e.message}")
              }
              if (!storageReady) return@launch
@@ -385,7 +743,7 @@ index c0bc6f54d..8ff8beeb1 100644
          syncExtraCookies(cookieDomains)
          web.loadUrl(normalizeUrl(initialUrl))
      }
-@@ -443,7 +491,7 @@ fun BrowserScreen(
+@@ -447,7 +491,7 @@ fun BrowserScreen(
          val backend = site?.backend
          val target = campusLoadTarget(url, backend?.accessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN)
          val domains = listOfNotNull(hostOf(target))
@@ -394,7 +752,7 @@ index c0bc6f54d..8ff8beeb1 100644
          if (!syncExtraCookies(domains)) {
              isLoading = false
              com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
-@@ -531,7 +579,7 @@ fun BrowserScreen(
+@@ -535,7 +579,7 @@ fun BrowserScreen(
                                      overflow = TextOverflow.Ellipsis,
                                  )
                                  if (host.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -403,7 +761,7 @@ index c0bc6f54d..8ff8beeb1 100644
                                          Icon(
                                              Icons.Default.Lock, contentDescription = null,
                                              tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-@@ -566,7 +614,7 @@ fun BrowserScreen(
+@@ -570,7 +614,7 @@ fun BrowserScreen(
                                  onExpandedChange = { menuOpen = it },
                                  icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
                              ) {
@@ -412,7 +770,7 @@ index c0bc6f54d..8ff8beeb1 100644
                                  // 点任一项都由菜单自己先收起，再走动作
                                  option("刷新", icon = Icons.Default.Refresh) { guarded { webViewRef?.reload() } }
                                  option(
-@@ -608,13 +656,22 @@ fun BrowserScreen(
+@@ -612,13 +656,22 @@ fun BrowserScreen(
                                      }
                                      // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
                                      if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
@@ -440,7 +798,7 @@ index c0bc6f54d..8ff8beeb1 100644
                                      }
                                  }
                              }
-@@ -696,6 +753,8 @@ fun BrowserScreen(
+@@ -700,6 +753,8 @@ fun BrowserScreen(
                          override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                              super.onPageStarted(view, url, favicon)
                              isLoading = true
@@ -449,7 +807,7 @@ index c0bc6f54d..8ff8beeb1 100644
                              // 页面自己跳走了（后退、点别的链接、脚本跳转）：等补新的那次点击作废
                              cancelPendingCampusOpen()
                              url?.let {
-@@ -704,7 +763,7 @@ fun BrowserScreen(
+@@ -708,7 +763,7 @@ fun BrowserScreen(
                                  if (host == "servicewechat.com" || host?.endsWith(".servicewechat.com") == true) {
                                      com.xjtu.toolbox.platform.showBriefMessage("小程序链接请用外部浏览器打开")
                                  }
@@ -458,7 +816,7 @@ index c0bc6f54d..8ff8beeb1 100644
                                  if (!syncExtraCookies(listOfNotNull(host))) {
                                      view?.stopLoading()
                                      com.xjtu.toolbox.platform.showBriefMessage("账号已切换，请重新打开网页")
-@@ -716,9 +775,32 @@ fun BrowserScreen(
+@@ -720,9 +775,32 @@ fun BrowserScreen(
                              view?.let { WebViewNightMode.prepare(it, url, darkState.value) }
                          }
  
@@ -491,7 +849,7 @@ index c0bc6f54d..8ff8beeb1 100644
                              if (policy == null) view?.evaluateJavascript(WebBackBridge.HOOK_JS, null)
                              url?.let { currentUrl = it }
                              view?.let { WebViewNightMode.apply(it, darkState.value) }
-@@ -902,14 +984,14 @@ fun BrowserScreen(
+@@ -906,14 +984,14 @@ fun BrowserScreen(
                          saveHttpDownload.value(url, name, userAgent)
                      }
  
@@ -509,7 +867,20 @@ index c0bc6f54d..8ff8beeb1 100644
                          syncExtraCookies(cookieDomains)
                          Log.d(TAG, "load initialUrl=${normalizedInitialUrl.redactUrl()}")
                          loadUrl(normalizedInitialUrl)
-@@ -945,6 +1027,43 @@ fun BrowserScreen(
+@@ -937,11 +1015,7 @@ fun BrowserScreen(
+             )
+             storageWarning?.let { message ->
+                 Surface(
+-                    modifier = Modifier
+-                        .align(Alignment.TopCenter)
+-                        .padding(padding)
+-                        .padding(12.dp)
+-                        .clickable { storageWarning = null },
++                    modifier = Modifier.align(Alignment.TopCenter).padding(padding).padding(12.dp),
+                     shape = RoundedCornerShape(14.dp),
+                     color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
+                 ) {
+@@ -953,6 +1027,43 @@ fun BrowserScreen(
                      )
                  }
              }
@@ -553,7 +924,7 @@ index c0bc6f54d..8ff8beeb1 100644
          }
          top.yukonga.miuix.kmp.overlay.OverlayDialog(show = confirmLeave != null, title = "确认离开？", summary = policy?.leaveMessage,
              onDismissRequest = { confirmLeave = null }) {
-@@ -959,6 +1078,61 @@ fun BrowserScreen(
+@@ -967,6 +1078,61 @@ fun BrowserScreen(
  /** 默认按桌面版打开的站点：电子凭证平台的表单只按桌面宽度排，手机宽度下文字挤成竖排。 */
  private val DESKTOP_HOSTS = listOf("dzpz.xjtu.edu.cn")
  
@@ -615,7 +986,7 @@ index c0bc6f54d..8ff8beeb1 100644
  /** 把 viewport 改成 1280 宽；配合 useWideViewPort / loadWithOverviewMode 缩到整屏，可双指放大。 */
  private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelector('meta[name=viewport]');
  if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
-@@ -1118,9 +1292,20 @@ internal fun acceptTypesToMimeTypes(
+@@ -1126,9 +1292,20 @@ internal fun acceptTypesToMimeTypes(
  }
  
  
@@ -1455,6 +1826,35 @@ index 000000000..c8587ed2a
 +        )
 +    }
 +}
+diff --git a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt b/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
+index 6d02800b1..4d80254dc 100644
+--- a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
++++ b/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
+@@ -179,24 +179,6 @@ private fun AppSessionContent(
+         return
+     }
+ 
+-    // 匿名使用统计单独征得同意：默认未选择，不隐式开启；拒绝或允许后都记住选择，以后可在设置改动。
+-    var telemetryDecisionMade by remember {
+-        mutableStateOf(!com.xjtu.toolbox.telemetry.TelemetryRecorder.needsConsent())
+-    }
+-    if (demo == null && !telemetryDecisionMade) {
+-        com.xjtu.toolbox.telemetry.TelemetryConsentDialog(
+-            onAllow = {
+-                com.xjtu.toolbox.telemetry.TelemetryRecorder.setEnabled(true)
+-                telemetryDecisionMade = true
+-            },
+-            onDecline = {
+-                com.xjtu.toolbox.telemetry.TelemetryRecorder.setEnabled(false)
+-                telemetryDecisionMade = true
+-            },
+-        )
+-        return
+-    }
+-
+     if (demo == null) FirstRunLogin(restore.gateReady, loginState, router)
+ 
+     val notices = if (demo == null) rememberLaunchNotices(credentialStore) else null
 diff --git a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
 index bfa68e8be..5a458f9de 100644
 --- a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
@@ -1636,6 +2036,794 @@ index d30d4ee55..a432d3bea 100644
      internal fun imageTarget(component: String?, action: String?, mime: String?, uris: List<String>): DeepLinkTarget? {
          if (component != PIDAI_LINK_ALIAS || mime?.startsWith("image/", ignoreCase = true) != true ||
              action !in setOf(Intent.ACTION_VIEW, Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) return null
+diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginMarket.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginMarket.kt
+index 71a5ebd90..89d017edf 100644
+--- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginMarket.kt
++++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginMarket.kt
+@@ -46,8 +46,6 @@ internal data class MarketEntry(
+     val notes: String = "",
+     val notesUrl: String = "",
+     val isWebUi: Boolean = false,
+-    val downloadCount: Long? = null,
+-    val downloadCountUpdatedAt: String? = null,
+ ) {
+     val type: String get() = if (isWebUi) "web-ui" else if (isWeb) "web" else "dex"
+ }
+@@ -106,9 +104,6 @@ internal object MarketIndexParser {
+             iconName = o.str("iconName"),
+             notes = o.str("notes").take(2000),
+             notesUrl = o.str("notesUrl").takeIf { it.startsWith("https://") }.orEmpty(),
+-            downloadCount = (o["downloadCount"] as? JsonPrimitive)
+-                ?.takeUnless { it.isString }?.longOrNull?.takeIf { it >= 0 },
+-            downloadCountUpdatedAt = o.str("downloadCountUpdatedAt").takeIf { it.isNotEmpty() },
+         )
+     }
+ 
+diff --git a/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt b/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt
+index 8640c3679..01db14a56 100644
+--- a/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt
++++ b/app/src/main/java/com/xjtu/toolbox/plugin/PluginsPage.kt
+@@ -7,7 +7,6 @@ import androidx.compose.foundation.Image
+ import androidx.compose.ui.graphics.asImageBitmap
+ import androidx.compose.ui.layout.ContentScale
+ import java.io.File
+-import java.text.NumberFormat
+ import androidx.activity.compose.rememberLauncherForActivityResult
+ import androidx.activity.result.contract.ActivityResultContracts
+ import androidx.compose.foundation.background
+@@ -1088,9 +1087,6 @@ private fun MarketAction(status: MarketStatus) {
+     )
+ }
+ 
+-private fun MarketEntry.downloadCountLabel(): String? =
+-    downloadCount?.let { "下载量 ${NumberFormat.getIntegerInstance().format(it)}" }
+-
+ /** 横滑精选卡：图标 + 名字作者，两行简介，底下类型与操作。 */
+ @Composable
+ private fun FeaturedCard(
+@@ -1119,7 +1115,7 @@ private fun FeaturedCard(
+                         overflow = TextOverflow.Ellipsis,
+                     )
+                     Text(
+-                        text = listOfNotNull(entry.downloadCountLabel(), entry.author.takeIf { it.isNotBlank() }).joinToString(" · "),
++                        text = entry.author,
+                         style = MiuixTheme.textStyles.footnote2,
+                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                         maxLines = 1,
+@@ -1181,8 +1177,7 @@ private fun MarketRow(entry: MarketEntry, status: MarketStatus, onClick: () -> U
+                 )
+                 Spacer(Modifier.height(4.dp))
+                 Text(
+-                    text = listOfNotNull(entry.downloadCountLabel(), entry.author, entry.version)
+-                        .filter { it.isNotBlank() }.joinToString(" · "),
++                    text = listOf(entry.author, entry.version).filter { it.isNotBlank() }.joinToString(" · "),
+                     style = MiuixTheme.textStyles.footnote2,
+                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                     maxLines = 1,
+@@ -1630,14 +1625,6 @@ internal fun DetailPage(
+                             )
+                         }
+                     }
+-                    market?.downloadCountLabel()?.let { label ->
+-                        Spacer(Modifier.height(8.dp))
+-                        Text(
+-                            text = "$label · 仅统计 GitHub Release 附件",
+-                            style = MiuixTheme.textStyles.footnote1,
+-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+-                        )
+-                    }
+                     val summary = manifest?.summary?.ifBlank { null } ?: market?.summary.orEmpty()
+                     if (summary.isNotBlank()) {
+                         Spacer(Modifier.height(12.dp))
+diff --git a/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt b/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt
+index 8aa155bce..dda4811eb 100644
+--- a/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt
++++ b/app/src/main/java/com/xjtu/toolbox/settings/AppSettings.kt
+@@ -413,7 +413,6 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
+ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
+     var cacheSizeText by remember { mutableStateOf("计算中…") }
+     var showClearCacheDialog by remember { mutableStateOf(false) }
+-    var telemetryEnabled by remember { mutableStateOf(com.xjtu.toolbox.telemetry.TelemetryRecorder.isEnabled) }
+     var crashReportEnabled by remember { mutableStateOf(com.xjtu.toolbox.error.CrashReporter.isEnabled(context)) }
+     var widgetExamPlace by remember { mutableStateOf(com.xjtu.toolbox.widget.ScheduleWidgetUpdater.showExamPlace(context)) }
+ 
+@@ -480,18 +479,6 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
+             startAction = { SettingsIcon(Icons.Default.Refresh, SettingsColors.BlueGray) },
+             onClick = { showClearCacheDialog = true }
+         )
+-        if (com.xjtu.toolbox.telemetry.TelemetryRecorder.isAvailable) {
+-            SwitchPreference(
+-                title = "匿名使用统计",
+-                summary = "仅上报随机安装标识、版本、平台与每日活跃，不含学号、账号或使用内容",
+-                checked = telemetryEnabled,
+-                startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
+-                onCheckedChange = {
+-                    telemetryEnabled = it
+-                    com.xjtu.toolbox.telemetry.TelemetryRecorder.setEnabled(it)
+-                }
+-            )
+-        }
+         SwitchPreference(
+             title = "自动上报崩溃日志",
+             summary = "匿名，已去除学号等个人信息",
+@@ -946,3 +933,4 @@ private fun clearableCacheFiles(context: Context): List<java.io.File> =
+ 
+ private fun clearableCacheBytes(context: Context): Long =
+     clearableCacheFiles(context).sumOf { root -> root.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
++
+diff --git a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryConsentDialog.kt b/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryConsentDialog.kt
+deleted file mode 100644
+index 3750c522c..000000000
+--- a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryConsentDialog.kt
++++ /dev/null
+@@ -1,51 +0,0 @@
+-package com.xjtu.toolbox.telemetry
+-
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.Spacer
+-import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.height
+-import androidx.compose.runtime.Composable
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.unit.dp
+-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+-import top.yukonga.miuix.kmp.basic.Text
+-import top.yukonga.miuix.kmp.basic.TextButton
+-import top.yukonga.miuix.kmp.theme.MiuixTheme
+-import top.yukonga.miuix.kmp.window.WindowDialog
+-
+-/**
+- * 用户协议之后的单向自愿选择。点外面或返回键等同「暂不开启」，不会隐式同意；
+- * 以后可在「设置 → 数据与隐私 → 匿名使用统计」重新开启。
+- */
+-@Composable
+-internal fun TelemetryConsentDialog(onAllow: () -> Unit, onDecline: () -> Unit) {
+-    WindowDialog(
+-        show = true,
+-        title = "匿名使用统计",
+-        summary = "是否允许岱宗盒子收集匿名使用统计，帮助我们了解活跃设备和版本使用情况？",
+-        onDismissRequest = onDecline,
+-    ) {
+-        Column(Modifier.fillMaxWidth()) {
+-            Text(
+-                text = "仅在你允许后上报：随机生成的安装标识、应用版本、平台，以及每个自然日的一次活跃记录。" +
+-                    "不会收集学号、账号、成绩、课表、聊天或公告正文，也不使用广告或设备硬件标识。" +
+-                    "可随时在「设置 → 数据与隐私」关闭，关闭后停止上报并删除服务端对应记录。",
+-                style = MiuixTheme.textStyles.body2,
+-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+-            )
+-            Spacer(Modifier.height(14.dp))
+-            TextButton(
+-                text = "允许匿名统计",
+-                onClick = onAllow,
+-                modifier = Modifier.fillMaxWidth(),
+-                colors = ButtonDefaults.textButtonColorsPrimary(),
+-            )
+-            Spacer(Modifier.height(8.dp))
+-            TextButton(
+-                text = "暂不开启",
+-                onClick = onDecline,
+-                modifier = Modifier.fillMaxWidth(),
+-            )
+-        }
+-    }
+-}
+diff --git a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryEngine.kt b/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryEngine.kt
+deleted file mode 100644
+index e5c7a2d78..000000000
+--- a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryEngine.kt
++++ /dev/null
+@@ -1,117 +0,0 @@
+-package com.xjtu.toolbox.telemetry
+-
+-import java.util.concurrent.TimeUnit
+-import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.sync.Mutex
+-import kotlinx.coroutines.sync.withLock
+-import kotlinx.coroutines.withContext
+-import kotlinx.serialization.encodeToString
+-import okhttp3.MediaType.Companion.toMediaType
+-import okhttp3.OkHttpClient
+-import okhttp3.Request
+-import okhttp3.RequestBody.Companion.toRequestBody
+-
+-internal interface TelemetryTransport {
+-    suspend fun postEvents(json: String): Boolean
+-    suspend fun postForget(json: String): Boolean
+-}
+-
+-/** 只走 HTTPS JSON POST，短超时，不带 cookie、账号或任何第三方请求头。 */
+-internal class OkHttpTelemetryTransport(baseUrl: String) : TelemetryTransport {
+-    private val base = baseUrl.trim().trimEnd('/')
+-    private val jsonType = "application/json; charset=utf-8".toMediaType()
+-    private val client = OkHttpClient.Builder()
+-        .connectTimeout(5, TimeUnit.SECONDS)
+-        .readTimeout(8, TimeUnit.SECONDS)
+-        .writeTimeout(8, TimeUnit.SECONDS)
+-        .callTimeout(12, TimeUnit.SECONDS)
+-        .build()
+-
+-    override suspend fun postEvents(json: String): Boolean = post("$base/v1/events", json)
+-
+-    override suspend fun postForget(json: String): Boolean = post("$base/v1/forget", json)
+-
+-    private suspend fun post(url: String, json: String): Boolean = withContext(Dispatchers.IO) {
+-        runCatching {
+-            val request = Request.Builder()
+-                .url(url)
+-                .header("User-Agent", "dzhz-android-telemetry/1")
+-                .post(json.toRequestBody(jsonType))
+-                .build()
+-            client.newCall(request).execute().use { it.isSuccessful }
+-        }.getOrDefault(false)
+-    }
+-}
+-
+-/**
+- * 遥测状态机。所有状态转换和网络请求都在同一把互斥锁之后，避免开关、前后台与重试互相穿插。
+- * 网络失败一律只保留队列并返回 false，不向业务抛出异常。
+- */
+-internal class TelemetryEngine(
+-    private val store: TelemetryStore,
+-    private val transport: TelemetryTransport,
+-    private val version: TelemetryVersionInfo,
+-    private val now: () -> Long = System::currentTimeMillis,
+-) {
+-    private val mutex = Mutex()
+-
+-    suspend fun onForeground(): Boolean = mutex.withLock {
+-        var flushed = true
+-        if (store.isEnabled()) {
+-            runCatching { store.enqueueDailyActive(now()) }
+-            flushed = flushLocked()
+-        }
+-        val forgotten = retryForgetsLocked()
+-        flushed && forgotten
+-    }
+-
+-    suspend fun setEnabled(enabled: Boolean): Boolean = mutex.withLock {
+-        if (enabled) {
+-            runCatching {
+-                store.enable()
+-                store.enqueueDailyActive(now())
+-            }
+-            val flushed = flushLocked()
+-            val forgotten = retryForgetsLocked()
+-            flushed && forgotten
+-        } else {
+-            val disabled = runCatching { store.disable() }.isSuccess
+-            if (!disabled) return@withLock false
+-            retryForgetsLocked()
+-        }
+-    }
+-
+-    private suspend fun flushLocked(): Boolean {
+-        val installId = store.installId() ?: return !store.isEnabled()
+-        val events = store.pendingEvents()
+-        if (events.isEmpty()) return true
+-        val batch = TelemetryBatch(
+-            schemaVersion = 1,
+-            platform = TELEMETRY_PLATFORM_ANDROID,
+-            installId = installId,
+-            versionName = version.versionName,
+-            versionCode = version.versionCode,
+-            channel = version.channel,
+-            events = events,
+-        )
+-        val accepted = runCatching { transport.postEvents(telemetryJson.encodeToString(batch)) }
+-            .getOrDefault(false)
+-        return accepted && runCatching { store.removeEvents(events.map { it.id }.toSet()) }.getOrDefault(false)
+-    }
+-
+-    private suspend fun retryForgetsLocked(): Boolean {
+-        var allDone = true
+-        for (id in store.pendingForgets()) {
+-            val accepted = runCatching {
+-                transport.postForget(telemetryJson.encodeToString(TelemetryForgetRequest(id)))
+-            }.getOrDefault(false)
+-            if (accepted) {
+-                val cleared = runCatching { store.clearPendingForget(id) }.getOrDefault(false)
+-                if (!cleared) allDone = false
+-            } else {
+-                allDone = false
+-            }
+-        }
+-        return allDone
+-    }
+-}
+diff --git a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryModels.kt b/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryModels.kt
+deleted file mode 100644
+index d46fc24fe..000000000
+--- a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryModels.kt
++++ /dev/null
+@@ -1,69 +0,0 @@
+-package com.xjtu.toolbox.telemetry
+-
+-import kotlinx.serialization.SerialName
+-import kotlinx.serialization.Serializable
+-
+-internal const val TELEMETRY_EVENT_APP_ACTIVE = "app_active"
+-internal const val TELEMETRY_PLATFORM_ANDROID = "android"
+-
+-/**
+- * 第一方遥测的最小线上协议（v1）。
+- *
+- * 只承载事件名、发生时间和白名单属性；不包含账号、学号、设备型号或任何使用内容。
+- * 服务端只接收 app_active，按北京时间自然日和匿名安装 ID 去重。
+- */
+-@Serializable
+-internal data class TelemetryEvent(
+-    val id: String,
+-    val name: String,
+-    @SerialName("occurred_at") val occurredAt: String,
+-    val props: Map<String, String> = emptyMap(),
+-)
+-
+-@Serializable
+-internal data class TelemetryBatch(
+-    @SerialName("schema_version") val schemaVersion: Int,
+-    val platform: String,
+-    @SerialName("install_id") val installId: String,
+-    @SerialName("version_name") val versionName: String,
+-    @SerialName("version_code") val versionCode: Int,
+-    val channel: String,
+-    val events: List<TelemetryEvent>,
+-)
+-
+-@Serializable
+-internal data class TelemetryForgetRequest(
+-    @SerialName("install_id") val installId: String,
+-)
+-
+-internal data class TelemetryVersionInfo(
+-    val versionName: String,
+-    val versionCode: Int,
+-    val channel: String,
+-)
+-
+-/**
+- * 正式版、预览包和 CI 的 Dev 包都只有明确同意后才上报，并分别落到不同渠道。
+- * 普通本地 debug（无预览后缀）即使被调试也不发送，避免开发机污染任何渠道的数据。
+- */
+-internal fun telemetryAvailableFor(debug: Boolean, preview: Boolean, baseUrl: String): Boolean =
+-    baseUrl.isNotBlank() && (!debug || preview)
+-
+-internal fun telemetryChannelFor(debug: Boolean, preview: Boolean, devApp: Boolean): String = when {
+-    debug || devApp -> "dev"
+-    preview -> "beta"
+-    else -> "release"
+-}
+-
+-internal enum class TelemetryConsent(val wireValue: String) {
+-    ENABLED("enabled"),
+-    DISABLED("disabled");
+-
+-    companion object {
+-        fun parse(raw: String?): TelemetryConsent? = when (raw) {
+-            ENABLED.wireValue -> ENABLED
+-            DISABLED.wireValue -> DISABLED
+-            else -> null
+-        }
+-    }
+-}
+diff --git a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryRecorder.kt b/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryRecorder.kt
+deleted file mode 100644
+index 1f4c1080c..000000000
+--- a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryRecorder.kt
++++ /dev/null
+@@ -1,117 +0,0 @@
+-package com.xjtu.toolbox.telemetry
+-
+-import android.content.Context
+-import com.xjtu.toolbox.BuildConfig
+-import kotlinx.coroutines.CoroutineScope
+-import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.Job
+-import kotlinx.coroutines.delay
+-import kotlinx.coroutines.launch
+-
+-/**
+- * Android 宿主的阶段 1 遥测入口：只上报每个自然日的一条活跃事件及版本信息。
+- *
+- * - 默认未选择：不生成安装 ID、不排事件、不发请求。
+- * - 用户明确允许后才启用，可在设置 → 数据与隐私里随时关闭。
+- * - 普通本地 debug 构建不上报；CI 发布的 Dev 预览包（debug + 预览后缀）标 dev，
+- *   release 变体的预览包标 beta，正式版标 release。每种渠道都必须用户明确同意后才启用。
+- * - 所有网络失败都被吞掉并留在本机队列，绝不影响启动、公告或反馈。
+- */
+-object TelemetryRecorder {
+-    private const val PREFS = "telemetry"
+-    private val RETRY_START_MS = 30_000L
+-    private const val RETRY_ROUNDS = 4
+-    private const val RETRY_MAX_MS = 10 * 60_000L
+-
+-    private var engine: TelemetryEngine? = null
+-    private var scope: CoroutineScope? = null
+-    private var store: TelemetryStore? = null
+-    private var retryJob: Job? = null
+-
+-    /** 当前构建是否允许把数据发到遥测后端。只有普通本地 debug 包被排除。 */
+-    val isAvailable: Boolean
+-        get() = telemetryAvailableFor(
+-            debug = BuildConfig.DEBUG,
+-            preview = BuildConfig.IS_PREVIEW,
+-            baseUrl = BuildConfig.TELEMETRY_BASE_URL,
+-        )
+-
+-    val isEnabled: Boolean
+-        get() = isAvailable && store?.isEnabled() == true
+-
+-    internal val consent: TelemetryConsent?
+-        get() = store?.consent()
+-
+-    /** 需要在用户协议之后询问一次匿名统计意愿；已有选择或被拒/同意都不再询问。 */
+-    fun needsConsent(): Boolean = isAvailable && consent == null
+-
+-    /** 在 XjtuApp.onCreate 中、AppForeground.install 之前调用一次。 */
+-    fun install(context: Context, applicationScope: CoroutineScope) {
+-        if (engine != null) return
+-        val app = context.applicationContext
+-        val state = TelemetryStore(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
+-        val transport = OkHttpTelemetryTransport(BuildConfig.TELEMETRY_BASE_URL)
+-        val info = TelemetryVersionInfo(
+-            versionName = BuildConfig.VERSION_NAME,
+-            versionCode = BuildConfig.VERSION_CODE,
+-            channel = telemetryChannelFor(
+-                debug = BuildConfig.DEBUG,
+-                preview = BuildConfig.IS_PREVIEW,
+-                devApp = BuildConfig.IS_DEV_APP,
+-            ),
+-        )
+-        store = state
+-        scope = applicationScope
+-        engine = TelemetryEngine(state, transport, info)
+-    }
+-
+-    /**
+-     * 首启提示按钮或设置开关调用。关闭时立即清空本地队列与 ID，并请求服务端删除旧 ID 的记录。
+-     * 该入口内部异步执行，不让磁盘或网络阻塞界面；UI 的开关状态由用户选择直接驱动。
+-     */
+-    fun setEnabled(enabled: Boolean) {
+-        if (!isAvailable) return
+-        val target = engine ?: return
+-        val hostScope = scope ?: return
+-        hostScope.launch(Dispatchers.IO) {
+-            val ok = runCatching { target.setEnabled(enabled) }.getOrDefault(false)
+-            handleAttempt(ok)
+-        }
+-    }
+-
+-    /** AppForeground.onStart 调用：当天第一次前台排入 app_active，并尝试发送待发队列/删除请求。 */
+-    fun onAppForeground() {
+-        if (!isAvailable) return
+-        val target = engine ?: return
+-        val hostScope = scope ?: return
+-        hostScope.launch(Dispatchers.IO) {
+-            val ok = runCatching { target.onForeground() }.getOrDefault(false)
+-            handleAttempt(ok)
+-        }
+-    }
+-
+-    /**
+-     * 失败后仅在本次进程存活期间做有限指数退避：30s、60s、120s、240s。
+-     * 全部失败也没关系，队列/删除请求已落盘，下次进程启动或回到前台继续重试。
+-     */
+-    @Synchronized
+-    private fun handleAttempt(ok: Boolean) {
+-        if (ok) {
+-            retryJob?.cancel()
+-            retryJob = null
+-            return
+-        }
+-        if (retryJob?.isActive == true) return
+-        val hostScope = scope ?: return
+-        val target = engine ?: return
+-        retryJob = hostScope.launch(Dispatchers.IO) {
+-            var waitMs = RETRY_START_MS
+-            repeat(RETRY_ROUNDS) {
+-                delay(waitMs)
+-                val done = runCatching { target.onForeground() }.getOrDefault(false)
+-                if (done) return@launch
+-                waitMs = (waitMs * 2).coerceAtMost(RETRY_MAX_MS)
+-            }
+-        }
+-    }
+-}
+diff --git a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryStore.kt b/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryStore.kt
+deleted file mode 100644
+index 218fcb816..000000000
+--- a/app/src/main/java/com/xjtu/toolbox/telemetry/TelemetryStore.kt
++++ /dev/null
+@@ -1,148 +0,0 @@
+-package com.xjtu.toolbox.telemetry
+-
+-import android.content.SharedPreferences
+-import java.security.SecureRandom
+-import java.time.Instant
+-import java.time.ZoneOffset
+-import kotlinx.serialization.encodeToString
+-import kotlinx.serialization.json.Json
+-
+-internal val telemetryJson = Json {
+-    encodeDefaults = true
+-    ignoreUnknownKeys = true
+-}
+-
+-private const val KEY_CONSENT = "consent"
+-private const val KEY_INSTALL_ID = "install_id"
+-private const val KEY_EVENTS = "events"
+-private const val KEY_LAST_QUEUED_DAY = "last_queued_day"
+-private const val KEY_PENDING_FORGETS = "pending_forgets"
+-private const val MAX_PENDING_EVENTS = 500
+-private val INSTALL_ID_RE = Regex("^[0-9a-f]{32}$")
+-private val EVENT_ID_RE = Regex("^[0-9a-f]{32}$")
+-private val BEIJING_OFFSET = ZoneOffset.ofHours(8)
+-private val RANDOM = SecureRandom()
+-
+-/** 独立随机 128 位标识（十六进制 32 位）；不是 ANDROID_ID、不是反馈用的 anonId。 */
+-internal fun randomTelemetryId(): String {
+-    val bytes = ByteArray(16)
+-    RANDOM.nextBytes(bytes)
+-    return buildString(32) {
+-        for (b in bytes) {
+-            val n = b.toInt() and 0xff
+-            append("0123456789abcdef"[n ushr 4])
+-            append("0123456789abcdef"[n and 0x0f])
+-        }
+-    }
+-}
+-
+-/** 事件发生时刻对应的北京时间自然日，与服务端统计口径一致。 */
+-internal fun beijingTelemetryDay(epochMs: Long): String =
+-    Instant.ofEpochMilli(epochMs).atOffset(BEIJING_OFFSET).toLocalDate().toString()
+-
+-/**
+- * 遥测在本机的全部状态：是否同意、匿名安装 ID、未发送事件队列、尚未完成的删除请求。
+- *
+- * 存在单独的 `telemetry` SharedPreferences 中，云备份和设备迁移规则必须排除该文件。
+- * 退出开关会立即清空 ID 与队列，只留下尚未发成功的删除请求，待下次有机会再尽力送达。
+- */
+-internal class TelemetryStore(
+-    private val prefs: SharedPreferences,
+-    private val newId: () -> String = ::randomTelemetryId,
+-    private val now: () -> Long = System::currentTimeMillis,
+-) {
+-    fun consent(): TelemetryConsent? = TelemetryConsent.parse(prefs.getString(KEY_CONSENT, null))
+-
+-    fun isEnabled(): Boolean = consent() == TelemetryConsent.ENABLED
+-
+-    fun installId(): String? = prefs.getString(KEY_INSTALL_ID, null)?.takeIf { INSTALL_ID_RE.matches(it) }
+-
+-    fun pendingForgets(): Set<String> =
+-        prefs.getStringSet(KEY_PENDING_FORGETS, null).orEmpty().filter { INSTALL_ID_RE.matches(it) }.toSet()
+-
+-    fun pendingEvents(): List<TelemetryEvent> {
+-        val raw = prefs.getString(KEY_EVENTS, null) ?: return emptyList()
+-        return runCatching {
+-            telemetryJson.decodeFromString<List<TelemetryEvent>>(raw).filter { EVENT_ID_RE.matches(it.id) }
+-        }.getOrElse {
+-            // 损坏的队列不应反复阻断当天的新事件。
+-            prefs.edit().remove(KEY_EVENTS).remove(KEY_LAST_QUEUED_DAY).commit()
+-            emptyList()
+-        }
+-    }
+-
+-    /** 首次同意或再次开启：分配新的安装 ID，之前的事件和当日去重状态全部作废。 */
+-    fun enable() {
+-        if (isEnabled() && installId() != null) return
+-        val id = newId().also { require(INSTALL_ID_RE.matches(it)) { "遥测安装 ID 格式不合法" } }
+-        check(
+-            prefs.edit()
+-                .putString(KEY_CONSENT, TelemetryConsent.ENABLED.wireValue)
+-                .putString(KEY_INSTALL_ID, id)
+-                .remove(KEY_EVENTS)
+-                .remove(KEY_LAST_QUEUED_DAY)
+-                .commit()
+-        ) { "遥测设置写入失败" }
+-    }
+-
+-    /**
+-     * 用户关闭：停止上报、清空本机事件和安装 ID；返回旧 ID 供立刻请求服务端删除。
+-     * 旧 ID 另外存入 pending_forgets，即使本次断网也能在后续启动继续重试。
+-     */
+-    fun disable(): String? {
+-        val oldId = installId()?.takeIf { isEnabled() }
+-        val pending = prefs.getStringSet(KEY_PENDING_FORGETS, null).orEmpty().toMutableSet()
+-        if (oldId != null) pending += oldId
+-        val editor = prefs.edit()
+-            .putString(KEY_CONSENT, TelemetryConsent.DISABLED.wireValue)
+-            .remove(KEY_INSTALL_ID)
+-            .remove(KEY_EVENTS)
+-            .remove(KEY_LAST_QUEUED_DAY)
+-        if (pending.isEmpty()) editor.remove(KEY_PENDING_FORGETS) else editor.putStringSet(KEY_PENDING_FORGETS, pending)
+-        check(editor.commit()) { "遥测设置写入失败" }
+-        return oldId
+-    }
+-
+-    /**
+-     * 每个北京时间自然日只排入一条 app_active；应用切到后台再回来不会重复排队。
+-     * 返回 true 表示本次确实排入了一条新事件。
+-     */
+-    fun enqueueDailyActive(
+-        occurredAtMs: Long = now(),
+-        eventId: String = randomTelemetryId(),
+-    ): Boolean {
+-        if (!isEnabled() || installId() == null) return false
+-        require(EVENT_ID_RE.matches(eventId)) { "遥测事件 ID 格式不合法" }
+-        val day = beijingTelemetryDay(occurredAtMs)
+-        if (prefs.getString(KEY_LAST_QUEUED_DAY, null) == day) return false
+-        val event = TelemetryEvent(
+-            id = eventId,
+-            name = TELEMETRY_EVENT_APP_ACTIVE,
+-            occurredAt = Instant.ofEpochMilli(occurredAtMs).toString(),
+-        )
+-        val next = (pendingEvents() + event).takeLast(MAX_PENDING_EVENTS)
+-        check(
+-            prefs.edit()
+-                .putString(KEY_EVENTS, telemetryJson.encodeToString(next))
+-                .putString(KEY_LAST_QUEUED_DAY, day)
+-                .commit()
+-        ) { "遥测队列写入失败" }
+-        return true
+-    }
+-
+-    /** 只有服务端确认接收后才移除对应事件；保留发送期间新排入的事件。 */
+-    fun removeEvents(ids: Set<String>): Boolean {
+-        if (ids.isEmpty()) return true
+-        val remaining = pendingEvents().filterNot { it.id in ids }
+-        return prefs.edit()
+-            .putString(KEY_EVENTS, remaining.takeIf { it.isNotEmpty() }?.let { telemetryJson.encodeToString(it) })
+-            .commit()
+-    }
+-
+-    fun clearPendingForget(id: String): Boolean {
+-        val remaining = pendingForgets() - id
+-        val editor = prefs.edit()
+-        if (remaining.isEmpty()) editor.remove(KEY_PENDING_FORGETS) else editor.putStringSet(KEY_PENDING_FORGETS, remaining)
+-        return editor.commit()
+-    }
+-}
+diff --git a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
+index 626b6a064..3e6136069 100644
+--- a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
++++ b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
+@@ -34,11 +34,6 @@ object AppChangelog {
+      * 新增版本只在最前面追加即可。
+      */
+     val ENTRIES: List<Pair<String, VersionChangelog>> = listOf(
+-        "6.6.7" to VersionChangelog(
+-            items = listOf(
+-                "🛠️" to "修复旧版 Android 系统 WebView 无法打开校内内置网页的问题",
+-            ),
+-        ),
+         "6.6.6" to VersionChangelog(
+             items = listOf(
+                 "🪶" to "终则有始，天行也。",
+diff --git a/app/src/main/java/com/xjtu/toolbox/util/WebViewAccountStorage.kt b/app/src/main/java/com/xjtu/toolbox/util/WebViewAccountStorage.kt
+index caa48165d..52cc7ce51 100644
+--- a/app/src/main/java/com/xjtu/toolbox/util/WebViewAccountStorage.kt
++++ b/app/src/main/java/com/xjtu/toolbox/util/WebViewAccountStorage.kt
+@@ -65,14 +65,7 @@ internal class WebViewClearBarrier(
+         check(withTimeoutOrNull(waitMillis) {
+             var current = pending
+             while (current != null) {
+-                try {
+-                    current.await()
+-                } catch (error: WebViewCleanupUnsupportedException) {
+-                    val latest = pending
+-                    if (current === latest) throw error
+-                    current = latest
+-                    continue
+-                }
++                current.await()
+                 val latest = pending
+                 if (current === latest) break
+                 current = latest
+@@ -111,15 +104,16 @@ internal class WebViewStorageGuard(
+     }
+ 
+     /**
+-     * 普通浏览限时等待，但任何排队中的清理未结束前不允许加载。
+-     * 若系统 WebView 不支持带回调的 DELETE_BROWSING_DATA（已执行 removeAllCookies 与旧版 deleteAllData），
+-     * 降级放行并返回 false，避免旧版系统 WebView 无法打开所有校内网页。
++     * Ordinary browsing has a bounded wait, but cannot load while any queued deletion is still running.
++     * A completed failure may use compatibility admission; strict entries keep requiring confirmed cleanup.
++     * Strict entries always clear on first process use, including after a marker failed to reach disk.
++     * Ordinary entries also retain their warning until this process confirms cleanup.
+      */
+     suspend fun awaitReady(requireConfirmed: Boolean = true): Boolean {
+         try {
+             synchronized(this) {
+                 val failure = barrier.failure
+-                if (failure is WebViewCleanupUnsupportedException) return false
++                if (failure is WebViewCleanupUnsupportedException) throw failure
+                 if (!barrier.hasAttempt &&
+                     (requireConfirmed || requiredInMemory || intent.getBoolean("required", false))) {
+                     clear()
+@@ -133,8 +127,6 @@ internal class WebViewStorageGuard(
+             return confirmedInProcess
+         } catch (error: CancellationException) {
+             throw error
+-        } catch (error: WebViewCleanupUnsupportedException) {
+-            return false
+         } catch (error: Exception) {
+             if (!requireConfirmed && !barrier.isClearing) return false
+             throw error
+@@ -142,42 +134,25 @@ internal class WebViewStorageGuard(
+     }
+ }
+ 
+-internal fun clearWebViewBrowsingData(
+-    removeAllCookies: ((Boolean) -> Unit) -> Unit = { CookieManager.getInstance().removeAllCookies(it) },
+-    flushCookies: () -> Unit = { CookieManager.getInstance().flush() },
+-    supportsDeleteBrowsingData: () -> Boolean = {
+-        WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)
+-    },
+-    deleteBrowsingDataCompat: (Runnable) -> Unit = {
+-        WebStorageCompat.deleteBrowsingData(WebStorage.getInstance(), it)
+-    },
+-    deleteAllDataLegacy: () -> Unit = { WebStorage.getInstance().deleteAllData() },
+-    complete: (Result<Unit>) -> Unit,
+-) {
+-    try {
+-        removeAllCookies {
+-            try {
+-                flushCookies()
+-                if (!supportsDeleteBrowsingData()) {
+-                    // 旧版系统 WebView 不支持带完成回调的 DELETE_BROWSING_DATA，仍调用旧接口尽力清理。
+-                    deleteAllDataLegacy()
+-                    throw WebViewCleanupUnsupportedException(
+-                        "当前 Android 系统 WebView 不支持确认存储清理完成，请更新系统 WebView 后重试。",
+-                    )
+-                }
+-                deleteBrowsingDataCompat(Runnable { complete(Result.success(Unit)) })
+-            } catch (error: Exception) { complete(Result.failure(error)) }
+-        }
+-    } catch (error: Exception) { complete(Result.failure(error)) }
+-}
+-
+ /** Publish before identity changes. The callback-less framework deletion cannot release this barrier. */
+ internal object WebViewAccountStorage {
+     private var guard: WebViewStorageGuard? = null
+     @Volatile private var initializationFailure: Exception? = null
+     private val barrier = WebViewClearBarrier { complete ->
+         Handler(Looper.getMainLooper()).post {
+-            clearWebViewBrowsingData(complete = complete)
++            try {
++                CookieManager.getInstance().removeAllCookies {
++                    try {
++                        CookieManager.getInstance().flush()
++                        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
++                            throw WebViewCleanupUnsupportedException(
++                                "当前 Android 系统 WebView 不支持确认存储清理完成，请更新系统 WebView 后重试。",
++                            )
++                        }
++                        WebStorageCompat.deleteBrowsingData(WebStorage.getInstance()) { complete(Result.success(Unit)) }
++                    } catch (error: Exception) { complete(Result.failure(error)) }
++                }
++            } catch (error: Exception) { complete(Result.failure(error)) }
+         }
+     }
+     val isClearing: Boolean get() = barrier.isClearing
+diff --git a/app/src/main/res/xml/data_extraction_rules.xml b/app/src/main/res/xml/data_extraction_rules.xml
+index 4828faf9f..446c84d33 100644
+--- a/app/src/main/res/xml/data_extraction_rules.xml
++++ b/app/src/main/res/xml/data_extraction_rules.xml
+@@ -29,7 +29,6 @@
+         <exclude domain="sharedpref" path="data_cache*"/>
+         <exclude domain="sharedpref" path="crash_reporter*"/>
+         <exclude domain="sharedpref" path="feedback*"/>
+-        <exclude domain="sharedpref" path="telemetry*"/>
+     </cloud-backup>
+     <device-transfer>
+         <exclude domain="database" path="."/>
+@@ -57,6 +56,5 @@
+         <exclude domain="sharedpref" path="data_cache*"/>
+         <exclude domain="sharedpref" path="crash_reporter*"/>
+         <exclude domain="sharedpref" path="feedback*"/>
+-        <exclude domain="sharedpref" path="telemetry*"/>
+     </device-transfer>
+ </data-extraction-rules>
 diff --git a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt b/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
 index 5ed449185..4f6a8c196 100644
 --- a/app/src/test/java/com/xjtu/toolbox/agent/AgentArticleLinkTest.kt
@@ -2425,6 +3613,427 @@ index 630588df4..aac918572 100644
 +        assertNull(DeepLinkRouter.resolve(processText("   "), schoolLinksApproved = true))
      }
  }
+diff --git a/app/src/test/java/com/xjtu/toolbox/plugin/MarketIndexParserTest.kt b/app/src/test/java/com/xjtu/toolbox/plugin/MarketIndexParserTest.kt
+index f9d753b5b..58367e4e0 100644
+--- a/app/src/test/java/com/xjtu/toolbox/plugin/MarketIndexParserTest.kt
++++ b/app/src/test/java/com/xjtu/toolbox/plugin/MarketIndexParserTest.kt
+@@ -2,7 +2,6 @@ package com.xjtu.toolbox.plugin
+ 
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertFalse
+-import org.junit.Assert.assertNull
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
+ import java.io.IOException
+@@ -62,20 +61,4 @@ class MarketIndexParserTest {
+         )
+         assertEquals(listOf("生活", "工具"), index.tags)
+     }
+-
+-    @Test
+-    fun downloadCountAcceptsZeroAndLeavesInvalidOrMissingValuesUnknown() {
+-        fun parse(fields: String) = MarketIndexParser.parse(
+-            """{"schema":1,"plugins":[{"id":"a.b","name":"n","type":"web","download":"https://e/a.zip"$fields}]}""",
+-        ).entries.single()
+-
+-        val entry = parse(""","downloadCount":9876543210,"downloadCountUpdatedAt":"2026-12-17T02:00:00Z"""")
+-        assertEquals(9876543210L, entry.downloadCount)
+-        assertEquals("2026-12-17T02:00:00Z", entry.downloadCountUpdatedAt)
+-        assertEquals(0L, parse(""","downloadCount":0""").downloadCount)
+-        assertNull(parse("").downloadCount)
+-        for (value in listOf("-1", "null", "1.5", "\"42\"", "true", "{}")) {
+-            assertNull(parse(""","downloadCount":$value""").downloadCount)
+-        }
+-    }
+ }
+diff --git a/app/src/test/java/com/xjtu/toolbox/sports/SportsWebStorageTest.kt b/app/src/test/java/com/xjtu/toolbox/sports/SportsWebStorageTest.kt
+index db9814adc..7ad37d419 100644
+--- a/app/src/test/java/com/xjtu/toolbox/sports/SportsWebStorageTest.kt
++++ b/app/src/test/java/com/xjtu/toolbox/sports/SportsWebStorageTest.kt
+@@ -7,7 +7,6 @@ import com.xjtu.toolbox.browser.browserRequiresConfirmedStorage
+ import com.xjtu.toolbox.util.WebViewClearBarrier
+ import com.xjtu.toolbox.util.WebViewCleanupUnsupportedException
+ import com.xjtu.toolbox.util.WebViewStorageGuard
+-import com.xjtu.toolbox.util.clearWebViewBrowsingData
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -202,8 +201,9 @@ class SportsWebStorageTest {
+         })
+         guard.clear()
+         assertFalse(runBlocking { guard.awaitReady(browserRequiresConfirmedStorage("https://example.org/")) })
+-        // 旧版 WebView 不支持 DELETE_BROWSING_DATA 时，降级返回 false 放行而非抛异常阻断页面
+-        assertFalse(runBlocking { guard.awaitReady(browserRequiresConfirmedStorage("", module)) })
++        assertTrue(runCatching {
++            runBlocking { guard.awaitReady(browserRequiresConfirmedStorage("", module)) }
++        }.exceptionOrNull() is WebViewCleanupUnsupportedException)
+     }
+ 
+     private fun until(check: () -> Boolean) {
+@@ -335,97 +335,8 @@ class SportsWebStorageTest {
+         })
+         unsupported.clear()
+         assertFalse(runBlocking { unsupported.awaitReady(requireConfirmed = false) })
+-        assertFalse(runBlocking { unsupported.awaitReady() })
++        val strict = runCatching { runBlocking { unsupported.awaitReady() } }.exceptionOrNull()
++        assertTrue(strict is WebViewCleanupUnsupportedException)
+         assertTrue(prefs.getBoolean("required", false))
+     }
+-
+-    @Test fun unsupportedWebViewRunsLegacyCleanupAndAdmitsCampusPagesAfterCookiesClear() = runTest {
+-        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+-            "webview-legacy-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+-        val cookieCallbacks = mutableListOf<(Boolean) -> Unit>()
+-        var flushed = 0
+-        var legacyDeletes = 0
+-        val barrier = WebViewClearBarrier { complete ->
+-            clearWebViewBrowsingData(
+-                removeAllCookies = { cb -> cookieCallbacks.add(cb) },
+-                flushCookies = { flushed++ },
+-                supportsDeleteBrowsingData = { false },
+-                deleteAllDataLegacy = { legacyDeletes++ },
+-                complete = complete,
+-            )
+-        }
+-        val guard = WebViewStorageGuard(prefs, barrier)
+-
+-        // 首次打开校内网页（m-class.xjtu.edu.cn）时，等 removeAllCookies 与旧版 deleteAllData 执行完后降级放行
+-        val firstLoad = async {
+-            guard.awaitReady(browserRequiresConfirmedStorage("https://m-class.xjtu.edu.cn/"))
+-        }
+-        runCurrent()
+-        assertEquals(1, cookieCallbacks.size)
+-        assertFalse("Cookie 清理完成前不应放行", firstLoad.isCompleted)
+-        cookieCallbacks[0](true)
+-        runCurrent()
+-        assertFalse(firstLoad.await())
+-        assertEquals(1, flushed)
+-        assertEquals(1, legacyDeletes)
+-
+-        // 后续再次打开校内网页直接降级放行，不重复阻塞或卡死
+-        assertFalse(guard.awaitReady(browserRequiresConfirmedStorage("https://jwxt.xjtu.edu.cn/")))
+-        assertEquals(1, cookieCallbacks.size)
+-
+-        // 切号再次触发 clear() 时，仍会执行新一轮 Cookie 与旧版 WebStorage 清理，且等待 Cookie 清理完成
+-        guard.clear()
+-        val afterSwitch = async {
+-            guard.awaitReady(browserRequiresConfirmedStorage("https://m-class.xjtu.edu.cn/"))
+-        }
+-        runCurrent()
+-        assertEquals(2, cookieCallbacks.size)
+-        assertFalse(afterSwitch.isCompleted)
+-        cookieCallbacks[1](true)
+-        runCurrent()
+-        assertFalse(afterSwitch.await())
+-        assertEquals(2, flushed)
+-        assertEquals(2, legacyDeletes)
+-    }
+-
+-    @Test fun unsupportedFailureOnOlderCleanupWaitsForQueuedNewerCleanupBeforeDowngrading() = runTest {
+-        val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
+-            "webview-legacy-race-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
+-        val cookieCallbacks = mutableListOf<(Boolean) -> Unit>()
+-        var flushed = 0
+-        var legacyDeletes = 0
+-        val barrier = WebViewClearBarrier { complete ->
+-            clearWebViewBrowsingData(
+-                removeAllCookies = { cb -> cookieCallbacks.add(cb) },
+-                flushCookies = { flushed++ },
+-                supportsDeleteBrowsingData = { false },
+-                deleteAllDataLegacy = { legacyDeletes++ },
+-                complete = complete,
+-            )
+-        }
+-        val guard = WebViewStorageGuard(prefs, barrier)
+-
+-        // 先排队两次清理：A 与 B
+-        guard.clear()
+-        guard.clear()
+-        val admission = async {
+-            guard.awaitReady(browserRequiresConfirmedStorage("https://m-class.xjtu.edu.cn/"))
+-        }
+-        runCurrent()
+-        assertEquals(1, cookieCallbacks.size)
+-        assertFalse(admission.isCompleted)
+-
+-        // A 因不支持 DELETE_BROWSING_DATA 结束时，B 仍在等待 Cookie 回调，此时不得提前降级放行
+-        cookieCallbacks[0](true)
+-        runCurrent()
+-        assertEquals(2, cookieCallbacks.size)
+-        assertFalse("仍有更新的清理排队时，不应因旧清理的降级异常提前放行", admission.isCompleted)
+-
+-        // 等到 B 的 Cookie 与旧版存储清理完成后才降级放行
+-        cookieCallbacks[1](true)
+-        runCurrent()
+-        assertFalse(admission.await())
+-        assertEquals(2, flushed)
+-        assertEquals(2, legacyDeletes)
+-    }
+ }
+diff --git a/app/src/test/java/com/xjtu/toolbox/telemetry/TelemetryTest.kt b/app/src/test/java/com/xjtu/toolbox/telemetry/TelemetryTest.kt
+deleted file mode 100644
+index f89c45b7a..000000000
+--- a/app/src/test/java/com/xjtu/toolbox/telemetry/TelemetryTest.kt
++++ /dev/null
+@@ -1,245 +0,0 @@
+-package com.xjtu.toolbox.telemetry
+-
+-import android.app.Application
+-import android.content.Context
+-import android.content.SharedPreferences
+-import java.time.Instant
+-import java.util.UUID
+-import kotlinx.coroutines.runBlocking
+-import kotlinx.serialization.decodeFromString
+-import kotlinx.serialization.json.Json
+-import org.junit.Assert.assertEquals
+-import org.junit.Assert.assertFalse
+-import org.junit.Assert.assertNotEquals
+-import org.junit.Assert.assertNotNull
+-import org.junit.Assert.assertNull
+-import org.junit.Assert.assertTrue
+-import org.junit.Test
+-import org.junit.runner.RunWith
+-import org.robolectric.RobolectricTestRunner
+-import org.robolectric.RuntimeEnvironment
+-import org.robolectric.annotation.Config
+-
+-@RunWith(RobolectricTestRunner::class)
+-@Config(sdk = [35], application = Application::class)
+-class TelemetryTest {
+-    private val app: Application = RuntimeEnvironment.getApplication()
+-    private val idA = "a".repeat(32)
+-    private val idB = "b".repeat(32)
+-    private val dayOne = Instant.parse("2026-12-19T03:00:00Z").toEpochMilli()
+-    // UTC 16:00 已经是北京时间次日 00:00。
+-    private val dayTwo = Instant.parse("2026-12-19T16:00:00Z").toEpochMilli()
+-
+-    private fun freshPrefs(): SharedPreferences =
+-        app.getSharedPreferences("telemetry_test_${UUID.randomUUID()}", Context.MODE_PRIVATE)
+-
+-    @Test
+-    fun defaultIsOptOutAndCreatesNothingUntilExplicitlyEnabled() {
+-        val prefs = freshPrefs()
+-        var generated = 0
+-        val store = TelemetryStore(prefs, newId = { generated += 1; idA }, now = { dayOne })
+-
+-        assertNull(store.consent())
+-        assertFalse(store.isEnabled())
+-        assertNull(store.installId())
+-        assertFalse(store.enqueueDailyActive())
+-        assertTrue(store.pendingEvents().isEmpty())
+-        assertEquals(0, generated)
+-
+-        store.enable()
+-        assertTrue(store.isEnabled())
+-        assertEquals(idA, store.installId())
+-        assertEquals(1, generated)
+-
+-        // 再次打开不是重新安装：不能换 ID，也不能丢队列。
+-        assertTrue(store.enqueueDailyActive(eventId = "1".repeat(32)))
+-        store.enable()
+-        assertEquals(idA, store.installId())
+-        assertEquals(1, store.pendingEvents().size)
+-    }
+-
+-    @Test
+-    fun dailyActiveIsIdempotentPerBeijingDayAndRollsOverAtMidnight() {
+-        val prefs = freshPrefs()
+-        val store = TelemetryStore(prefs, newId = { idA }, now = { dayOne })
+-        store.enable()
+-
+-        // eventId 由生产随机数生成；直接断言格式和事件内容，避免依赖固定实现。
+-        assertTrue(store.enqueueDailyActive(occurredAtMs = dayOne))
+-        assertFalse(store.enqueueDailyActive(occurredAtMs = dayOne + 60_000))
+-        assertEquals(1, store.pendingEvents().size)
+-        val first = store.pendingEvents().single()
+-        assertEquals("app_active", first.name)
+-        assertEquals("2026-12-19T03:00:00Z", first.occurredAt)
+-        assertTrue(first.id.matches(Regex("^[0-9a-f]{32}$")))
+-        assertTrue(store.enqueueDailyActive(occurredAtMs = dayTwo))
+-        assertEquals(2, store.pendingEvents().size)
+-        assertEquals("2026-12-19T16:00:00Z", store.pendingEvents().last().occurredAt)
+-
+-        assertEquals("2026-12-19", beijingTelemetryDay(dayTwo - 1000))
+-        assertEquals("2026-12-20", beijingTelemetryDay(dayTwo))
+-    }
+-
+-    @Test
+-    fun randomInstallIdIsDedicated128BitHex() {
+-        val ids = List(100) { randomTelemetryId() }
+-        assertTrue(ids.all { it.matches(Regex("^[0-9a-f]{32}$")) })
+-        assertEquals(100, ids.toSet().size)
+-    }
+-
+-    @Test
+-    fun buildChannelsKeepLocalDebugOutAndTagDevPreviewPackagesSeparately() {
+-        val url = "https://api.dzhz.top/telemetry"
+-        assertFalse(telemetryAvailableFor(debug = true, preview = false, baseUrl = url))
+-        assertFalse(telemetryAvailableFor(debug = false, preview = false, baseUrl = ""))
+-        assertTrue(telemetryAvailableFor(debug = false, preview = false, baseUrl = url))
+-        assertTrue(telemetryAvailableFor(debug = false, preview = true, baseUrl = url))
+-        assertTrue(telemetryAvailableFor(debug = true, preview = true, baseUrl = url))
+-
+-        assertEquals("release", telemetryChannelFor(debug = false, preview = false, devApp = false))
+-        assertEquals("beta", telemetryChannelFor(debug = false, preview = true, devApp = false))
+-        assertEquals("dev", telemetryChannelFor(debug = true, preview = true, devApp = true))
+-        assertEquals("dev", telemetryChannelFor(debug = true, preview = true, devApp = false))
+-    }
+-
+-    @Test
+-    fun successfulBatchIsRemovedAndSameDayForegroundDoesNotRepeatIt() = runBlocking {
+-        val prefs = freshPrefs()
+-        var nowMs = dayOne
+-        val store = TelemetryStore(prefs, newId = { idA }, now = { nowMs })
+-        val transport = FakeTransport()
+-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { nowMs })
+-
+-        // 尚未同意：前台、后台都不产生请求或队列。
+-        assertTrue(engine.onForeground())
+-        assertTrue(transport.events.isEmpty())
+-        assertNull(store.installId())
+-
+-        assertTrue(engine.setEnabled(true))
+-        assertEquals(1, transport.events.size)
+-        val batch = Json { ignoreUnknownKeys = true }.decodeFromString<TelemetryBatch>(transport.events.single())
+-        assertEquals(1, batch.schemaVersion)
+-        assertEquals("android", batch.platform)
+-        assertEquals(idA, batch.installId)
+-        assertEquals("6.6.8", batch.versionName)
+-        assertEquals(111, batch.versionCode)
+-        assertEquals("release", batch.channel)
+-        assertEquals("2026-12-19T03:00:00Z", batch.events.single().occurredAt)
+-        assertEquals("app_active", batch.events.single().name)
+-        assertTrue(store.pendingEvents().isEmpty())
+-
+-        // 同一天再次回前台只尝试发送队列，不重复产生事件。
+-        nowMs = dayOne + 3_600_000
+-        assertTrue(engine.onForeground())
+-        assertEquals(1, transport.events.size)
+-    }
+-
+-    @Test
+-    fun failedUploadKeepsQueueAndNextDayAddsSecondEventUntilRetrySucceeds() = runBlocking {
+-        val prefs = freshPrefs()
+-        var nowMs = dayOne
+-        val store = TelemetryStore(prefs, newId = { idA }, now = { nowMs })
+-        val transport = FakeTransport()
+-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8-beta.3", 111, "beta"), now = { nowMs })
+-        assertTrue(engine.setEnabled(true))
+-        assertEquals("6.6.8-beta.3", transport.lastBatch().versionName)
+-        assertEquals("beta", transport.lastBatch().channel)
+-
+-        nowMs = dayTwo
+-        transport.eventsOk = false
+-        assertFalse(engine.onForeground())
+-        assertEquals(1, store.pendingEvents().size)
+-        assertEquals(2, transport.events.size)
+-
+-        // 网络恢复后同一天再次前台：重发的是已排队事件，不会多排一条。
+-        transport.eventsOk = true
+-        nowMs = dayTwo + 60_000
+-        assertTrue(engine.onForeground())
+-        assertEquals(3, transport.events.size)
+-        val retried = transport.lastBatch()
+-        assertEquals(1, retried.events.size)
+-        assertEquals(Instant.ofEpochMilli(dayTwo).toString(), retried.events.single().occurredAt)
+-        assertTrue(store.pendingEvents().isEmpty())
+-    }
+-
+-    @Test
+-    fun disablingStopsCollectionClearsQueueAndRetriesForgetWithSameId() = runBlocking {
+-        val prefs = freshPrefs()
+-        val store = TelemetryStore(prefs, newId = { idA }, now = { dayOne })
+-        val transport = FakeTransport()
+-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { dayOne })
+-        assertTrue(engine.setEnabled(true))
+-        assertEquals(1, transport.events.size)
+-
+-        transport.forgetOk = false
+-        assertFalse(engine.setEnabled(false))
+-        assertFalse(store.isEnabled())
+-        assertNull(store.installId())
+-        assertTrue(store.pendingEvents().isEmpty())
+-        assertEquals(setOf(idA), store.pendingForgets())
+-        assertEquals(idA, transport.lastForget().installId)
+-
+-        // 关闭后冷启动只重试删除，不再排入/上报任何活跃事件。
+-        val eventRequestsBefore = transport.events.size
+-        transport.forgetOk = true
+-        assertTrue(engine.onForeground())
+-        assertEquals(eventRequestsBefore, transport.events.size)
+-        assertTrue(store.pendingForgets().isEmpty())
+-        assertEquals(2, transport.forgets.size)
+-        assertEquals(idA, transport.lastForget().installId)
+-        assertEquals(TelemetryConsent.DISABLED, store.consent())
+-    }
+-
+-    @Test
+-    fun turningBackOnAllocatesANewIdAfterPreviousOptOut() = runBlocking {
+-        val prefs = freshPrefs()
+-        val ids = ArrayDeque(listOf(idA, idB))
+-        val store = TelemetryStore(prefs, newId = { ids.removeFirst() }, now = { dayOne })
+-        val transport = FakeTransport()
+-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { dayOne })
+-
+-        assertTrue(engine.setEnabled(true))
+-        assertEquals(idA, store.installId())
+-        assertTrue(engine.setEnabled(false))
+-        assertTrue(store.pendingForgets().isEmpty())
+-        assertTrue(engine.setEnabled(true))
+-        assertEquals(idB, store.installId())
+-        assertNotEquals(idA, store.installId())
+-        assertEquals(idB, transport.lastBatch().installId)
+-        assertNotNull(store.consent())
+-    }
+-
+-    @Test
+-    fun corruptPendingQueueIsDiscardedWithoutBlockingNewDay() {
+-        val prefs = freshPrefs()
+-        val store = TelemetryStore(prefs, newId = { idA }, now = { dayOne })
+-        store.enable()
+-        prefs.edit().putString("events", "{broken").putString("last_queued_day", "2026-12-19").commit()
+-        assertTrue(store.pendingEvents().isEmpty())
+-        assertTrue(store.enqueueDailyActive(occurredAtMs = dayOne))
+-        assertEquals(1, store.pendingEvents().size)
+-    }
+-
+-    private class FakeTransport : TelemetryTransport {
+-        var eventsOk = true
+-        var forgetOk = true
+-        val events = mutableListOf<String>()
+-        val forgets = mutableListOf<String>()
+-
+-        override suspend fun postEvents(json: String): Boolean {
+-            events += json
+-            return eventsOk
+-        }
+-
+-        override suspend fun postForget(json: String): Boolean {
+-            forgets += json
+-            return forgetOk
+-        }
+-
+-        fun lastBatch(): TelemetryBatch =
+-            Json { ignoreUnknownKeys = true }.decodeFromString<TelemetryBatch>(events.last())
+-
+-        fun lastForget(): TelemetryForgetRequest =
+-            Json { ignoreUnknownKeys = true }.decodeFromString<TelemetryForgetRequest>(forgets.last())
+-    }
+-}
+diff --git a/desktop/build.gradle.kts b/desktop/build.gradle.kts
+index dc088715b..9dc66a242 100644
+--- a/desktop/build.gradle.kts
++++ b/desktop/build.gradle.kts
+@@ -7,7 +7,7 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+  * 桌面包的版本号（jpackage 的 `--app-version`）。⚠️ 必须与 `:app` 的 `versionName` 逐字相同：
+  * 两个手抄本会漂（App 5.2.0 / 安装包 5.1.1 就是这么来的），`DesktopPackageVersionJvmTest` 盯着这件事。
+  */
+-val desktopPackageVersion = "6.6.7"
++val desktopPackageVersion = "6.6.6"
+ 
+ /** 打包机是不是 Windows：jpackage 不能交叉构建，安装包与 app-image 都在本机系统上产出。 */
+ val isWindowsHost = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
 diff --git a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt
 index 478e4d739..aa88a3630 100644
 --- a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/ToolboxDesktopApp.kt
@@ -2438,6 +4047,30 @@ index 478e4d739..aa88a3630 100644
  
          // 插件系统整块在 :app：dex 加载、内置浏览器、本机文件与通知都是安卓专属，桌面端没有这一套。
          AppRoute.Plugins -> NotPortedScreen(onNavigate)
+diff --git a/docs/plugins.md b/docs/plugins.md
+index 7984aa349..d0819c0e0 100644
+--- a/docs/plugins.md
++++ b/docs/plugins.md
+@@ -433,10 +433,6 @@ App 从**索引地址**拉一份目录（默认 `https://dzhz.top/plugin-market.
+ | `id` `name` `type` `download` | 必填；`type` 只认 `dex` / `web` / `web-ui`，`download` 与 `mirrors[]` 必须是 https，缺一条就跳过这一条 |
+ | `versionCode` | 和包里清单一致；大于已装版本时市场标「可更新」，否则点进去直接到详情页 |
+ | `minAppVersionCode` | App 版本不够时不下载，提示先更新 App |
+-| `downloadCount` | 可选非负整数。GitHub 正式 Release 的插件 ZIP 附件累计下载次数，缺失时隐藏 |
+-| `downloadCountUpdatedAt` | 可选 ISO 8601 时间，上次成功统计的时间 |
+-| `downloadCountSource` | 可选统计来源。填写 `repository`（`owner/repo`）和 `assetNames`（ZIP 文件名列表）；文件名允许 `{id}` 和 `{version}`，后者使用去掉前导 `v` 的 Release 标签 |
+-| `downloadCountOrigin` | 同步任务记录的实际统计来源，使用相同的仓库和附件名结构 |
+ | `sha256` | **整包 zip** 的摘要（可带 `sha256:` 前缀，就是 GitHub Release 资产的 digest）；没有就不让装 |
+ | `mirrors` | 同一个包的备用地址，主地址失败按顺序试 |
+ | `featured` | 进顶部横滑「精选」 |
+@@ -448,8 +444,6 @@ App 从**索引地址**拉一份目录（默认 `https://dzhz.top/plugin-market.
+ 
+ 上架 / 更新插件：发 Release 后改 `plugin-market.json` 里那一条的 `version`、`versionCode`、`download`、`sha256`、`size`，推到 dzhz-server 的 main 即自动部署。
+ 
+-下载量由定时任务更新，统计来源须是公开仓库。未配置来源时，从 `download` 或 `mirrors` 里的 GitHub Release 附件链接识别仓库和文件名。历史版本采用其他命名时，通过 `downloadCountSource.assetNames` 配置。来源变化后会清除旧统计。统计包含重复下载、更新和站外直链下载，仅覆盖 GitHub 附件，镜像流量另计。
+-
+ ---
+ 
+ ## 安全模型
 diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt
 index da263c7c9..cf5456deb 100644
 --- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt
@@ -2451,6 +4084,28 @@ index da263c7c9..cf5456deb 100644
          append("- 日程页支持手动添加、编辑和删除自建日程，也可让小岱按明确要求添加；有截止时间、不占时段的事项记进「消息 → 待办」（收纳页右上角 ＋ 手建，可挑颜色、标重要程度）。\n")
          append("- 我的：账号管理（切换或添加账号）、下载管理（课件和回放），右上角是扫一扫。在读证明、学籍证明、学信网材料在首页「证明材料」里，学业进度、成绩单也在首页。我的 → 设置：外观（主题、首页内容、底栏）、通用（连接模式、课表来源等）、通知与提醒（Android）、小岱、关于（更新日志、清除缓存、崩溃上报、导出/导入数据存档）。校园账号凭据保存在本机；对话和工具结果会发给用户配置的模型服务，MCP 调用会把确认的参数发给对应服务。\n")
          append("功能目录（名称：说明）：\n")
+diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/DiscussionsScreen.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/DiscussionsScreen.kt
+index ea5384c7d..beab97ea7 100644
+--- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/DiscussionsScreen.kt
++++ b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/DiscussionsScreen.kt
+@@ -743,7 +743,7 @@ fun DiscussionComposer(
+     LaunchedEffect(postable) {
+         if (state.categories.isNotEmpty() && postable.none { it.id == state.categoryId }) {
+             val first = postable.firstOrNull()
+-            onEdit(state.title, state.body, first?.id)
++            onEdit(state.title, bodyForCategory(first, state.body), first?.id)
+         }
+     }
+     // 发新帖时能 @ 的人：列表里出现过的作者
+@@ -825,7 +825,7 @@ fun DiscussionComposer(
+                     failed = state.categoriesError,
+                     enabled = !state.submitting,
+                     onRetry = onRetryCategories,
+-                    onPick = { id -> onEdit(state.title, state.body, id) },
++                    onPick = { id -> onEdit(state.title, bodyForCategory(postable.firstOrNull { it.id == id }, state.body), id) },
+                 )
+                 TextField(
+                     value = state.title,
 diff --git a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardTint.kt b/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardTint.kt
 index eb46ed680..0b0b67647 100644
 --- a/feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeCardTint.kt
@@ -2475,6 +4130,58 @@ index 7bb4d59bc..abedcfd3d 100644
          AppRoute.Agent -> Icons.Default.SmartToy
          AppRoute.Community -> Icons.Default.Forum
          AppRoute.Games -> Icons.Default.SportsEsports
+diff --git a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/Eula.kt b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/Eula.kt
+index fbb067811..c4fb896d7 100644
+--- a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/Eula.kt
++++ b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/legal/Eula.kt
+@@ -51,7 +51,6 @@ object Eula {
+                 buildAnnotatedString {
+                     append("本应用通过 HTTPS 协议访问学校各业务系统接口获取数据，校园系统请求均在您的设备上发起。您的账号凭据（用户名和密码）仅加密存储在本地设备中，不会上传至开发者服务器。")
+                     append("应用闪退时，会在下次启动后匿名上报崩溃日志（异常堆栈、应用版本、机型与系统版本，其中的网址参数、长串数字和令牌已预先脱敏），仅用于定位和修复问题，可在「设置 → 关于 → 自动上报崩溃日志」中关闭。")
+-                    append("如您在 Android 客户端询问时主动允许，或在其中开启匿名使用统计，应用会上报随机生成的安装标识、应用版本、平台和每个自然日的活跃记录，用于统计活跃设备与版本分布；不会上传学号、账号、成绩、课表或聊天内容。该统计默认不启用，可随时在「设置 → 数据与隐私 → 匿名使用统计」关闭，关闭后将停止上报并请求删除服务端对应记录。")
+                     pushStyle(boldStyle); append("请勿将账号、验证码、API Key 等敏感信息交给不可信来源。"); pop()
+                 }
+             ),
+diff --git a/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/BulletinApi.kt b/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/BulletinApi.kt
+index 782901bb9..213c46542 100644
+--- a/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/BulletinApi.kt
++++ b/shared/data/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/BulletinApi.kt
+@@ -10,12 +10,10 @@ import java.util.concurrent.TimeUnit
+ /**
+  * announce 分支上的文件（公告 `bulletin.json`、大家在问 `feedback-qa.json`）的取数。
+  *
+- * 公告优先从 dzhz-server 的 D1 公共只读接口取，失败再回退到旧版 GitHub announce 分支
+- * （旧版客户端仍直接读该分支，服务端发布时会导出兼容文件）。「大家在问」兜底文件仍读 announce 分支。
++ * 都从 GitHub 上的 announce 分支取；分支由 announce.yml 从讨论区「通知公告」生成。
+  */
+ object BulletinApi {
+     private const val TAG = "BulletinApi"
+-    private const val PRIMARY_BULLETIN_URL = "https://api.dzhz.top/announcements/bulletin.json"
+     private const val GITHUB_BASE = "https://raw.githubusercontent.com/xjtu-dzhz/dzhz/announce/"
+ 
+     private val client = HttpClients.base.newBuilder()
+@@ -31,7 +29,7 @@ object BulletinApi {
+     )
+ 
+     suspend fun fetch(uaVersion: String): FetchResult? = withContext(Dispatchers.IO) {
+-        val json = fetchUrl(PRIMARY_BULLETIN_URL, uaVersion) ?: fetchFileNow(BULLETIN_FILE, uaVersion)
++        val json = fetchUrl(GITHUB_BASE + BULLETIN_FILE, uaVersion)
+         json?.let { FetchResult(BulletinRules.parsePayload(it), it) }
+     }
+ 
+diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/ChoiceTile.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/ChoiceTile.kt
+index 4c05931e2..5dd3527f8 100644
+--- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/ChoiceTile.kt
++++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/ChoiceTile.kt
+@@ -112,7 +112,7 @@ fun ChoiceList(state: ChoiceState, options: List<String>, allowOther: Boolean, m
+     }
+ }
+ 
+-/** 投票「其他（自己填）」的统计占位字，与公告投票客户端/服务端口径保持一致。 */
++/** 与统计端（`announce.py` 的 `OTHER`）同一个字。 */
+ const val OTHER_CHOICE = "其他"
+ 
+ /**
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt
 index aff379b8d..993e97a11 100644
 --- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt
@@ -2522,6 +4229,83 @@ index aff379b8d..993e97a11 100644
                  }
              }
          }
+diff --git a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/community/GithubDiscussions.kt b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/community/GithubDiscussions.kt
+index df68c7f2f..57cb2fb39 100644
+--- a/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/community/GithubDiscussions.kt
++++ b/shared/model/src/commonMain/kotlin/com/xjtu/toolbox/community/GithubDiscussions.kt
+@@ -70,16 +70,28 @@ fun discussionSearchText(owner: String, name: String, query: DiscussionQuery): S
+     append(' ').append(query.sort.searchTerm)
+ }
+ 
+-/** 历史「通知公告」分类 ID（只读留档；App 公告已改由 dzhz-server 管理后台维护）。slug 会随改名变，按 ID 认。 */
++/** 只有这个分类限制发帖（「通知公告」，App 公告的来源，见 .github/workflows/announce.yml）。GitHub 没有公告格式字段；slug 会随改名变，按 ID 认。 */
+ const val ANNOUNCEMENT_CATEGORY_ID = "DIC_kwDORTKuMs4DGBYS"
+ 
+-/** 「通知公告」已不再是公告发布入口，任何角色都不能在 App 内往该分类发帖或切换过去；其他分类保持不变。 */
++/** 公告分类是 GitHub 的公告格式：只有仓库 ADMIN / MAINTAIN 能发；WRITE（协作者）和普通用户都不行。 */
+ fun canPostIn(category: GithubDiscussionCategory, viewerPermission: String?): Boolean =
+-    category.id != ANNOUNCEMENT_CATEGORY_ID
++    category.id != ANNOUNCEMENT_CATEGORY_ID || viewerPermission == "ADMIN" || viewerPermission == "MAINTAIN"
+ 
+ fun postableCategories(categories: List<GithubDiscussionCategory>, viewerPermission: String?) =
+     categories.filter { canPostIn(it, viewerPermission) }
+ 
++/** 公告表单的「### 小标题」骨架：App 发帖不走 GitHub 表单，没有这些小节 announce.py 不认。与 announce.py 的 SKELETON 同一份。 */
++const val ANNOUNCE_SKELETON = "### 等级\n\n普通\n\n### 正文\n\n\n\n### 链接\n\n\n\n### 开始时间\n\n\n\n### 截止时间\n\n\n\n" +
++    "### 最低版本\n\n\n\n### 最高版本\n\n\n\n### 投票选项\n\n\n\n### 设置\n\n- [ ] 投票可多选\n" +
++    "- [ ] 必须点确认才能关掉\n- [ ] 启动时拦住不让用（慎用）"
++
++/** 换到公告分类且正文空着就填骨架；从公告换走时骨架没动过就清掉。 */
++fun bodyForCategory(category: GithubDiscussionCategory?, body: String): String = when {
++    category?.id == ANNOUNCEMENT_CATEGORY_ID -> body.ifBlank { ANNOUNCE_SKELETON }
++    body == ANNOUNCE_SKELETON -> ""
++    else -> body
++}
++
+ data class GithubDiscussionComment(
+     val id: String, val body: String, val author: String?, val isAnswer: Boolean,
+     val canMarkAnswer: Boolean = false, val canUnmarkAnswer: Boolean = false,
+diff --git a/shared/model/src/commonTest/kotlin/com/xjtu/toolbox/community/DiscussionQueryTest.kt b/shared/model/src/commonTest/kotlin/com/xjtu/toolbox/community/DiscussionQueryTest.kt
+index 79e9af628..9366fd798 100644
+--- a/shared/model/src/commonTest/kotlin/com/xjtu/toolbox/community/DiscussionQueryTest.kt
++++ b/shared/model/src/commonTest/kotlin/com/xjtu/toolbox/community/DiscussionQueryTest.kt
+@@ -28,10 +28,9 @@ class DiscussionQueryTest {
+     }
+ 
+     @Test
+-    fun legacyAnnouncementCategoryIsReadOnlyForEveryone() {
+-        for (perm in listOf("ADMIN", "MAINTAIN", "WRITE", "TRIAGE", "READ", null)) {
+-            assertFalse(canPostIn(notice, perm), perm.toString())
+-        }
++    fun onlyAdminAndMaintainCanPostAnnouncements() {
++        for (perm in listOf("ADMIN", "MAINTAIN")) assertTrue(canPostIn(notice, perm), perm)
++        for (perm in listOf("WRITE", "TRIAGE", "READ", null)) assertFalse(canPostIn(notice, perm), perm.toString())
+     }
+ 
+     @Test
+@@ -40,10 +39,18 @@ class DiscussionQueryTest {
+     }
+ 
+     @Test
+-    fun postableCategoriesNeverOfferLegacyAnnouncementCategory() {
++    fun postableCategoriesHidesAnnouncementFromOrdinaryUsers() {
+         val all = listOf(general, notice)
+-        for (perm in listOf("ADMIN", "MAINTAIN", "WRITE", "TRIAGE", "READ", null)) {
+-            assertEquals(listOf(general), postableCategories(all, perm), perm.toString())
+-        }
++        assertEquals(listOf(general), postableCategories(all, "WRITE"))
++        assertEquals(listOf(general), postableCategories(all, null))
++        assertEquals(all, postableCategories(all, "MAINTAIN"))
++    }
++
++    @Test
++    fun announcementCategoryPrefillsFormSkeleton() {
++        assertEquals(ANNOUNCE_SKELETON, bodyForCategory(notice, ""))
++        assertEquals("写好的", bodyForCategory(notice, "写好的"))
++        assertEquals("", bodyForCategory(general, ANNOUNCE_SKELETON))
++        assertEquals("写好的", bodyForCategory(general, "写好的"))
+     }
+ }
 diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
 index d3626e774..066d7af90 100644
 --- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/home/AppServices.kt
