@@ -2192,7 +2192,7 @@ index 729279bb1..12bde6b5a 100644
  }
 diff --git a/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt
 new file mode 100644
-index 000000000..0cdc3ce47
+index 000000000..080086758
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt
 @@ -0,0 +1,310 @@
