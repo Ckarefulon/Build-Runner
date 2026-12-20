@@ -1818,7 +1818,7 @@ index 7b72d0136..000000000
 -}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/ClipboardSchoolLinkTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/ClipboardSchoolLinkTest.kt
 new file mode 100644
-index 000000000..468a6cfb7
+index 000000000..7784e59d9
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/ClipboardSchoolLinkTest.kt
 @@ -0,0 +1,254 @@
@@ -2034,12 +2034,12 @@ index 000000000..468a6cfb7
 +        // 读出来的是文本 + 剪贴板时间戳；时间戳来自系统，重新复制一次会变（拿不到时为 0，不抛）
 +        val first = readClipboardSnapshot(app)
 +        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", first?.text)
-+        Thread.sleep(5)
++        // Robolectric 的时钟不走真实时间：显式把系统时钟往前拨一点，模拟用户过一会儿又复制了一次
++        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(50))
 +        copy("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
 +        val second = readClipboardSnapshot(app)
-+        if (first != null && second != null && first.stamp != 0L) {
-+            assertEquals("重新复制一次时间戳会变", first.stamp != second.stamp, true)
-+        }
++        assertTrue("系统应给出非零的剪贴板时间戳", first != null && first.stamp != 0L)
++        assertTrue("重新复制一次时间戳会变", second != null && first != null && first.stamp != second.stamp)
 +    }
 +
 +    // ── 气泡点开直接进内置浏览器 ──
