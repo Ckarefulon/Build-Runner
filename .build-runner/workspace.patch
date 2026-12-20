@@ -365,7 +365,7 @@ index 9634ab300..9c79af524 100644
              factory = { context ->
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/ClipboardSchoolLink.kt b/app/src/main/java/com/xjtu/toolbox/browser/ClipboardSchoolLink.kt
 new file mode 100644
-index 000000000..c255c3fa4
+index 000000000..4bc06aff0
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/ClipboardSchoolLink.kt
 @@ -0,0 +1,198 @@
@@ -469,7 +469,7 @@ index 000000000..c255c3fa4
 +        if (!isEnabled(context)) return null
 +        val snapshot = readClipboardSnapshot(context) ?: return null
 +        val last = lastAlerted(context)
-+        return announceableClipboardLink(snapshot.text, snapshot.stamp, last?.target, last?.stamp)
++        return announceableClipboardLink(snapshot.text, snapshot.stamp, last?.target, last?.stamp ?: 0L)
 +    }
 +}
 +
