@@ -2290,10 +2290,10 @@ index 729279bb1..12bde6b5a 100644
  }
 diff --git a/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt
 new file mode 100644
-index 000000000..01863bfa1
+index 000000000..bdf19a796
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt
-@@ -0,0 +1,368 @@
+@@ -0,0 +1,369 @@
 +package com.xjtu.toolbox.main
 +
 +import android.app.Application
@@ -2312,6 +2312,7 @@ index 000000000..01863bfa1
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performClick
 +import androidx.compose.ui.test.performTouchInput
++import androidx.compose.ui.test.swipe
 +import com.xjtu.toolbox.agent.ProactiveBubbleHost
 +import com.xjtu.toolbox.agent.ProactiveMessage
 +import com.xjtu.toolbox.browser.ClipboardLinkHit
