@@ -3626,10 +3626,10 @@ index 000000000..815dec40b
 +private const val CLIPBOARD_LINK_BAR_Z_INDEX = 50f
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt b/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt
 new file mode 100644
-index 000000000..e13e40df8
+index 000000000..002467f34
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,150 @@
 +package com.xjtu.toolbox.main
 +
 +import android.util.Log
@@ -3757,6 +3757,9 @@ index 000000000..e13e40df8
 +        // 都会被它整个挡住。先留着不显示、也不记「已提醒」，等它关了再提醒——宁可晚一拍，也别让提醒没人看见。
 +        if (OpenDrawers.anyWindowOpen) {
 +            snapshotFlow { !OpenDrawers.anyWindowOpen }.first { it }
++            // 计数归零会让宿主重组、把新的 bubbleSlotReady 交进来并重启本效应；先等下一帧，
++            // 别拿抽屉还开着时的旧值去决定落点（否则会误走底部消息条分支）
++            withFrameNanos { }
 +            if (!enabled || suppressed) return@LaunchedEffect
 +        }
 +        if (!bubbleSlotReady) {
