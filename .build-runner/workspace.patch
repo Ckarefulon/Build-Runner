@@ -1101,17 +1101,22 @@ index 0a05f0153..c91fcc4e4 100644
                  })
          }
 diff --git a/app/src/main/java/com/xjtu/toolbox/jiaocai1/AndroidTextbookAgentLayout.kt b/app/src/main/java/com/xjtu/toolbox/jiaocai1/AndroidTextbookAgentLayout.kt
-index e3abbadbc..e83814284 100644
+index e3abbadbc..434b1a0d8 100644
 --- a/app/src/main/java/com/xjtu/toolbox/jiaocai1/AndroidTextbookAgentLayout.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/jiaocai1/AndroidTextbookAgentLayout.kt
-@@ -105,6 +105,11 @@ internal fun AndroidTextbookAgentLayout(
+@@ -105,6 +105,16 @@ internal fun AndroidTextbookAgentLayout(
                                  onNavigate = router::open,
                                  onBack = { sidebarOpen = false },
                                  localPromptInbox = inbox,
 +                                // 侧栏小岱里点设置：先收侧栏，再整页打开小岱设置
 +                                onOpenFullSettings = {
-+                                    sidebarOpen = false
-+                                    router.openAgentSettingsPage()
++                                    if (loginState.hasCredentials) {
++                                        sidebarOpen = false
++                                        router.openAgentSettingsPage()
++                                        true
++                                    } else {
++                                        false
++                                    }
 +                                },
                              )
                          }
@@ -1272,7 +1277,7 @@ index 5228dd95b..3a4b52e1b 100644
      fun landsOnBar(route: AppRoute): Boolean = tabs.bar.any { it.route == route }
  
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt b/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt
-index 8719de29b..297854621 100644
+index 8719de29b..5f92909ed 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt
 @@ -139,6 +139,8 @@ internal fun AndroidAgentScreen(
@@ -1280,7 +1285,7 @@ index 8719de29b..297854621 100644
      demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
      localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
 +    /** 接了就在宿主那里整页打开小岱设置（底栏小岱页 / 大半屏 / 独立页 / 教材侧栏），见 [AgentScreen]。 */
-+    onOpenFullSettings: (() -> Unit)? = null,
++    onOpenFullSettings: (() -> Boolean)? = null,
  ) {
      val context = LocalContext.current
      AgentScreen(
@@ -1296,8 +1301,8 @@ index 8719de29b..297854621 100644
      inHoverPanel: Boolean = false,
      demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
      localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
-+    /** 小岱：设置 / 推送设置交给宿主收抽屉 / 退页、整页打开。 */
-+    onOpenFullSettings: (() -> Unit)? = null,
++    /** 小岱：设置 / 推送设置交给宿主收抽屉 / 退页、整页打开；返回 false 就还在页内滑出。 */
++    onOpenFullSettings: (() -> Boolean)? = null,
  ) {
      val tabBottomPadding = LocalTabBottomPadding.current
      var title by remember { mutableStateOf("") }
@@ -1569,7 +1574,7 @@ index 000000000..a3610f9b3
 +internal const val CLIPBOARD_LINK_BAR_CLOSE_DESC = "关闭提醒"
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt b/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt
 new file mode 100644
-index 000000000..032e240b2
+index 000000000..f32f0511d
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt
 @@ -0,0 +1,117 @@
@@ -1619,13 +1624,13 @@ index 000000000..032e240b2
 + *
 + * @param bubbleSlotReady 主界面此刻露着且不在小岱页（有小岱球头顶的气泡位）
 + * @param focused 窗口此刻有焦点（默认读窗口信息；单测可直接传）
-+ * @param drawerOpen 此刻有底部抽屉盖着（默认读全局登记；单测可直接传）
++ * @param drawerOpen 此刻有底部抽屉盖着（正常由 `AppRoot` 读全局登记传进来；单测可直接传）
 + */
 +@Composable
 +internal fun ClipboardLinkWatcher(
 +    bubbleSlotReady: Boolean,
 +    focused: Boolean = LocalWindowInfo.current.isWindowFocused,
-+    drawerOpen: Boolean = OpenDrawers.anyOpen,
++    drawerOpen: Boolean = false,
 +) {
 +    val context = LocalContext.current
 +    val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -1691,7 +1696,7 @@ index 000000000..032e240b2
 +    }
 +}
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt b/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
-index 874b34c6f..4a0b2b77b 100644
+index 874b34c6f..45e4df323 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
 @@ -261,9 +261,12 @@ internal fun MainScreen(
@@ -1728,17 +1733,25 @@ index 874b34c6f..4a0b2b77b 100644
                  anchor = { pidaiAnchor },
                  overlayOrigin = { overlayOrigin },
                  bubbleView = { msg, maxWidth -> bubbleView(handles, msg, maxWidth, TransformOrigin(0.5f, 1f)) },
-@@ -496,6 +500,9 @@ internal fun MainScreen(
+@@ -496,6 +500,17 @@ internal fun MainScreen(
                          onActionsChange = { headers.agentActions = it },
                          onNavIconChange = { headers.agentNavIcon = it },
                          overlays = agentOverlays,
 +                        // 小岱页里点设置 / 推送设置：先退出小岱这一格、再整页打开小岱设置。
 +                        // 之前设置是画在小岱页内部的二级浮层，聊天一直留在下面，看起来像「小岱没关掉」。
-+                        onOpenFullSettings = router::openAgentSettingsPage,
++                        // 没登录时设置页里没有小岱那一页，退回页内浮层（返回 false）。
++                        onOpenFullSettings = {
++                            if (loginState.hasCredentials || demo != null) {
++                                router.openAgentSettingsPage()
++                                true
++                            } else {
++                                false
++                            }
++                        },
                      )
  
                      BottomTab.COURSES.name -> CoursesTab(
-@@ -1317,7 +1324,9 @@ private fun ProactiveReminderLoop(loginState: AppLoginState) {
+@@ -1317,7 +1332,9 @@ private fun ProactiveReminderLoop(loginState: AppLoginState) {
                      "libraryTodo=$libraryTodo exam=${nextExam?.exam?.courseName}/${nextExam?.daysLeft} " +
                      "-> ${msg?.text ?: "无"}",
              )
@@ -1749,13 +1762,13 @@ index 874b34c6f..4a0b2b77b 100644
                  ProactiveRules.markShown(context, msg)
                  // 说过就消费掉，否则冷却一过会重推同一条
                  when (msg.id) {
-@@ -1438,4 +1447,3 @@ internal fun PasswordInvalidatedDialog(
+@@ -1438,4 +1455,3 @@ internal fun PasswordInvalidatedDialog(
          }
      }
  }
 -
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/PidaiStage.kt b/app/src/main/java/com/xjtu/toolbox/main/PidaiStage.kt
-index 3128e73f5..08d51370b 100644
+index 3128e73f5..fb73f3cfa 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/PidaiStage.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/main/PidaiStage.kt
 @@ -406,6 +406,8 @@ internal fun PidaiStageHost(
@@ -1767,15 +1780,21 @@ index 3128e73f5..08d51370b 100644
      demo: Boolean = false,
  ) {
      val imeShown = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-@@ -484,6 +486,12 @@ internal fun PidaiStageHost(
+@@ -484,6 +486,18 @@ internal fun PidaiStageHost(
                      },
                      onBack = { stage.hover = false },
                      inHoverPanel = true,
 +                    // 设置页原本挂在面板自己的浮层槽位里，跟着面板一起收起、在抽屉后面露出来：
 +                    // 先收抽屉，再由宿主整页打开设置直达小岱那一页
 +                    onOpenFullSettings = {
-+                        stage.hover = false
-+                        openAgentSettings()
++                        // 没登录时设置页里没有小岱那一页：留在抽屉里滑出，别把抽屉收了却打不开同一页
++                        if (loginState.hasCredentials) {
++                            stage.hover = false
++                            openAgentSettings()
++                            true
++                        } else {
++                            false
++                        }
 +                    },
                  )
              }
@@ -1813,10 +1832,10 @@ index c3e1fb5ac..10ba6816f 100644
      suspend fun getActiveTasks(): List<DownloadTaskEntity>
  
 diff --git a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
-index 8ffd8259d..ac7753e7b 100644
+index 8ffd8259d..c757f729e 100644
 --- a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
-@@ -515,7 +515,14 @@ private class PageEnv(
+@@ -515,7 +515,22 @@ private class PageEnv(
              ScheduleRoutePage(loginState, onNavigate = router::open, onBack = back, demo = demo)
          }
          page<AppRoute.Agent>(transition = expand(AppRoute.Agent::class)) {
@@ -1826,13 +1845,21 @@ index 8ffd8259d..ac7753e7b 100644
 +                onNavigate = router::open,
 +                onBack = back,
 +                demo = demo,
-+                // 小岱整页里点设置：先退掉小岱这一页，再整页打开小岱设置（返回时不再落回小岱）
-+                onOpenFullSettings = router::openAgentSettingsPage,
++                // 小岱整页里点设置：先退掉小岱这一页，再整页打开小岱设置（返回时不再落回小岱）。
++                // 没登录时设置页里没有小岱那一页，退回页内浮层
++                onOpenFullSettings = {
++                    if (loginState.hasCredentials || demo != null) {
++                        router.openAgentSettingsPage()
++                        true
++                    } else {
++                        false
++                    }
++                },
 +            )
          }
          page<AppRoute.Zyxf>(transition = expand(AppRoute.Zyxf::class)) {
              ZyxfRoutePage(onBack = back, onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) }, demo = demo != null)
-@@ -1144,6 +1151,8 @@ private class PageEnv(
+@@ -1144,6 +1159,8 @@ private class PageEnv(
              SettingsScreen(
                  openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
                  onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
@@ -3290,10 +3317,10 @@ index 88973857d..be25b6144 100644
      fun `主窗口下发的命令被页面取走一次`() {
          MergeGamePage(MergeGameSession()).use { page ->
 diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt
-index fbb2c660f..27e3dc3d2 100644
+index fbb2c660f..8a858e91b 100644
 --- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt
 +++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt
-@@ -76,6 +76,13 @@ fun AgentScreen(
+@@ -76,6 +76,15 @@ fun AgentScreen(
       */
      contentTopPadding: Dp = 0.dp,
      localPromptInbox: AgentPendingPrompt.LocalInbox? = null,
@@ -3301,33 +3328,35 @@ index fbb2c660f..27e3dc3d2 100644
 +     * 宿主接了「整页打开小岱设置」这一格时（大半屏小岱、底栏小岱页、独立小岱页、教材侧栏），
 +     * 设置与推送设置不在本页里再盖一层浮层，而是交给宿主：先收起抽屉 / 小岱页，再整页打开设置。
 +     * 之前设置是画在本页里的二级浮层，小岱页一直留在下面，看起来像「小岱没有自己关掉」。
++     * 回调返回 true = 宿主已经整页打开；false = 这一端整页设置用不了（例如没登录、设置页里没有小岱那一页），
++     * 本页照旧滑出设置二级页。
 +     * null = 照旧在本页里滑出设置二级页（桌面 / 浏览器）。
 +     */
-+    onOpenFullSettings: (() -> Unit)? = null,
++    onOpenFullSettings: (() -> Boolean)? = null,
  ) {
      var config by remember { mutableStateOf(host.loadConfig()) }
      // 不要 rememberSaveable：冷启动第一帧可能读到空 key，之后会把设置页钉死。
-@@ -171,7 +178,9 @@ fun AgentScreen(
+@@ -171,7 +180,9 @@ fun AgentScreen(
      // 从小贴士「去试试」进来：直接打开设置页（同样等这一页真显示着再取）
      LaunchedEffect(com.xjtu.toolbox.nav.AgentSettingsRequest.generation) {
          androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
 -        if (com.xjtu.toolbox.nav.AgentSettingsRequest.consume()) showConfig = true
 +        if (com.xjtu.toolbox.nav.AgentSettingsRequest.consume()) {
-+            if (onOpenFullSettings != null) onOpenFullSettings() else showConfig = true
++            if (onOpenFullSettings?.invoke() != true) showConfig = true
 +        }
      }
  
      // 点屁岱推送的通知进来：切到「推送记录」，定位并闪一下那一条（#194）
-@@ -327,8 +336,14 @@ fun AgentScreen(
+@@ -327,8 +338,14 @@ fun AgentScreen(
                  listTopPadding = contentTopPadding,
                  scrollBehavior = effectiveScrollBehavior,
                  onNavigate = onNavigate,
 -                onOpenConfig = { showConfig = true },
 -                onPushPreferences = { if (pushPreferences != null) showPushPreferences = true else showConfig = true },
-+                onOpenConfig = { if (onOpenFullSettings != null) onOpenFullSettings() else showConfig = true },
++                onOpenConfig = { if (onOpenFullSettings?.invoke() != true) showConfig = true },
 +                onPushPreferences = {
 +                    when {
-+                        onOpenFullSettings != null -> onOpenFullSettings()
++                        onOpenFullSettings?.invoke() == true -> Unit
 +                        pushPreferences != null -> showPushPreferences = true
 +                        else -> showConfig = true
 +                    }
