@@ -5301,10 +5301,10 @@ index a819e8cd2..000000000
 -}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/ClipboardSchoolLinkTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/ClipboardSchoolLinkTest.kt
 new file mode 100644
-index 000000000..ae266265d
+index 000000000..6cc96b99e
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/ClipboardSchoolLinkTest.kt
-@@ -0,0 +1,306 @@
+@@ -0,0 +1,313 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.app.Application
@@ -5336,6 +5336,7 @@ index 000000000..ae266265d
 +
 +    @Before fun reset() {
 +        ClipboardSchoolLink.setEnabled(app, false)
++        ClipboardSchoolLink.clearSuppressed()
 +        app.getSharedPreferences("school_link_clipboard", Context.MODE_PRIVATE).edit().clear().commit()
 +        ClipboardSchoolLink.load(app)
 +        clipboard.setPrimaryClip(ClipData.newPlainText("test", ""))
@@ -5571,11 +5572,16 @@ index 000000000..ae266265d
 +        assertFalse(ClipboardSchoolLink.enabled)
 +        assertNull(ClipboardSchoolLink.lastAlerted(app))
 +        assertFalse(app.getSharedPreferences("school_link_clipboard", Context.MODE_PRIVATE).contains("suppressed"))
-+        // 重启后没有残留：抑制只在置位的那一趟有效
-+        ClipboardSchoolLink.setEnabled(app, false)
-+        app.getSharedPreferences("school_link_clipboard", Context.MODE_PRIVATE).edit().clear().commit()
++        // 重新读盘也不会把抑制写回：它是内存里的瞬态标志
 +        ClipboardSchoolLink.load(app)
++        assertTrue(ClipboardSchoolLink.suppressed)
++        // 监听器消费完就清掉：一次默认打开只压住这一趟
++        ClipboardSchoolLink.clearSuppressed()
 +        assertFalse(ClipboardSchoolLink.suppressed)
++        // 清掉之后同一条剪贴板照常能提醒
++        copy("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
++        ClipboardSchoolLink.setEnabled(app, true)
++        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", ClipboardSchoolLink.findNew(app)?.target)
 +    }
 +
 +    @Test fun defaultOpenSuppressionMarksTheCurrentCopyAsAlreadyReminded() {
@@ -5595,6 +5601,7 @@ index 000000000..ae266265d
 +        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(50))
 +        copy("https://jwxt.xjtu.edu.cn/cjcx?xq=1")
 +        assertEquals("https://jwxt.xjtu.edu.cn/cjcx?xq=1", ClipboardSchoolLink.findNew(app)?.target)
++        ClipboardSchoolLink.clearSuppressed()
 +    }
 +
 +    @Test fun defaultOpenSuppressionWithSwitchOffNeverTouchesTheClipboard() {
@@ -6183,7 +6190,7 @@ index 24cd78bd9..000000000
 -}
 diff --git a/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt
 new file mode 100644
-index 000000000..65488ef3a
+index 000000000..27a4d71ef
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt
 @@ -0,0 +1,545 @@
@@ -6258,6 +6265,7 @@ index 000000000..65488ef3a
 +        ProactiveBubbleHost.autoSuppressed = false
 +        ClipboardLinkBar.clear()
 +        ClipboardSchoolLink.setEnabled(app, false)
++        ClipboardSchoolLink.clearSuppressed()
 +        app.getSharedPreferences("school_link_clipboard", Context.MODE_PRIVATE).edit().clear().commit()
 +        ClipboardSchoolLink.load(app)
 +        clipboard.setPrimaryClip(ClipData.newPlainText("test", link))
@@ -6702,12 +6710,13 @@ index 000000000..65488ef3a
 +        // WindowBottomSheet（新建待办 / 添加日程）是独立窗口：主窗口里的气泡和底部消息条都会被它挡住。
 +        // 有它开着时提醒先留着、不记「已提醒」；它一关就补冒出来。
 +        var windowDrawerOpen by mutableStateOf(false)
-+        ClipboardSchoolLink.setEnabled(app, true)
++        // 先关着开关，免得抽屉还没开就先冒了；抽屉开了再打开开关触发读取
++        ClipboardSchoolLink.setEnabled(app, false)
 +        compose.setContent {
 +            MiuixTheme {
 +                CompositionLocalProvider(LocalReducedEffects provides true) {
 +                    TrackOpenDrawer(windowDrawerOpen, separateWindow = true)
-+                    ClipboardLinkWatcher(bubbleSlotReady = !windowDrawerOpen, focused = true)
++                    ClipboardLinkWatcher(bubbleSlotReady = !windowDrawerOpen && !OpenDrawers.anyOpen, focused = true)
 +                    ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
 +                }
 +            }
@@ -6715,8 +6724,6 @@ index 000000000..65488ef3a
 +        compose.runOnIdle { windowDrawerOpen = true }
 +        pumpFrames()
 +        assertTrue(OpenDrawers.anyWindowOpen)
-+        compose.runOnIdle { ClipboardSchoolLink.setEnabled(app, false) }
-+        pumpFrames()
 +        compose.runOnIdle { ClipboardSchoolLink.setEnabled(app, true) }
 +        // 等一段时间：既没有气泡也没有消息条，也没有被误记成已提醒
 +        pumpFrames(rounds = 20)
