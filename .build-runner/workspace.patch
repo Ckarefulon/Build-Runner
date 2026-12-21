@@ -1169,21 +1169,31 @@ index 138d2d264..a7311fb57 100644
      }
  }
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt b/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
-index a83ac36f1..4a8137967 100644
+index a83ac36f1..4b4882f9d 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
-@@ -248,6 +248,18 @@ private fun AppSessionContent(
+@@ -68,6 +68,7 @@ import com.xjtu.toolbox.nav.AppNavigator
+ import com.xjtu.toolbox.nav.AppRoute
+ import com.xjtu.toolbox.onboarding.OnboardingStore
+ import com.xjtu.toolbox.pay.PaymentCodeDialog
++import com.xjtu.toolbox.settings.HomeSettingsOverlay
+ import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
+ import com.xjtu.toolbox.shell.forRoute
+ import com.xjtu.toolbox.ui.LocalIsWideLayout
+@@ -248,6 +249,20 @@ private fun AppSessionContent(
              // 首页上点球是直接进小岱页，没有「这一页」；小岱页自己也不算
              tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI }?.label },
          )
 +        // 剪贴板里的校园链接（开关默认关，不阻塞启动）：
 +        // - 主界面露着、不在小岱页 / 大半屏小岱：小岱球头顶冒泡；
++        //   主页设置抽屉开着时气泡位被抽屉盖住，也让出来走底部消息条（见 `bubbleSlotReady`）；
 +        // - 不在主界面（压栈子页、小岱页、大半屏小岱）：不用悬浮球冒泡，改在底部显示可点的消息条。
 +        // 放在导航外层：主界面被压栈页盖住时会退出组合，挂在里面就收不到「切回盒子」那一下。
 +        if (demo == null) {
 +            val bubbleSlotReady by remember(tabs, pidaiStage) {
 +                androidx.compose.runtime.derivedStateOf {
-+                    topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover
++                    topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover &&
++                        !HomeSettingsOverlay.open
 +                }
 +            }
 +            ClipboardLinkWatcher(bubbleSlotReady = bubbleSlotReady)
@@ -1191,7 +1201,7 @@ index a83ac36f1..4a8137967 100644
          val qrLoginOverlay = remember { mutableStateOf(false) }
          MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
          // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳
-@@ -289,6 +301,13 @@ private fun AppSessionContent(
+@@ -289,6 +304,13 @@ private fun AppSessionContent(
  
          // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
          PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open, demo = demo != null)
@@ -1205,6 +1215,44 @@ index a83ac36f1..4a8137967 100644
          // 全 App 的短提示（showBriefMessage）：盖在所有页面之上，主界面露着时让开 dock
          BriefMessageHost(dockVisible = topRoute == null)
          }
+diff --git a/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt b/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt
+index 8719de29b..81ae5e68e 100644
+--- a/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt
++++ b/app/src/main/java/com/xjtu/toolbox/main/BarPages.kt
+@@ -139,6 +139,8 @@ internal fun AndroidAgentScreen(
+     overlays: AgentOverlays,
+     demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
+     localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
++    /** 接了就在宿主那里整页打开小岱设置（大半屏小岱用），见 [AgentScreen]。 */
++    onOpenFullSettings: (() -> Unit)? = null,
+ ) {
+     val context = LocalContext.current
+     AgentScreen(
+@@ -162,6 +164,7 @@ internal fun AndroidAgentScreen(
+         onNavigate = onNavigate,
+         contentTopPadding = contentTopPadding,
+         localPromptInbox = localPromptInbox,
++        onOpenFullSettings = onOpenFullSettings,
+     )
+ }
+ 
+@@ -174,6 +177,8 @@ internal fun AgentRoutePage(
+     inHoverPanel: Boolean = false,
+     demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
+     localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
++    /** 大半屏小岱：设置 / 推送设置交给宿主收抽屉、整页打开。 */
++    onOpenFullSettings: (() -> Unit)? = null,
+ ) {
+     val tabBottomPadding = LocalTabBottomPadding.current
+     var title by remember { mutableStateOf("") }
+@@ -218,6 +223,7 @@ internal fun AgentRoutePage(
+             overlays = overlays,
+             demo = demo,
+             localPromptInbox = localPromptInbox,
++            onOpenFullSettings = onOpenFullSettings,
+         )
+     }
+     overlays.Content()
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkBar.kt b/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkBar.kt
 new file mode 100644
 index 000000000..a3610f9b3
@@ -1580,14 +1628,44 @@ index 000000000..38cfbcdb0
 +    }
 +}
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt b/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
-index 874b34c6f..bb86ab4af 100644
+index 874b34c6f..d6a63e3e5 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt
-@@ -1438,4 +1438,3 @@ internal fun PasswordInvalidatedDialog(
+@@ -261,9 +261,10 @@ internal fun MainScreen(
+     val pidaiStage = LocalPidaiStage.current
+     LaunchedEffect(Unit) { snapshotFlow { tabs.selectedId }.collect { pidaiStage.hover = false } }
+ 
+-    // 在小岱页（大半屏也算）时不自动冒泡（会遮输入框）
++    // 在小岱页（大半屏也算）、或主页设置抽屉盖着底栏时不自动冒泡（会遮输入框 / 被抽屉盖住看不见）
+     LaunchedEffect(bar) {
+-        snapshotFlow { selectedTab() == BottomTab.PIDAI || pidaiStage.hover }.collect { ProactiveBubbleHost.autoSuppressed = it }
++        snapshotFlow { selectedTab() == BottomTab.PIDAI || pidaiStage.hover || com.xjtu.toolbox.settings.HomeSettingsOverlay.open }
++            .collect { ProactiveBubbleHost.autoSuppressed = it }
+     }
+ 
+     // 只有手动点 tab 才震动，程序切 tab 不震
+@@ -1438,4 +1439,3 @@ internal fun PasswordInvalidatedDialog(
          }
      }
  }
 -
+diff --git a/app/src/main/java/com/xjtu/toolbox/main/PidaiStage.kt b/app/src/main/java/com/xjtu/toolbox/main/PidaiStage.kt
+index 3128e73f5..c308414b3 100644
+--- a/app/src/main/java/com/xjtu/toolbox/main/PidaiStage.kt
++++ b/app/src/main/java/com/xjtu/toolbox/main/PidaiStage.kt
+@@ -484,6 +484,12 @@ internal fun PidaiStageHost(
+                     },
+                     onBack = { stage.hover = false },
+                     inHoverPanel = true,
++                    // 设置页挂在面板自己的浮层槽位里，跟着面板一起收起：先收抽屉，再整页打开设置直达小岱那一页
++                    onOpenFullSettings = {
++                        stage.hover = false
++                        com.xjtu.toolbox.nav.AgentSettingsPageRequest.request()
++                        open(AppRoute.Settings)
++                    },
+                 )
+             }
+         }
 diff --git a/app/src/main/java/com/xjtu/toolbox/media/AppDownloadTaskStore.kt b/app/src/main/java/com/xjtu/toolbox/media/AppDownloadTaskStore.kt
 index 44b1d47dc..491aa695d 100644
 --- a/app/src/main/java/com/xjtu/toolbox/media/AppDownloadTaskStore.kt
@@ -1620,6 +1698,19 @@ index c3e1fb5ac..10ba6816f 100644
      @Query("SELECT * FROM download_tasks WHERE status IN ('downloading', 'paused', 'pending') ORDER BY createTime DESC")
      suspend fun getActiveTasks(): List<DownloadTaskEntity>
  
+diff --git a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
+index 8ffd8259d..375c9c878 100644
+--- a/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
++++ b/app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt
+@@ -1144,6 +1144,8 @@ private class PageEnv(
+             SettingsScreen(
+                 openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
+                 onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
++                openAgentPage = com.xjtu.toolbox.nav.AgentSettingsPageRequest.pending,
++                onAgentPageOpened = { com.xjtu.toolbox.nav.AgentSettingsPageRequest.consume() },
+                 store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
+                 host = if (demo == null && !loginState.hasCredentials) guest.withDeveloperOptions(options) else rememberAppSettingsHost(
+                     credentialStore = credentialStore,
 diff --git a/app/src/main/java/com/xjtu/toolbox/notification/AutoDndScheduler.kt b/app/src/main/java/com/xjtu/toolbox/notification/AutoDndScheduler.kt
 index 3948f68ec..e289fa3cb 100644
 --- a/app/src/main/java/com/xjtu/toolbox/notification/AutoDndScheduler.kt
@@ -2857,6 +2948,21 @@ index 8f45fe849..db9814adc 100644
          }
          runCurrent()
          assertEquals(1, cookieCallbacks.size)
+diff --git a/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt b/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
+index 18aaa3872..a7ac236c0 100644
+--- a/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
++++ b/data/src/commonMain/kotlin/com/xjtu/toolbox/ss/SsActivityScreen.kt
+@@ -129,7 +129,9 @@ fun SsActivityScreen(
+     }
+     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+     // 网页上办完（或取消）报名回来，重拉详情与「我的报名」
+-    val openWeb: (String) -> Unit = { url -> vm.markWebPending(); onOpenWeb(url) }
++    // 去网页办理前先收起详情抽屉：抽屉会一直盖在网页上面，回来时还停在旧的活动详情上。
++    // markWebPending 记的是当前 detailId，必须先记账再关；close() 只清抽屉状态，不动 webPendingId
++    val openWeb: (String) -> Unit = { url -> vm.markWebPending(); vm.close(); onOpenWeb(url) }
+     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshAfterWeb() }
+     PageScaffold(
+         title = "活动报名",
 diff --git a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/web/MergeGamePage.kt b/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/web/MergeGamePage.kt
 index cb3e33242..a337bbbd1 100644
 --- a/desktop/src/main/kotlin/com/xjtu/toolbox/desktop/web/MergeGamePage.kt
@@ -2943,6 +3049,51 @@ index 88973857d..be25b6144 100644
      @Test
      fun `主窗口下发的命令被页面取走一次`() {
          MergeGamePage(MergeGameSession()).use { page ->
+diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt
+index fbb2c660f..d60c5e75b 100644
+--- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt
++++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt
+@@ -76,6 +76,12 @@ fun AgentScreen(
+      */
+     contentTopPadding: Dp = 0.dp,
+     localPromptInbox: AgentPendingPrompt.LocalInbox? = null,
++    /**
++     * 宿主接了「整页打开小岱设置」这一格时（大半屏小岱），设置与推送设置不在本页里再盖一层浮层，
++     * 而是交给宿主：先收起抽屉，再整页打开设置。抽屉里的浮层会跟着面板一起收起，设置页会从抽屉后面消失。
++     * null = 照旧在本页里滑出设置二级页。
++     */
++    onOpenFullSettings: (() -> Unit)? = null,
+ ) {
+     var config by remember { mutableStateOf(host.loadConfig()) }
+     // 不要 rememberSaveable：冷启动第一帧可能读到空 key，之后会把设置页钉死。
+@@ -171,7 +177,9 @@ fun AgentScreen(
+     // 从小贴士「去试试」进来：直接打开设置页（同样等这一页真显示着再取）
+     LaunchedEffect(com.xjtu.toolbox.nav.AgentSettingsRequest.generation) {
+         androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
+-        if (com.xjtu.toolbox.nav.AgentSettingsRequest.consume()) showConfig = true
++        if (com.xjtu.toolbox.nav.AgentSettingsRequest.consume()) {
++            if (onOpenFullSettings != null) onOpenFullSettings() else showConfig = true
++        }
+     }
+ 
+     // 点屁岱推送的通知进来：切到「推送记录」，定位并闪一下那一条（#194）
+@@ -327,8 +335,14 @@ fun AgentScreen(
+                 listTopPadding = contentTopPadding,
+                 scrollBehavior = effectiveScrollBehavior,
+                 onNavigate = onNavigate,
+-                onOpenConfig = { showConfig = true },
+-                onPushPreferences = { if (pushPreferences != null) showPushPreferences = true else showConfig = true },
++                onOpenConfig = { if (onOpenFullSettings != null) onOpenFullSettings() else showConfig = true },
++                onPushPreferences = {
++                    when {
++                        onOpenFullSettings != null -> onOpenFullSettings()
++                        pushPreferences != null -> showPushPreferences = true
++                        else -> showConfig = true
++                    }
++                },
+                 bottomReserve = extraBottomPadding,
+                 modifier = contentModifier,
+             )
 diff --git a/feature/community/build.gradle.kts b/feature/community/build.gradle.kts
 index 829cd1972..1257d718c 100644
 --- a/feature/community/build.gradle.kts
@@ -4680,6 +4831,20 @@ index 9f04dd5d7..91e785a53 100644
 -        assertEquals(255, GameStore.bestScore(ultra))
 -    }
  }
+diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/JiaocaiSearchContent.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/JiaocaiSearchContent.kt
+index 29c663747..b8987ff86 100644
+--- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/JiaocaiSearchContent.kt
++++ b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/JiaocaiSearchContent.kt
+@@ -181,7 +181,8 @@ internal fun JiaocaiSearchContent(
+                 onDismiss = { vm.selected = null },
+                 // 没有全文库那一半（本端没有那条链）时 `onRead = null`：详情卡里那个
+                 // 「阅读全文」按钮整个不画（见 `JiaocaiBookSheet` 的说明）。
+-                onRead = if (jiaocai1 != null) { ssno -> onOpenFullText(ssno, book.title) } else null,
++                // 先收起详情抽屉再进阅读页：不然抽屉会盖在阅读页上面
++                onRead = if (jiaocai1 != null) { ssno -> vm.selected = null; onOpenFullText(ssno, book.title) } else null,
+             )
+         }
+     }
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManager.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManager.kt
 index 965ec8967..e4ba17ff5 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManager.kt
@@ -4752,6 +4917,38 @@ index 4e0ea3275..8e664932e 100644
      /** 活跃任务：`downloading` / `paused` / `pending`（创建时间倒序）。 */
      suspend fun getActiveTasks(): List<DownloadTask>
  
+diff --git a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsScreen.kt b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsScreen.kt
+index 42aeee8e3..5d6bf28da 100644
+--- a/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsScreen.kt
++++ b/feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SettingsScreen.kt
+@@ -120,6 +120,9 @@ fun SettingsScreen(
+     host: SettingsHost,
+     openDeveloperPage: Boolean = false,
+     onDeveloperPageOpened: () -> Unit = {},
++    /** 打开时直达「小岱」那一整页（大半屏小岱里点设置时用，见 `AgentSettingsPageRequest`）。 */
++    openAgentPage: Boolean = false,
++    onAgentPageOpened: () -> Unit = {},
+     onOpenAccounts: (() -> Unit)? = null,
+     onBack: () -> Unit,
+ ) {
+@@ -163,8 +166,15 @@ fun SettingsScreen(
+     var attendanceBadge by remember { mutableStateOf(store.scheduleAttendanceBadge) }
+     var openWeekView by remember { mutableStateOf(store.scheduleOpenWeekView) }
+     var scheduleSource by remember { mutableStateOf(store.scheduleSource) }
+-    // 二级页：NO_PAGE、CREDITS_PAGE 或 groups 下标
+-    var page by rememberSaveable { mutableIntStateOf(NO_PAGE) }
++    // 二级页：NO_PAGE、CREDITS_PAGE 或 groups 下标。直达小岱时第一帧就落在小岱页，不先闪一下设置首页
++    val agentPageAvailable = openAgentPage && host.agentPage != null
++    var page by rememberSaveable { mutableIntStateOf(if (agentPageAvailable) AGENT_PAGE else NO_PAGE) }
++    LaunchedEffect(openAgentPage) {
++        if (openAgentPage) {
++            if (host.agentPage != null) page = AGENT_PAGE
++            onAgentPageOpened()
++        }
++    }
+     LaunchedEffect(openDeveloperPage, host.developerOptionsEnabled) {
+         if (openDeveloperPage && host.developerOptionsEnabled && host.developerPage != null) {
+             page = DEVELOPER_PAGE
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt
 index f2bfd613c..993e97a11 100644
 --- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/StateComponents.kt
@@ -4801,6 +4998,40 @@ index 066d7af90..41235f871 100644
              )),
          AppService(AppRoute.Community, "社区", "提建议、报问题", ServiceCategory.TOOL, listOf("社区讨论", "讨论", "论坛", "交流", "建议", "github")),
          AppService(AppRoute.Feedback, "反馈中心", "报问题、提建议、看回复、参与投票", ServiceCategory.TOOL, listOf("反馈", "建议", "投票", "bug", "issue", "闪退"), showOnHome = false),
+diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AgentSettingsPageRequest.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AgentSettingsPageRequest.kt
+new file mode 100644
+index 000000000..7c8c8161e
+--- /dev/null
++++ b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AgentSettingsPageRequest.kt
+@@ -0,0 +1,28 @@
++package com.xjtu.toolbox.nav
++
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import com.xjtu.toolbox.util.singletonState
++
++/**
++ * 「打开设置页时直达小岱设置整页」的一次性请求。
++ *
++ * 大半屏小岱（抽屉）里点设置 / 推送设置时用：设置页挂在抽屉自己的浮层槽位里，跟着面板一起收起，
++ * 只把抽屉关掉的话设置会跟着面板一起消失。所以先收起抽屉，再压 [AppRoute.Settings] 并挂上这一笔，
++ * 设置页首次组合时直接落到小岱那一页（见 `SettingsScreen` 的 `openAgentPage`）。
++ *
++ * 只在设置页消费一次：导航没成、请求没被读到也会在设置页第一次露面时清掉，不让之后某次进设置页意外跳过去。
++ */
++object AgentSettingsPageRequest {
++    var pending by singletonState { mutableStateOf(false) }
++        private set
++
++    fun request() {
++        pending = true
++    }
++
++    fun consume() {
++        pending = false
++    }
++}
 diff --git a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt b/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
 index abc513bc9..2541ec8b0 100644
 --- a/shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt
