@@ -3074,18 +3074,10 @@ index c82187eed..42766f2ff 100644
              .putString(KEY_RECORDS, array.toString())
              .apply()
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt b/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
-index 052de310a..060b52838 100644
+index 052de310a..66ed96edb 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt
-@@ -75,6 +75,7 @@ import com.xjtu.toolbox.ui.calculateIsWideLayout
- import com.xjtu.toolbox.ui.components.MorphingLoader
- import com.xjtu.toolbox.ui.glass.LocalGlassStyle
- import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
-+import com.xjtu.toolbox.ui.overlay.OpenDrawers
- import com.xjtu.toolbox.widget.CampusCardWidgetUpdater
- import com.xjtu.toolbox.widget.NoticeWidgetUpdater
- import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
-@@ -105,7 +106,6 @@ import kotlin.coroutines.resume
+@@ -105,7 +105,6 @@ import kotlin.coroutines.resume
  @Composable
  fun AppRoot(
      initialRoute: AppRoute?,
@@ -3093,7 +3085,7 @@ index 052de310a..060b52838 100644
      onInitialRouteConsumed: () -> Unit,
      initialTab: BottomTab?,
      onInitialTabConsumed: () -> Unit,
-@@ -123,10 +123,7 @@ fun AppRoot(
+@@ -123,10 +122,7 @@ fun AppRoot(
      }
      val session = demo ?: loginState.accountId
      AccountPageScope(session, demo != null) {
@@ -3105,7 +3097,7 @@ index 052de310a..060b52838 100644
      }
  }
  
-@@ -135,7 +132,6 @@ private fun AppSessionContent(
+@@ -135,7 +131,6 @@ private fun AppSessionContent(
      viewModel: AppLoginStateViewModel,
      demo: DemoScheduleHost?,
      initialRoute: AppRoute?,
@@ -3113,7 +3105,7 @@ index 052de310a..060b52838 100644
      onInitialRouteConsumed: () -> Unit,
      initialTab: BottomTab?,
      onInitialTabConsumed: () -> Unit,
-@@ -171,10 +167,7 @@ private fun AppSessionContent(
+@@ -171,10 +166,7 @@ private fun AppSessionContent(
      val mainWindow = remember(router, navigator) { AppWindow(AppWindow.MAIN, router, com.xjtu.toolbox.nav.ExpandOrigins.mainScope) { navigator.current } }
      RegisterAppWindow(mainWindow)
      SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed)
@@ -3125,7 +3117,7 @@ index 052de310a..060b52838 100644
      if (demo == null) MainHandoffEffect(restore.gateReady, router)
  
      // 用户协议：同意前不渲染主界面
-@@ -256,6 +249,21 @@ private fun AppSessionContent(
+@@ -256,6 +248,23 @@ private fun AppSessionContent(
              // 首页上点球是直接进小岱页，没有「这一页」；小岱页自己也不算
              tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI }?.label },
          )
@@ -3136,10 +3128,12 @@ index 052de310a..060b52838 100644
 +        // - 不在主界面（压栈子页、小岱页、大半屏小岱）：不用悬浮球冒泡，同样改在底部显示可点的消息条。
 +        // 放在导航外层：主界面被压栈页盖住时会退出组合，挂在里面就收不到「切回盒子」那一下。
 +        if (demo == null) {
++            // 气泡位本来就空着的条件（不在压栈页、不在小岱页、大半屏小岱没开）。
++            // 半屏抽屉 / 独立窗口抽屉盖着底栏的情况由 ClipboardLinkWatcher 自己读 OpenDrawers 判定：
++            // 放在这里算的话，抽屉关掉那一刻计数已归零、重组还没把新值交进来，会拿旧值误判落点。
 +            val bubbleSlotReady by remember(tabs, pidaiStage) {
 +                androidx.compose.runtime.derivedStateOf {
-+                    topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover &&
-+                        !OpenDrawers.anyOpen && !OpenDrawers.anyWindowOpen
++                    topRoute == null && tabs.selectedId != BottomTab.PIDAI.name && !pidaiStage.hover
 +                }
 +            }
 +            ClipboardLinkWatcher(bubbleSlotReady = bubbleSlotReady)
@@ -3147,7 +3141,7 @@ index 052de310a..060b52838 100644
          val qrLoginOverlay = remember { mutableStateOf(false) }
          MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
          // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳
-@@ -297,6 +305,14 @@ private fun AppSessionContent(
+@@ -297,6 +306,14 @@ private fun AppSessionContent(
  
          // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
          PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open, demo = demo != null)
@@ -3162,7 +3156,7 @@ index 052de310a..060b52838 100644
          // 全 App 的短提示（showBriefMessage）：盖在所有页面之上，主界面露着时让开 dock
          BriefMessageHost(dockVisible = topRoute == null)
          }
-@@ -420,30 +436,6 @@ private fun SessionLaunchEffects(
+@@ -420,30 +437,6 @@ private fun SessionLaunchEffects(
      }
  }
  
@@ -3193,7 +3187,7 @@ index 052de310a..060b52838 100644
  @Composable
  private fun LaunchRouteEffect(
      initialRoute: AppRoute?,
-@@ -451,11 +443,9 @@ private fun LaunchRouteEffect(
+@@ -451,11 +444,9 @@ private fun LaunchRouteEffect(
      router: AppRouter,
      tabs: MainTabState,
      onConsumed: () -> Unit,
@@ -3206,7 +3200,7 @@ index 052de310a..060b52838 100644
          if (initialRoute == null) return@LaunchedEffect
          if (!gateReady) {
              // 日程在底栏时先切过去显示缓存，不提前消费启动请求。
-@@ -464,13 +454,7 @@ private fun LaunchRouteEffect(
+@@ -464,13 +455,7 @@ private fun LaunchRouteEffect(
              }
              return@LaunchedEffect
          }
@@ -3626,7 +3620,7 @@ index 000000000..815dec40b
 +private const val CLIPBOARD_LINK_BAR_Z_INDEX = 50f
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt b/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt
 new file mode 100644
-index 000000000..002467f34
+index 000000000..35363519c
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt
 @@ -0,0 +1,150 @@
@@ -3680,7 +3674,9 @@ index 000000000..002467f34
 + * 真正显示出去那一刻才标记「已提醒」（按剪贴板时间戳记这一次复制）：被挡下、或关掉开关的那次不算提醒过；
 + * 同一次复制不会因为来回切前后台而反复提醒，重新复制一条才再提醒。
 + *
-+ * @param bubbleSlotReady 主界面此刻露着且不在小岱页（有小岱球头顶的气泡位）
++ * @param bubbleSlotReady 主界面此刻露着、不在小岱页、大半屏小岱也没开（小岱球头顶的气泡位本来就空着）。
++ *   半屏抽屉盖没盖着底栏由本函数自己读 [OpenDrawers] 判定，调用方不用把它算进这个值——
++ *   否则抽屉关掉的那一刻计数已归零、重组还没把新值交进来，会拿旧值误判落点。
 + * @param focused 窗口此刻有焦点（默认读窗口信息；单测可直接传）
 + */
 +@Composable
@@ -3757,12 +3753,10 @@ index 000000000..002467f34
 +        // 都会被它整个挡住。先留着不显示、也不记「已提醒」，等它关了再提醒——宁可晚一拍，也别让提醒没人看见。
 +        if (OpenDrawers.anyWindowOpen) {
 +            snapshotFlow { !OpenDrawers.anyWindowOpen }.first { it }
-+            // 计数归零会让宿主重组、把新的 bubbleSlotReady 交进来并重启本效应；先等下一帧，
-+            // 别拿抽屉还开着时的旧值去决定落点（否则会误走底部消息条分支）
-+            withFrameNanos { }
 +            if (!enabled || suppressed) return@LaunchedEffect
 +        }
-+        if (!bubbleSlotReady) {
++        // 有没有半屏抽屉盖着底栏以此刻的计数为准（不读调用方传进来的旧布尔值）
++        if (!bubbleSlotReady || OpenDrawers.anyOpen) {
 +            // 主界面有半屏抽屉盖着底栏 / 不在主界面（压栈子页 / 小岱页 / 大半屏小岱）：底部消息条，不等气泡位
 +            ClipboardSchoolLink.markAlerted(context, hit)
 +            ClipboardLinkBar.show(hit.target)
@@ -6193,10 +6187,10 @@ index 24cd78bd9..000000000
 -}
 diff --git a/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt
 new file mode 100644
-index 000000000..27a4d71ef
+index 000000000..5cf7c3d23
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt
-@@ -0,0 +1,545 @@
+@@ -0,0 +1,544 @@
 +package com.xjtu.toolbox.main
 +
 +import android.app.Application
@@ -6608,7 +6602,6 @@ index 000000000..27a4d71ef
 +        waitForClipboardBubble()
 +        compose.runOnIdle { ProactiveBubbleHost.clear() }
 +        val other = "https://ywtb.xjtu.edu.cn/main.html"
-+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(50))
 +        clipboard.setPrimaryClip(ClipData.newPlainText("test", other))
 +        compose.runOnIdle { ClipboardSchoolLink.suppressNextAlert() }
 +        pumpFrames(rounds = 20)
@@ -6643,14 +6636,14 @@ index 000000000..27a4d71ef
 +        assertNull("也不冒气泡", ProactiveBubbleHost.message)
 +        assertEquals(other, ClipboardSchoolLink.lastAlerted(app)?.target)
 +        assertFalse(ClipboardSchoolLink.suppressed)
-+        // 用户之后重新复制一条（时间戳变了）再回前台：正常提醒，不受影响
-+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(50))
-+        clipboard.setPrimaryClip(ClipData.newPlainText("test", other))
++        // 用户之后又复制了另一条校园链接再回前台：正常提醒，不受影响
++        val next = "https://library.xjtu.edu.cn/"
++        clipboard.setPrimaryClip(ClipData.newPlainText("test", next))
 +        compose.runOnIdle { focused = false }
 +        pumpFrames()
 +        compose.runOnIdle { focused = true }
 +        waitForBottomBar()
-+        assertEquals(other, ClipboardLinkBar.target)
++        assertEquals(next, ClipboardLinkBar.target)
 +    }
 +
 +    // ── 半屏抽屉开着时：剪贴板提醒改走底部消息条、主动气泡先不冒 ──
@@ -6663,9 +6656,8 @@ index 000000000..27a4d71ef
 +            MiuixTheme {
 +                CompositionLocalProvider(LocalReducedEffects provides true) {
 +                    // 抽屉状态由 OverlayBottomSheet 包装自己登记（和 22 个调用处同一个入口）；
-+                    // 开着时气泡位不可用（与 AppRoot.bubbleSlotReady 同一判据：读 OpenDrawers.anyOpen）
-+                    val covered = OpenDrawers.anyOpen
-+                    ClipboardLinkWatcher(bubbleSlotReady = !covered, focused = true)
++                    // 落点由 watcher 自己按 OpenDrawers 判定，这里只传「本来就有气泡位」（和 AppRoot 一样）
++                    ClipboardLinkWatcher(bubbleSlotReady = true, focused = true)
 +                    ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
 +                    OverlayBottomSheet(show = drawerOpen, title = "主页设置", onDismissRequest = { drawerOpen = false }) {
 +                        top.yukonga.miuix.kmp.basic.Text(text = "抽屉内容")
@@ -6678,7 +6670,7 @@ index 000000000..27a4d71ef
 +        compose.runOnIdle { drawerOpen = true }
 +        pumpFrames()
 +        assertTrue("抽屉开着时 OpenDrawers 应该有计数", OpenDrawers.anyOpen)
-+        // 打开开关触发一次读取（剪贴板里就是校园链接）
++        // 再打开开关触发一次读取（剪贴板里就是校园链接）。抽屉此时已经登记，watcher 自己会改走底部消息条
 +        compose.runOnIdle { ClipboardSchoolLink.setEnabled(app, true) }
 +        waitForBottomBar()
 +        assertNull("半屏抽屉开着时不冒小岱气泡（会被抽屉盖住）", ProactiveBubbleHost.message)
@@ -6690,7 +6682,7 @@ index 000000000..27a4d71ef
 +        compose.onNodeWithText(expectedText).performClick()
 +        compose.waitForIdle()
 +        assertEquals(listOf(link), opened)
-+        // 关掉抽屉：计数归零
++        // 关掉抽屉：计数归零，半屏小岱 / 气泡位交还给主界面
 +        compose.runOnIdle { drawerOpen = false }
 +        pumpFrames()
 +        assertFalse("抽屉关了 OpenDrawers 应该归零", OpenDrawers.anyOpen)
@@ -6719,7 +6711,8 @@ index 000000000..27a4d71ef
 +            MiuixTheme {
 +                CompositionLocalProvider(LocalReducedEffects provides true) {
 +                    TrackOpenDrawer(windowDrawerOpen, separateWindow = true)
-+                    ClipboardLinkWatcher(bubbleSlotReady = !windowDrawerOpen && !OpenDrawers.anyOpen, focused = true)
++                    // 只传「不在小岱页、不在压栈页、大屏小岱没开」这一份（和 AppRoot 一样）；抽屉盖没盖由 watcher 自己看
++                    ClipboardLinkWatcher(bubbleSlotReady = true, focused = true)
 +                    ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
 +                }
 +            }
