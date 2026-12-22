@@ -1410,6 +1410,27 @@ index e21502535..46e3b551f 100644
  
      fun prompt(url: String): String = "请阅读这篇文章，概括主要内容和要点：\n$url"
  }
+diff --git a/app/src/main/java/com/xjtu/toolbox/agent/PidaiPanelSheet.kt b/app/src/main/java/com/xjtu/toolbox/agent/PidaiPanelSheet.kt
+index cc14adaac..0e4335c97 100644
+--- a/app/src/main/java/com/xjtu/toolbox/agent/PidaiPanelSheet.kt
++++ b/app/src/main/java/com/xjtu/toolbox/agent/PidaiPanelSheet.kt
+@@ -34,6 +34,7 @@ import com.xjtu.toolbox.ui.components.PidaiComposer
+ import com.xjtu.toolbox.ui.components.PidaiPanel
+ import com.xjtu.toolbox.ui.components.PidaiPanelScope
+ import com.xjtu.toolbox.ui.components.TextLink
++import com.xjtu.toolbox.ui.components.reportBottomDock
+ 
+ /**
+  * 大半屏里先出来的「这一页的面板」：上面是页面登记的面板正文，底下常驻一条转进对话的输入框。
+@@ -79,6 +80,8 @@ internal fun PidaiPanelSheet(
+         Column(
+             Modifier
+                 .fillMaxWidth()
++                // 面板底部的输入栏同样会让剪贴板消息条压住：把顶边报给 BottomDock，消息条抬到它上方（审核 #1131）
++                .reportBottomDock()
+                 .imePadding()
+                 .navigationBarsPadding()
+                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
 diff --git a/app/src/main/java/com/xjtu/toolbox/archive/AppArchiveImportTarget.kt b/app/src/main/java/com/xjtu/toolbox/archive/AppArchiveImportTarget.kt
 index 70233179d..cee9f8b5c 100644
 --- a/app/src/main/java/com/xjtu/toolbox/archive/AppArchiveImportTarget.kt
@@ -5247,10 +5268,10 @@ index 5228dd95b..dd150ad98 100644
      private fun notify(message: String) = com.xjtu.toolbox.platform.showBriefMessage(message)
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkBar.kt b/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkBar.kt
 new file mode 100644
-index 000000000..52b99b709
+index 000000000..472836de8
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkBar.kt
-@@ -0,0 +1,310 @@
+@@ -0,0 +1,343 @@
 +package com.xjtu.toolbox.main
 +
 +import androidx.compose.animation.AnimatedVisibility
@@ -5273,6 +5294,7 @@ index 000000000..52b99b709
 +import androidx.compose.foundation.layout.fillMaxWidth
 +import androidx.compose.foundation.layout.imePadding
 +import androidx.compose.foundation.layout.navigationBars
++import androidx.compose.foundation.layout.offset
 +import androidx.compose.foundation.layout.padding
 +import androidx.compose.foundation.layout.size
 +import androidx.compose.foundation.layout.width
@@ -5300,6 +5322,8 @@ index 000000000..52b99b709
 +import androidx.compose.ui.graphics.graphicsLayer
 +import androidx.compose.ui.graphics.luminance
 +import androidx.compose.ui.layout.onSizeChanged
++import androidx.compose.ui.layout.onGloballyPositioned
++import androidx.compose.ui.layout.boundsInWindow
 +import androidx.compose.ui.platform.LocalDensity
 +import androidx.compose.ui.platform.LocalWindowInfo
 +import androidx.compose.ui.semantics.Role
@@ -5307,22 +5331,26 @@ index 000000000..52b99b709
 +import androidx.compose.ui.semantics.semantics
 +import androidx.compose.ui.text.font.FontWeight
 +import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.IntOffset
 +import androidx.compose.ui.unit.dp
 +import com.xjtu.toolbox.browser.CLIPBOARD_LINK_PROMPT
 +import com.xjtu.toolbox.browser.clipboardLinkDisplay
 +import com.xjtu.toolbox.nav.AppRoute
++import com.xjtu.toolbox.ui.components.BottomDock
 +import kotlinx.coroutines.delay
 +import kotlinx.coroutines.launch
 +import top.yukonga.miuix.kmp.basic.Icon
 +import top.yukonga.miuix.kmp.basic.Text
 +import top.yukonga.miuix.kmp.theme.MiuixTheme
 +import kotlin.math.abs
++import kotlin.math.roundToInt
 +import kotlin.math.sign
 +
 +/**
 + * 剪贴板校园链接的底部消息条：**不在主界面时**（压栈子页、小岱页、大半屏小岱开着），
 + * 或**主界面有半屏抽屉盖着底栏时**（见 [com.xjtu.toolbox.ui.overlay.OpenDrawers]）用它，
-+ * 不用子页的悬浮小岱球冒泡——球是页面的助手，不是通知位；小岱页 / 输入时底部消息条也不会压住输入框。
++ * 不用子页的悬浮小岱球冒泡——球是页面的助手，不是通知位。小岱页、半屏小岱里的输入栏会经
++ * [BottomDock] 上报自己的顶边，消息条按同一窗口里最高的那条抬到输入栏上方，不压输入框和发送键。
 + * 主界面开着半屏抽屉时气泡位就在小岱球头顶、已经被抽屉盖住，所以同样换成这条消息条。
 + * 消息条就画在 [AppRoot] 的最后几层（页面、小岱面板之后）：MIUIX 的 OverlayBottomSheet 画在页面的
 + * Scaffold 里、在它之前，所以消息条在上面，看得到也点得到，而且不拦其它位置的触摸。
@@ -5399,7 +5427,8 @@ index 000000000..52b99b709
 +    if (snapshot.target == null) return
 +    if (snapshot.window != null && snapshot.window !== window) return
 +    // 同一条链接再次 show（哪怕目标字符串没变）也是一次新的显示：按显示序号重建内容、重新计时
-+    ClipboardLinkBarContent(onOpen, snapshot.serial)
++    // 同一窗口里有贴底的输入栏（小岱页、半屏小岱的对话 / 面板输入框）时，消息条抬到它上方
++    ClipboardLinkBarContent(onOpen, snapshot.serial, dockTopPx = BottomDock.topIn(window))
 +}
 +
 +/**
@@ -5416,7 +5445,7 @@ index 000000000..52b99b709
 +}
 +
 +@Composable
-+private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int) {
++private fun ClipboardLinkBarContent(onOpen: (String) -> Unit, displaySerial: Int, dockTopPx: Int?) {
 +    val link = ClipboardLinkBar.target ?: return
 +    val serial = displaySerial
 +    var visible by remember { mutableStateOf(false) }
@@ -5424,6 +5453,9 @@ index 000000000..52b99b709
 +    val density = LocalDensity.current
 +    val dismissDistance = with(density) { SWIPE_DISMISS_DP.dp.toPx() }
 +    val flingVelocity = with(density) { SWIPE_FLING_VELOCITY_DP.dp.toPx() }
++    val dockGapPx = with(density) { DOCK_GAP_DP.dp.toPx() }
++    // 消息条默认落点（让过输入法、导航条和自身外边距之后）的窗口底边（px），随输入法、导航条实时变化
++    var areaBottomPx by remember { mutableFloatStateOf(0f) }
 +
 +    // 到点自动收起（只收自己这条：期间换了新链接就不动它）
 +    LaunchedEffect(link, serial) {
@@ -5450,10 +5482,26 @@ index 000000000..52b99b709
 +            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
 +        contentAlignment = Alignment.BottomCenter,
 +    ) {
++        // 铺满可摆放区域的锚点：只用来量默认落点的底边，消息条自己带着上抬的位移，不会量到被抬起后的位置
++        Box(
++            Modifier
++                .fillMaxSize()
++                .onGloballyPositioned { areaBottomPx = it.boundsInWindow().bottom },
++        ) {
 +        AnimatedVisibility(
 +            visible = visible,
 +            enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
 +            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 },
++            modifier = Modifier
++                .align(Alignment.BottomCenter)
++                .offset {
++                    // 输入栏顶边高于消息条默认落点时往上抬，停在输入栏上方留一点缝；没有输入栏 / 输入栏在下面则原位
++                    val bottom = areaBottomPx
++                    val lift = if (dockTopPx != null && bottom > 0f) {
++                        (bottom - dockTopPx + dockGapPx).coerceAtLeast(0f)
++                    } else 0f
++                    IntOffset(0, -lift.roundToInt())
++                },
 +        ) {
 +            val shape = RoundedCornerShape(18.dp)
 +            val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
@@ -5468,15 +5516,17 @@ index 000000000..52b99b709
 +                    .widthIn(max = 480.dp)
 +                    .fillMaxWidth()
 +                    .onSizeChanged { barWidth = it.width }
-+                    .shadow(12.dp, shape)
-+                    .clip(shape)
-+                    .background(if (dark) MiuixTheme.colorScheme.surfaceContainerHighest else MiuixTheme.colorScheme.surfaceContainerHigh)
++                    // 图层要在投影、裁剪、底色之前：平移和渐隐作用于整块消息条（底板和阴影一起跟手），
++                    // 排在它们后面的话只有图标和文字在动，滑出后原地剩一条空底板（审核 #1131）
 +                    .graphicsLayer {
 +                        translationX = dragX
 +                        // 越滑越淡，松手弹回时跟着回来
 +                        val fraction = abs(dragX) / barWidth.coerceAtLeast(1).toFloat()
 +                        alpha = 1f - fraction.coerceIn(0f, 0.6f)
 +                    }
++                    .shadow(12.dp, shape)
++                    .clip(shape)
++                    .background(if (dark) MiuixTheme.colorScheme.surfaceContainerHighest else MiuixTheme.colorScheme.surfaceContainerHigh)
 +                    .draggable(
 +                        state = dragState,
 +                        orientation = Orientation.Horizontal,
@@ -5550,6 +5600,7 @@ index 000000000..52b99b709
 +                }
 +            }
 +        }
++        }
 +    }
 +}
 +
@@ -5559,14 +5610,17 @@ index 000000000..52b99b709
 +/** 横甩多快算要关掉（dp/s）：轻轻一甩即使没滑够距离也顺势关掉。 */
 +private const val SWIPE_FLING_VELOCITY_DP = 700f
 +
++/** 消息条抬到输入栏上方时和输入栏顶边留的缝（dp）。 */
++private const val DOCK_GAP_DP = 12f
++
 +/** 关闭按钮的无障碍描述（测试也按它找）。 */
 +internal const val CLIPBOARD_LINK_BAR_CLOSE_DESC = "关闭提醒"
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt b/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt
 new file mode 100644
-index 000000000..0c3611860
+index 000000000..d242ae1c0
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt
-@@ -0,0 +1,270 @@
+@@ -0,0 +1,411 @@
 +package com.xjtu.toolbox.main
 +
 +import android.content.Context
@@ -5591,6 +5645,7 @@ index 000000000..0c3611860
 +import com.xjtu.toolbox.browser.clipboardLinkMessage
 +import com.xjtu.toolbox.nav.AppRoute
 +import com.xjtu.toolbox.ui.overlay.OpenDrawers
++import com.xjtu.toolbox.ui.overlay.OverlayHostState
 +import com.xjtu.toolbox.ui.overlay.rememberOverlayHost
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.Dispatchers
@@ -5618,7 +5673,7 @@ index 000000000..0c3611860
 + *   消息条都会被那个窗口整个挡住（[OpenDrawers.anyWindowOpen]）；
 + * - **根部覆盖层里有交互中的浮层**（同窗口的 `MorphSheet` 课程/考试详情、公告、更新说明，`MorphDialog` 确认框、
 + *   两步验证，各类下拉菜单……）：它们画在全部页面内容之后，会把消息条盖住，并且自己吃掉全部触摸
-+ *   （`OverlayHostState.blocking`）。
++ *   （[OverlayHostState.blocking]）。
 + *
 + * 通过系统「默认打开」把校园链接交给盒子时（`ACTION_VIEW` 的学校链接，冷启动和 `onNewIntent` 都算）：
 + * 剪贴板里往往就是刚点的那条链接，这一趟不提醒它——启动入口带着闸门选定的路由地址置位抑制
@@ -5631,6 +5686,9 @@ index 000000000..0c3611860
 + * 同一次复制不会因为来回切前后台而反复提醒，重新复制一条才再提醒。
 + * 延迟显示（等抽屉、等浮层、等别的气泡）之后、交给气泡或消息条之前会重读剪贴板复核：
 + * 剪贴板已经清空或换成别的内容就不再拿旧目标冒充提醒，换成新的一次复制就按新的那条继续走。
++ *
++ * 实现拆成几段各自独立的小 effect（开关关掉时收回、默认打开抑制时收回、回前台读剪贴板、把待显示的提醒发布出去），
++ * 发布流程本身在 [presentClipboardLink] 里按落点拆成小函数，避免一个组合函数塞进全部状态判断（CodeFactor 复杂度）。
 + *
 + * @param bubbleSlotReady 实时读取「主界面此刻露着、不在小岱页、大半屏小岱也没开」（小岱球头顶的气泡位本来就空着）。
 + *   传读取函数而不是布尔快照：复核剪贴板要挂起在 IO 上，等它返回时调用方可能还没重组、旧布尔值已经过期，
@@ -5647,171 +5705,308 @@ index 000000000..0c3611860
 +) {
 +    val context = LocalContext.current
 +    val lifecycle = LocalLifecycleOwner.current.lifecycle
++    val overlayHost = rememberOverlayHost()
++    var pending by remember { mutableStateOf<ClipboardLinkHit?>(null) }
++
 +    LaunchedEffect(Unit) { ClipboardSchoolLink.load(context) }
 +    val enabled = ClipboardSchoolLink.enabled
 +    val loaded = ClipboardSchoolLink.loaded
 +    // 按「抑制的是哪一条」做 key：抑制目标换了也要重新处理，不能只看有没有抑制
 +    val suppressedTarget = ClipboardSchoolLink.suppressedTarget
-+    // 根部覆盖层宿主（AppRoot 在 OverlayHost 里面时才有）：有交互中的同窗口浮层盖着时提醒先留着
-+    val overlayHost = rememberOverlayHost()
-+    var pending by remember { mutableStateOf<ClipboardLinkHit?>(null) }
 +
-+    // 开关关掉：已经冒出来的气泡、正在显示的底部消息条一并收回，待显示的也作废。
-+    // 还没读完盘时 enabled 只是默认的 false，别把「还没读」当成「关着」去清掉刚进来的默认打开抑制。
++    WithdrawWhenDisabled(loaded, enabled) { pending = null }
++    WithdrawSuppressed(suppressedTarget)
++    ScanClipboardOnResume(context, enabled, focused, lifecycle) { hit -> if (hit != null) pending = hit }
++    // 注意不把 suppressedTarget 放进 key：抑制在导航落地时被清掉、或新一次默认打开置位，都不该重启这个显示流程。
++    // 待显示的是否被抑制由循环里现读（recheckPending 在同一把锁里判断），新抑制到来时上面的 effect 会作废匹配的 pending。
++    PresentPendingReminder(
++        pending = pending,
++        enabled = enabled,
++        focused = focused,
++        context = context,
++        bubbleSlotReady = bubbleSlotReady,
++        overlayHost = overlayHost,
++        window = window,
++        recheck = recheck,
++        onPendingChange = { pending = it },
++    )
++}
++
++/**
++ * 开关关掉：已经冒出来的气泡、正在显示的底部消息条一并收回，待显示的也作废。
++ * 还没读完盘时 enabled 只是默认的 false，别把「还没读」当成「关着」去清掉刚进来的默认打开抑制。
++ */
++@Composable
++private fun WithdrawWhenDisabled(loaded: Boolean, enabled: Boolean, onClearPending: () -> Unit) {
 +    LaunchedEffect(loaded, enabled) {
 +        if (!loaded || enabled) return@LaunchedEffect
-+        pending = null
++        onClearPending()
 +        ClipboardSchoolLink.clearSuppressed()
 +        if (ProactiveBubbleHost.message?.id == ClipboardSchoolLink.MESSAGE_ID) ProactiveBubbleHost.clear()
 +        if (ClipboardLinkBar.target != null) ClipboardLinkBar.clear()
 +    }
++}
 +
-+    // 系统「默认打开」把校园链接交给盒子这一趟：不冒任何剪贴板提醒（气泡、消息条都不冒）。
-+    // 已经冒出来的、正是刚打开那条的剪贴板提醒收回（盒子本来就在前台时可能刚冒出来）；别的链接的提醒不动。
-+    // 还没显示出去的待提醒不在这里丢掉：显示循环会等这次抑制结束（落地记已提醒 → 作废；撤销 → 照常提醒）。
-+    // 抑制被导航落地清掉（suppressedTarget 变 null）时不在这里做任何事：那是恢复正常的信号，不是要收回提醒。
++/**
++ * 系统「默认打开」把校园链接交给盒子这一趟：不冒任何剪贴板提醒（气泡、消息条都不冒）。
++ * 已经冒出来的、正是刚打开那条的剪贴板提醒收回（盒子本来就在前台时可能刚冒出来）；别的链接的提醒不动。
++ * 还没显示出去的待提醒不在这里丢掉：显示循环会等这次抑制结束（落地记已提醒 → 作废；撤销 → 照常提醒）。
++ * 抑制被导航落地清掉（suppressedTarget 变 null）时不在这里做任何事：那是恢复正常的信号，不是要收回提醒。
++ */
++@Composable
++private fun WithdrawSuppressed(suppressedTarget: String?) {
 +    LaunchedEffect(suppressedTarget) {
 +        val target = suppressedTarget ?: return@LaunchedEffect
 +        if (shownClipboardBubbleTarget()?.let(ClipboardSchoolLink::isSuppressedTarget) == true) ProactiveBubbleHost.clear()
 +        if (ClipboardLinkBar.target?.let(ClipboardSchoolLink::isSuppressedTarget) == true) ClipboardLinkBar.clear()
 +    }
++}
 +
-+    // 每次回到前台（RESUMED）且窗口有焦点读一次；开关一打开也立刻读一次。
-+    // 离开前台时 repeatOnLifecycle 把里面的协程取消，下次回前台再从头执行——这期间不读剪贴板。
++/**
++ * 每次回到前台（RESUMED）且窗口有焦点读一次；开关一打开也立刻读一次。
++ * 离开前台时 repeatOnLifecycle 把里面的协程取消，下次回前台再从头执行——这期间不读剪贴板。
++ */
++@Composable
++private fun ScanClipboardOnResume(
++    context: Context,
++    enabled: Boolean,
++    focused: Boolean,
++    lifecycle: Lifecycle,
++    onHit: (ClipboardLinkHit?) -> Unit,
++) {
 +    LaunchedEffect(enabled, focused, lifecycle) {
 +        if (!enabled || !focused) return@LaunchedEffect
 +        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
 +            try {
 +                // 等这一帧画完再读：剪贴板检查不抢启动
 +                withFrameNanos { }
-+                val hit = withContext(Dispatchers.IO) { ClipboardSchoolLink.findNew(context) }
 +                // 读到的这次复制先都放进 pending（包括正被默认打开抑制着的那条）：
 +                // 是否显示由显示循环现读抑制状态决定——落地记了已提醒就作废，撤销抑制后照常提醒，
 +                // 别的链接不受这次默认打开影响。
-+                if (hit != null) pending = hit
++                onHit(withContext(Dispatchers.IO) { ClipboardSchoolLink.findNew(context) })
 +                // 留在 RESUMED 里；下一次回前台由 repeatOnLifecycle 重新执行本块
 +                awaitCancellation()
 +            } catch (e: CancellationException) {
 +                throw e
 +            } catch (e: Exception) {
-+                // 读剪贴板失败（厂商限制等）不影响盒子，也不记成「提醒过」
++                // 剪贴板读取失败（厂商限制等）不影响盒子，也不记成「提醒过」
 +                Log.w("ClipboardLink", "检查剪贴板失败", e)
 +            }
 +        }
 +    }
++}
 +
-+    // 注意不把 suppressedTarget 放进 key：抑制在导航落地时被清掉、或新一次默认打开置位，都不该重启这个显示流程。
-+    // 待显示的是否被抑制由循环里现读（recheckPending 在同一把锁里判断），新抑制到来时上面的 effect 会作废匹配的 pending。
++/** 有待显示的提醒、开关开着、窗口有焦点：把它发布到此刻该去的落点。 */
++@Composable
++private fun PresentPendingReminder(
++    pending: ClipboardLinkHit?,
++    enabled: Boolean,
++    focused: Boolean,
++    context: Context,
++    bubbleSlotReady: () -> Boolean,
++    overlayHost: OverlayHostState?,
++    window: Any?,
++    recheck: suspend (Context, ClipboardLinkHit) -> PendingRecheck,
++    onPendingChange: (ClipboardLinkHit?) -> Unit,
++) {
 +    LaunchedEffect(pending, enabled, focused) {
 +        val hit = pending ?: return@LaunchedEffect
 +        if (!enabled) {
-+            pending = null
++            onPendingChange(null)
 +            return@LaunchedEffect
 +        }
 +        if (!focused) return@LaunchedEffect
-+        // 落点不是一次定死的：等的时候抽屉可能开了（气泡位被盖住 → 该走底部消息条）、浮层或独立窗口抽屉
-+        // 可能盖上又收起、别的气泡可能冒完又冒新的。每显示一次之前都按此刻的状态重选落点，
-+        // 直到真正显示出去，或复核发现这次复制已经不值得提醒。
-+        display@ while (true) {
-+            if (!enabled || !focused) return@LaunchedEffect
-+            // 有自带独立窗口的抽屉开着（WindowBottomSheet，如「新建待办」「添加日程」）：主窗口里的气泡与底部消息条
-+            // 都会被它整个挡住。先留着不显示、也不记「已提醒」，等它关了再提醒——宁可晚一拍，也别让提醒没人看见。
-+            if (OpenDrawers.anyWindowOpen) {
-+                snapshotFlow { !OpenDrawers.anyWindowOpen }.first { it }
-+                if (!enabled) return@LaunchedEffect
-+            }
-+            // 同窗口的 MorphSheet / MorphDialog / 菜单（根部覆盖层里的交互层）画在消息条和气泡之上并吃掉全部触摸：
-+            // 等它们收起再出提醒，免得提醒显示在它们下面被挡住、却已经记成「已提醒」。
-+            if (overlayHost != null && overlayHost.blocking) {
-+                snapshotFlow { overlayHost.blocking }.first { !it }
-+                // 等它收起后宿主会重组；先让出一帧再决定落点，别拿浮层还开着时的旧 bubbleSlotReady
-+                withFrameNanos { }
-+                if (!enabled) return@LaunchedEffect
-+            }
-+            // 有没有半屏抽屉盖着底栏以此刻的计数为准（不读调用方传进来的旧布尔值）
-+            if (!bubbleSlotReady() || OpenDrawers.anyOpen) {
-+                // 主界面有半屏抽屉盖着底栏 / 不在主界面（压栈子页 / 小岱页 / 大半屏小岱）：底部消息条，不等气泡位
-+                when (val check = recheck(context, hit)) {
-+                    is PendingRecheck.Changed -> {
-+                        pending = check.next
-+                        return@LaunchedEffect
-+                    }
-+                    PendingRecheck.Deferred -> {
-+                        awaitSuppressionChanged()
-+                        continue@display
-+                    }
-+                    PendingRecheck.Done -> {
-+                        pending = null
-+                        return@LaunchedEffect
-+                    }
-+                    PendingRecheck.Current -> {
-+                        // 复核是 IO 挂起调用：等它返回的这段时间里状态可能又变了（抽屉关了 / 浮层或独立窗口抽屉又开了 /
-+                        // 焦点丢了）。发布之前按此刻的状态再核一次，别把消息条画在刚打开的浮层下面、或记成已提醒却看不见。
-+                        if (!enabled || !focused) return@LaunchedEffect
-+                        if (OpenDrawers.anyWindowOpen || overlayHost?.blocking == true || (bubbleSlotReady() && !OpenDrawers.anyOpen)) continue@display
-+                        // 复核返回后抑制可能刚被置位（新一次默认打开）：现读一次，别抢在默认打开前冒出来
-+                        if (ClipboardSchoolLink.isSuppressedTarget(hit.target)) {
-+                            awaitSuppressionChanged()
-+                            continue@display
-+                        }
-+                        ClipboardSchoolLink.markAlerted(context, hit)
-+                        // 带上本窗口的身份：消息条只在叫出它的这个窗口里画（主界面与独立页各挂一个宿主）
-+                        ClipboardLinkBar.show(hit.target, window)
-+                        pending = null
-+                        return@LaunchedEffect
-+                    }
-+                }
-+            }
-+            // 主界面：小岱球头顶冒泡；别的气泡在冒时先让位，等它冒完。
-+            // 等的时候也盯抽屉：抽屉一开气泡位就没了，这时不再干等抽屉关，而是回到循环顶部改走底部消息条；
-+            // 只有气泡位仍然可用时才继续等别的气泡。
-+            // 这里不盯 lifecycle 状态（读它会让本层随前后台重组）；回到前台时上面的读剪贴板协程会重新跑。
-+            // 也盯「被默认打开抑制着」：抑制期间不占气泡位；撤销后恢复可用，落地后复核会返回 Done 不再显示。
-+            val toBottomBar = snapshotFlow {
-+                val barNow = !bubbleSlotReady() || OpenDrawers.anyOpen
-+                val suppressedNow = ClipboardSchoolLink.isSuppressedTarget(hit.target)
-+                val bubbleFree = focused && !OpenDrawers.anyWindowOpen && overlayHost?.blocking != true &&
-+                    ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
-+                when {
-+                    barNow -> true
-+                    suppressedNow -> null
-+                    bubbleFree -> false
-+                    else -> null
-+                }
-+            }.first { it != null }!!
-+            if (!enabled) return@LaunchedEffect
-+            if (toBottomBar) continue@display
-+            when (val check = recheck(context, hit)) {
-+                is PendingRecheck.Changed -> {
-+                    pending = check.next
-+                    return@LaunchedEffect
-+                }
-+                PendingRecheck.Deferred -> {
-+                    awaitSuppressionChanged()
-+                    continue@display
-+                }
-+                PendingRecheck.Done -> {
-+                    pending = null
-+                    return@LaunchedEffect
-+                }
-+                PendingRecheck.Current -> {
-+                    // 同上：复核返回后再按此刻的状态确认「气泡位仍然可用」才发布；变了就回到循环顶部重选落点
-+                    if (!enabled || !focused) return@LaunchedEffect
-+                    val stillBubble = bubbleSlotReady() && !OpenDrawers.anyOpen && !OpenDrawers.anyWindowOpen &&
-+                        overlayHost?.blocking != true && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
-+                    if (!stillBubble) continue@display
-+                    if (ClipboardSchoolLink.isSuppressedTarget(hit.target)) {
-+                        awaitSuppressionChanged()
-+                        continue@display
-+                    }
-+                    ClipboardSchoolLink.markAlerted(context, hit)
-+                    ProactiveBubbleHost.message = clipboardLinkMessage(hit.target)
-+                    pending = null
-+                    return@LaunchedEffect
-+                }
-+            }
-+        }
++        presentClipboardLink(
++            hit = hit,
++            context = context,
++            bubbleSlotReady = bubbleSlotReady,
++            overlayHost = overlayHost,
++            window = window,
++            recheck = recheck,
++            focused = focused,
++            active = { enabled && focused },
++            onPendingChange = onPendingChange,
++        )
 +    }
++}
++
++/** 发布流程的下一步：回到循环顶部重选落点，或这次待提醒已经处理完（显示了 / 作废了 / 换成新的复制）。 */
++private enum class PresentStep { Retry, Finished }
++
++/**
++ * 发布一条待提醒的链接：落点不是一次定死的，等的时候抽屉、浮层、别的气泡、默认打开抑制都可能变化，
++ * 每次循环按此刻的状态重选落点，直到真正显示出去、或复核发现这次复制已经不值得提醒。
++ *
++ * @param active 此刻是否仍该显示（开关开着且窗口有焦点）；变了立即收手，不记「已提醒」。
++ */
++private suspend fun presentClipboardLink(
++    hit: ClipboardLinkHit,
++    context: Context,
++    bubbleSlotReady: () -> Boolean,
++    overlayHost: OverlayHostState?,
++    window: Any?,
++    recheck: suspend (Context, ClipboardLinkHit) -> PendingRecheck,
++    focused: Boolean,
++    active: () -> Boolean,
++    onPendingChange: (ClipboardLinkHit?) -> Unit,
++) {
++    while (true) {
++        if (!active()) return
++        if (!awaitUncovered(overlayHost, active)) return
++        // 有没有半屏抽屉盖着底栏以此刻的计数为准（不读调用方传进来的旧布尔值）
++        val step = if (!bubbleSlotReady() || OpenDrawers.anyOpen) {
++            // 主界面有半屏抽屉盖着底栏 / 不在主界面（压栈子页 / 小岱页 / 大半屏小岱）：底部消息条，不等气泡位
++            presentInBottomBar(hit, context, window, overlayHost, bubbleSlotReady, recheck, active, onPendingChange)
++        } else {
++            presentOnBubbleSlot(hit, context, overlayHost, bubbleSlotReady, recheck, focused, active, onPendingChange)
++        }
++        if (step == PresentStep.Finished) return
++    }
++}
++
++/**
++ * 等两种「下面什么都看不见」的盖子收起：
++ * - 自带独立窗口的抽屉（WindowBottomSheet）：主窗口里的气泡和消息条都会被它整个挡住；
++ * - 同窗口根部覆盖层里的交互浮层（MorphSheet / MorphDialog / 菜单）：画在消息条和气泡之上并吃掉全部触摸。
++ * 等的时候不显示、也不记「已提醒」，宁可晚一拍，也别让提醒没人看见。
++ *
++ * @return false = 等待期间已经不该显示（开关关了 / 失焦），调用方直接收手。
++ */
++private suspend fun awaitUncovered(overlayHost: OverlayHostState?, active: () -> Boolean): Boolean {
++    if (OpenDrawers.anyWindowOpen) {
++        snapshotFlow { !OpenDrawers.anyWindowOpen }.first { it }
++        if (!active()) return false
++    }
++    if (overlayHost != null && overlayHost.blocking) {
++        snapshotFlow { overlayHost.blocking }.first { !it }
++        // 等它收起后宿主会重组；先让出一帧再决定落点，别拿浮层还开着时的旧 bubbleSlotReady
++        withFrameNanos { }
++        if (!active()) return false
++    }
++    return true
++}
++
++/** 底部消息条这一路：复核通过后按此刻状态再核一次，确认它仍该走消息条才发布。 */
++private suspend fun presentInBottomBar(
++    hit: ClipboardLinkHit,
++    context: Context,
++    window: Any?,
++    overlayHost: OverlayHostState?,
++    bubbleSlotReady: () -> Boolean,
++    recheck: suspend (Context, ClipboardLinkHit) -> PendingRecheck,
++    active: () -> Boolean,
++    onPendingChange: (ClipboardLinkHit?) -> Unit,
++): PresentStep = when (val check = recheck(context, hit)) {
++    is PendingRecheck.Changed -> replacePending(check.next, onPendingChange)
++    PendingRecheck.Deferred -> awaitSuppressionThenRetry()
++    PendingRecheck.Done -> replacePending(null, onPendingChange)
++    PendingRecheck.Current -> publishBottomBar(hit, context, window, overlayHost, bubbleSlotReady, active, onPendingChange)
++}
++
++private suspend fun publishBottomBar(
++    hit: ClipboardLinkHit,
++    context: Context,
++    window: Any?,
++    overlayHost: OverlayHostState?,
++    bubbleSlotReady: () -> Boolean,
++    active: () -> Boolean,
++    onPendingChange: (ClipboardLinkHit?) -> Unit,
++): PresentStep {
++    // 复核是 IO 挂起调用：等它返回的这段时间里状态可能又变了（抽屉关了 / 浮层或独立窗口抽屉又开了 / 焦点丢了）。
++    // 发布之前按此刻的状态再核一次，别把消息条画在刚打开的浮层下面、或记成已提醒却看不见。
++    if (!active()) return PresentStep.Finished
++    val stillBottomBar = !OpenDrawers.anyWindowOpen && overlayHost?.blocking != true &&
++        !(bubbleSlotReady() && !OpenDrawers.anyOpen)
++    if (!stillBottomBar) return PresentStep.Retry
++    // 复核返回后抑制可能刚被置位（新一次默认打开）：现读一次，别抢在默认打开前冒出来
++    if (ClipboardSchoolLink.isSuppressedTarget(hit.target)) return awaitSuppressionThenRetry()
++    ClipboardSchoolLink.markAlerted(context, hit)
++    // 带上本窗口的身份：消息条只在叫出它的这个窗口里画（主界面与独立页各挂一个宿主）
++    ClipboardLinkBar.show(hit.target, window)
++    onPendingChange(null)
++    return PresentStep.Finished
++}
++
++/**
++ * 主界面气泡这一路：小岱球头顶冒泡；别的气泡在冒时先让位，等它冒完。
++ * 等的时候也盯抽屉：抽屉一开气泡位就没了，这时不再干等抽屉关，而是回到循环顶部改走底部消息条；
++ * 只有气泡位仍然可用时才继续等别的气泡。
++ * 这里不盯 lifecycle 状态（读它会让本层随前后台重组）；回到前台时上面的读剪贴板协程会重新跑。
++ * 也盯「被默认打开抑制着」：抑制期间不占气泡位；撤销后恢复可用，落地后复核会返回 Done 不再显示。
++ */
++private suspend fun presentOnBubbleSlot(
++    hit: ClipboardLinkHit,
++    context: Context,
++    overlayHost: OverlayHostState?,
++    bubbleSlotReady: () -> Boolean,
++    recheck: suspend (Context, ClipboardLinkHit) -> PendingRecheck,
++    focused: Boolean,
++    active: () -> Boolean,
++    onPendingChange: (ClipboardLinkHit?) -> Unit,
++): PresentStep {
++    val toBottomBar = snapshotFlow { bubbleWaitState(hit, bubbleSlotReady, overlayHost, focused) }.first { it != null }!!
++    if (!active()) return PresentStep.Finished
++    if (toBottomBar) return PresentStep.Retry
++    return when (val check = recheck(context, hit)) {
++        is PendingRecheck.Changed -> replacePending(check.next, onPendingChange)
++        PendingRecheck.Deferred -> awaitSuppressionThenRetry()
++        PendingRecheck.Done -> replacePending(null, onPendingChange)
++        PendingRecheck.Current -> publishBubble(hit, context, overlayHost, bubbleSlotReady, active, onPendingChange)
++    }
++}
++
++/**
++ * 等别的气泡让位 / 气泡位被占 / 默认打开抑制着时 snapshotFlow 的判据：
++ * true = 改走底部消息条；false = 气泡位空着可以冒；null = 继续等。
++ */
++private fun bubbleWaitState(
++    hit: ClipboardLinkHit,
++    bubbleSlotReady: () -> Boolean,
++    overlayHost: OverlayHostState?,
++    focused: Boolean,
++): Boolean? {
++    val barNow = !bubbleSlotReady() || OpenDrawers.anyOpen
++    val suppressedNow = ClipboardSchoolLink.isSuppressedTarget(hit.target)
++    val bubbleFree = focused && !OpenDrawers.anyWindowOpen && overlayHost?.blocking != true &&
++        ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
++    return when {
++        barNow -> true
++        suppressedNow -> null
++        bubbleFree -> false
++        else -> null
++    }
++}
++
++private suspend fun publishBubble(
++    hit: ClipboardLinkHit,
++    context: Context,
++    overlayHost: OverlayHostState?,
++    bubbleSlotReady: () -> Boolean,
++    active: () -> Boolean,
++    onPendingChange: (ClipboardLinkHit?) -> Unit,
++): PresentStep {
++    // 复核返回后再按此刻的状态确认「气泡位仍然可用」才发布；变了就回到循环顶部重选落点
++    if (!active()) return PresentStep.Finished
++    val stillBubble = bubbleSlotReady() && !OpenDrawers.anyOpen && !OpenDrawers.anyWindowOpen &&
++        overlayHost?.blocking != true && ProactiveBubbleHost.message == null && !ProactiveBubbleHost.autoSuppressed
++    if (!stillBubble) return PresentStep.Retry
++    if (ClipboardSchoolLink.isSuppressedTarget(hit.target)) return awaitSuppressionThenRetry()
++    ClipboardSchoolLink.markAlerted(context, hit)
++    ProactiveBubbleHost.message = clipboardLinkMessage(hit.target)
++    onPendingChange(null)
++    return PresentStep.Finished
++}
++
++/** 复核发现剪贴板换成了新的一次复制（或 null 作废）：换成新的继续走 / 清掉待提醒，本次流程结束。 */
++private fun replacePending(next: ClipboardLinkHit?, onPendingChange: (ClipboardLinkHit?) -> Unit): PresentStep {
++    onPendingChange(next)
++    return PresentStep.Finished
++}
++
++/** 这次复制正被默认打开抑制着：挂起等抑制结束（落地记已提醒 / 撤销 / 关开关），再回到循环顶部复核。 */
++private suspend fun awaitSuppressionThenRetry(): PresentStep {
++    awaitSuppressionChanged()
++    return PresentStep.Retry
 +}
 +
 +/**
@@ -10505,6 +10700,265 @@ index 000000000..24cd78bd9
 +        assertEquals("0", formatCredits(0.0))
 +    }
 +}
+diff --git a/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkBarDockUiTest.kt b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkBarDockUiTest.kt
+new file mode 100644
+index 000000000..fe031a19d
+--- /dev/null
++++ b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkBarDockUiTest.kt
+@@ -0,0 +1,253 @@
++package com.xjtu.toolbox.main
++
++import android.app.Application
++import android.content.ClipData
++import android.content.ClipboardManager
++import android.content.Context
++import androidx.compose.animation.core.MutableTransitionState
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.remember
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.asAndroidBitmap
++import androidx.compose.ui.graphics.toArgb
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.captureToImage
++import androidx.compose.ui.test.click
++import androidx.compose.ui.test.getUnclippedBoundsInRoot
++import androidx.compose.ui.test.hasSetTextAction
++import androidx.compose.ui.test.junit4.createComposeRule
++import androidx.compose.ui.test.onNodeWithContentDescription
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.onRoot
++import androidx.compose.ui.test.performTextInput
++import androidx.compose.ui.test.performTouchInput
++import androidx.compose.ui.unit.IntRect
++import androidx.compose.ui.unit.dp
++import com.xjtu.toolbox.agent.AgentHost
++import com.xjtu.toolbox.agent.AgentScreen
++import com.xjtu.toolbox.agent.PidaiHoverPanel
++import com.xjtu.toolbox.agent.PidaiPanelSheet
++import com.xjtu.toolbox.agent.ProactiveBubbleHost
++import com.xjtu.toolbox.browser.ClipboardSchoolLink
++import com.xjtu.toolbox.testing.ComposeTestApplication
++import com.xjtu.toolbox.ui.components.LocalReducedEffects
++import com.xjtu.toolbox.ui.components.PidaiPanel
++import kotlin.math.roundToInt
++import org.junit.After
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Before
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.annotation.LooperMode
++import top.yukonga.miuix.kmp.basic.Text
++import top.yukonga.miuix.kmp.theme.MiuixTheme
++
++/**
++ * #1131 行内评论回归（离屏渲染 + 真实触摸）：
++ * 1. 小岱页（真实 [AgentScreen] 对话）与半屏小岱（真实 [PidaiHoverPanel] + [PidaiPanelSheet]）里，
++ *    底部消息条抬到输入栏上方，不压住输入框与发送键，消息条自己和输入栏都还点得到；
++ * 2. 横滑时消息条的底板跟着手势一起走：拖到一半时原来的位置上不再留一块空底板。
++ */
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [35], application = ComposeTestApplication::class, qualifiers = "w360dp-h800dp-xhdpi")
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@LooperMode(LooperMode.Mode.PAUSED)
++class ClipboardLinkBarDockUiTest {
++    @get:Rule val compose = createComposeRule()
++
++    private val app: Application get() = RuntimeEnvironment.getApplication()
++    private val clipboard: ClipboardManager get() = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
++    private val link = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
++    private val expectedText = "剪贴板校园链接：jwxt.xjtu.edu.cn…"
++    private val barDescription = "打开剪贴板里的校园链接：$expectedText"
++    private var opened = mutableListOf<String>()
++
++    @Before fun reset() {
++        opened = mutableListOf()
++        ProactiveBubbleHost.clear()
++        ProactiveBubbleHost.autoSuppressed = false
++        ClipboardLinkBar.clear()
++        ClipboardSchoolLink.setEnabled(app, false)
++        ClipboardSchoolLink.clearSuppressed()
++        app.getSharedPreferences("school_link_clipboard", Context.MODE_PRIVATE).edit().clear().commit()
++        ClipboardSchoolLink.load(app)
++        clipboard.setPrimaryClip(ClipData.newPlainText("test", link))
++    }
++
++    @After fun cleanup() {
++        ProactiveBubbleHost.clear()
++        ProactiveBubbleHost.autoSuppressed = false
++        ClipboardLinkBar.clear()
++        ClipboardSchoolLink.clearSuppressed()
++    }
++
++    private fun pump(rounds: Int = 8) {
++        repeat(rounds) {
++            compose.mainClock.advanceTimeByFrame()
++            compose.waitForIdle()
++            Thread.sleep(15)
++        }
++    }
++
++    private fun pumpUntil(timeoutMs: Long = 10_000, condition: () -> Boolean) {
++        val deadline = System.currentTimeMillis() + timeoutMs
++        while (System.currentTimeMillis() < deadline) {
++            compose.mainClock.advanceTimeByFrame()
++            compose.waitForIdle()
++            if (condition()) return
++            Thread.sleep(15)
++        }
++        assertTrue("等待超时：bar=${ClipboardLinkBar.target}", condition())
++    }
++
++    private fun boundsOf(description: String): IntRect {
++        val b = compose.onNodeWithContentDescription(description).getUnclippedBoundsInRoot()
++        return IntRect(b.left.roundToInt(), b.top.roundToInt(), b.right.roundToInt(), b.bottom.roundToInt())
++    }
++
++    /** 等消息条冒出来并演完进场动画。 */
++    private fun waitForBar() {
++        pump()
++        compose.runOnIdle { ClipboardSchoolLink.setEnabled(app, true) }
++        pumpUntil { ClipboardLinkBar.target != null }
++        compose.mainClock.advanceTimeBy(500)
++        compose.waitForIdle()
++    }
++
++    /** 小岱页：真实的对话页贴底显示输入区，消息条抬到输入栏（含发送键）上方。 */
++    @Test fun onPidaiTab_barLiftsAboveTheConversationComposerAndBothStayClickable() {
++        compose.setContent {
++            MiuixTheme {
++                CompositionLocalProvider(LocalReducedEffects provides true) {
++                    Box(Modifier.fillMaxSize()) {
++                        AgentScreen(host = AgentHost.None)
++                        ClipboardLinkWatcher(bubbleSlotReady = { false })
++                        ClipboardLinkBarHost(onOpen = { l -> ClipboardLinkBar.clear(); opened += l })
++                    }
++                }
++            }
++        }
++        waitForBar()
++        val bar = boundsOf(barDescription)
++        val send = boundsOf("发送")
++        assertTrue("消息条应抬到发送键上方：bar=$bar send=$send", bar.bottom <= send.top)
++        assertTrue("消息条应仍在屏幕内：bar=$bar", bar.top >= 0)
++        compose.onNodeWithText(expectedText).assertIsDisplayed()
++
++        // 点发送键（输入框空着，不会发出去）不该误触上面的消息条
++        compose.onNodeWithContentDescription("发送").performTouchInput { click(center) }
++        pump()
++        assertTrue("点发送键不该打开链接", opened.isEmpty())
++        assertEquals(link, ClipboardLinkBar.target)
++
++        // 抬起来以后消息条自己照样点得到
++        compose.onNodeWithContentDescription(barDescription).performTouchInput { click(center) }
++        pump()
++        assertEquals(listOf(link), opened)
++        assertNull(ClipboardLinkBar.target)
++    }
++
++    /** 半屏小岱（面板先出来）：真实的半屏面板 + 底部输入栏，消息条抬到整块输入栏上方，发送键能点。 */
++    @Test fun onHalfScreenPidaiPanel_barLiftsAboveThePanelInputAndSubmitStillWorks() {
++        val chatted = mutableListOf<String?>()
++        val panel = PidaiPanel(title = "通知盘点", ask = "帮我看看这些") { _ -> Text("通知盘点正文") }
++        compose.setContent {
++            MiuixTheme {
++                CompositionLocalProvider(LocalReducedEffects provides true) {
++                    Box(Modifier.fillMaxSize()) {
++                        PidaiHoverPanel(
++                            visibility = remember { MutableTransitionState(true) },
++                            onDismiss = {},
++                        ) {
++                            PidaiPanelSheet(panel = panel, onClose = {}, onChat = { chatted += it })
++                        }
++                        ClipboardLinkWatcher(bubbleSlotReady = { false })
++                        ClipboardLinkBarHost(onOpen = { l -> ClipboardLinkBar.clear(); opened += l })
++                    }
++                }
++            }
++        }
++        compose.mainClock.advanceTimeBy(600)
++        waitForBar()
++        val bar = boundsOf(barDescription)
++        val submit = boundsOf("发给小岱")
++        assertTrue("消息条应抬到面板输入栏的发送键上方：bar=$bar submit=$submit", bar.bottom <= submit.top)
++        assertTrue("消息条仍应显示在屏幕内：bar=$bar", bar.top >= 0)
++        compose.onNodeWithText(expectedText).assertIsDisplayed()
++
++        // 发送键没被消息条挡住：输入一句话后点发送键，回调拿到这句话（不会落到消息条上打开链接）
++        compose.onNode(hasSetTextAction()).performTextInput("你好")
++        pump()
++        compose.onNodeWithContentDescription("发给小岱").performTouchInput { click(center) }
++        pump()
++        assertEquals(listOf<String?>("你好"), chatted)
++        assertTrue("点发送键不该误触消息条打开链接", opened.isEmpty())
++        assertEquals(link, ClipboardLinkBar.target)
++
++        // 消息条自己仍然点得到
++        compose.onNodeWithContentDescription(barDescription).performTouchInput { click(center) }
++        pump()
++        assertEquals(listOf(link), opened)
++        assertNull(ClipboardLinkBar.target)
++    }
++
++    /** 横滑时底板跟着走：按住拖到一半，原位置不再有消息条的底色，露出下面的页面背景。 */
++    @Test fun draggingTheBarMovesItsPlateWithTheGesture() {
++        val pageColor = Color(0xFF00AA00)
++        compose.setContent {
++            MiuixTheme {
++                CompositionLocalProvider(LocalReducedEffects provides true) {
++                    Box(Modifier.fillMaxSize().background(pageColor)) {
++                        ClipboardLinkWatcher(bubbleSlotReady = { false })
++                        ClipboardLinkBarHost(onOpen = {})
++                    }
++                }
++            }
++        }
++        waitForBar()
++        val bar = boundsOf(barDescription)
++        val root = compose.onRoot()
++        val before = root.captureToImage().asAndroidBitmap()
++        val page = pageColor.toArgb()
++        // 右上角内侧（圆角以内、文字与图标以外的纯底色处）是消息条底板
++        val probeX = bar.right - 24
++        val probeY = bar.top + 8
++        val plate = before.getPixel(probeX, probeY)
++        assertTrue("取样点应落在消息条底板上而不是页面背景上", plate != page)
++
++        compose.mainClock.autoAdvance = false
++        try {
++            compose.onNodeWithContentDescription(barDescription).performTouchInput {
++                down(center)
++                moveBy(Offset(-160.dp.toPx(), 0f))
++            }
++            compose.mainClock.advanceTimeBy(64)
++            compose.waitForIdle()
++            val during = root.captureToImage().asAndroidBitmap()
++            // 底板随手指左移了 160dp：原位置（消息条最右边那块）已经露出页面背景
++            assertEquals("拖动中原来的位置上不该还留着消息条底板", page, during.getPixel(probeX, probeY))
++            // 整条消息条确实在动：向左移过的地方仍能看到（半透明渐隐后的）底板，不是整块消失
++            val movedX = probeX - 160.dp.toPx().toInt()
++            assertTrue("拖动中底板应跟着移到左侧", during.getPixel(movedX, probeY) != page)
++        } finally {
++            compose.onNodeWithContentDescription(barDescription).performTouchInput { up() }
++            compose.mainClock.autoAdvance = true
++            compose.mainClock.advanceTimeBy(800)
++            compose.waitForIdle()
++        }
++        assertNull("滑过阈值松手后收起", ClipboardLinkBar.target)
++        assertTrue("横滑不会打开链接", opened.isEmpty())
++    }
++}
 diff --git a/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkBarTouchUiTest.kt b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkBarTouchUiTest.kt
 new file mode 100644
 index 000000000..63e3c4d77
@@ -14192,10 +14646,28 @@ index d0819c0e0..7984aa349 100644
  
  ## 安全模型
 diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentChat.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentChat.kt
-index cd5acb3aa..b16fb8fb3 100644
+index cd5acb3aa..848d6159a 100644
 --- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentChat.kt
 +++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentChat.kt
-@@ -624,7 +624,7 @@ private fun AgentTraceCard(
+@@ -7,6 +7,7 @@ import com.xjtu.toolbox.nav.appRouteOf
+ import com.xjtu.toolbox.nav.AppRoute
+ import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
+ import com.xjtu.toolbox.ui.components.pageBackgroundColor
++import com.xjtu.toolbox.ui.components.reportBottomDock
+ import com.xjtu.toolbox.ui.glass.LocalGlassStyle
+ import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
+ import androidx.compose.ui.draw.shadow
+@@ -399,6 +400,9 @@ internal fun ChatPanel(
+             Modifier
+                 .align(Alignment.BottomCenter)
+                 .fillMaxWidth()
++                // 底部输入区会挡住浮在上面的提示（剪贴板校园链接的消息条）：把顶边报给 BottomDock，
++                // 消息条按同一窗口里最高的输入栏抬到它上方（审核 #1131）
++                .reportBottomDock()
+                 .onSizeChanged { composerHeightPx = it.height }
+                 .then(if (glass) Modifier else Modifier.background(MiuixTheme.colorScheme.surface))
+         ) {
+@@ -624,7 +628,7 @@ private fun AgentTraceCard(
  ) {
      Surface(
          shape = RoundedCornerShape(12.dp),
@@ -14204,6 +14676,35 @@ index cd5acb3aa..b16fb8fb3 100644
          modifier = modifier
              .widthIn(max = 340.dp)
              .fillMaxWidth()
+diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentComposer.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentComposer.kt
+index 0a18ce238..0e04112e6 100644
+--- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentComposer.kt
++++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentComposer.kt
+@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.union
+ import androidx.compose.foundation.layout.add
+ import androidx.compose.foundation.layout.windowInsetsPadding
+ import androidx.compose.foundation.layout.ExperimentalLayoutApi
++import com.xjtu.toolbox.ui.components.reportBottomDock
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.text.KeyboardActions
+ import androidx.compose.foundation.text.KeyboardOptions
+@@ -135,6 +136,8 @@ internal fun AgentComposer(
+     Column(
+         Modifier
+             .fillMaxWidth()
++            // 输入栏的顶边报给 BottomDock：剪贴板消息条按它往上抬，不压住输入框与发送键（审核 #1131）
++            .reportBottomDock()
+             .windowInsetsPadding(bottomInsets)
+             // 悬浮底栏的 reserve 本来就按上限留了空隙，下边再加 8dp 输入框就悬得偏高
+             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (bottomReserve > 0.dp) 0.dp else 8.dp),
+@@ -358,6 +361,7 @@ internal fun PushLogFooter(bottomReserve: Dp, onNewChat: () -> Unit) {
+     Row(
+         Modifier
+             .fillMaxWidth()
++            .reportBottomDock()
+             .windowInsetsPadding(resting)
+             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (bottomReserve > 0.dp) 0.dp else 8.dp)
+             .clip(RoundedCornerShape(24.dp))
 diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt
 index da263c7c9..cf5456deb 100644
 --- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentGuides.kt
@@ -20599,6 +21100,88 @@ index 000000000..3706cbf84
 +            assertFailsWith<UnknownStudyStats> { stats(input) }
 +            assertFailsWith<UnknownStudyStats> { completeness(input) }
 +        }
++    }
++}
+diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/BottomDock.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/BottomDock.kt
+new file mode 100644
+index 000000000..7bfed38ab
+--- /dev/null
++++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/BottomDock.kt
+@@ -0,0 +1,76 @@
++package com.xjtu.toolbox.ui.components
++
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
++import androidx.compose.runtime.Stable
++import androidx.compose.runtime.mutableStateMapOf
++import androidx.compose.runtime.remember
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.layout.boundsInWindow
++import androidx.compose.ui.layout.onGloballyPositioned
++import androidx.compose.ui.platform.LocalWindowInfo
++import kotlin.math.roundToInt
++
++/**
++ * 贴在窗口底部、会被浮在上面的提示压住的输入区登记处（目前是剪贴板校园链接的底部消息条在读）。
++ *
++ * 消息条默认停在输入法与导航条上方；可小岱页、半屏小岱里的输入栏也停在那里，消息条就会压在输入框和
++ * 发送键上（审核 #1131）。这些输入区显示期间经 [reportBottomDock] 把自己在窗口里的顶边报上来，
++ * 消息条按**同一窗口**里最高的一条（顶边最靠上的）再往上让，停在输入栏上方。
++ *
++ * 只登记真正显示着的页面（[LocalPageVisible]）：底栏里在后台预组合的页、被压栈页盖住的主界面不报，
++ * 免得别的页面上消息条也被无谓地抬高。
++ */
++@Stable
++object BottomDock {
++    private data class Entry(val window: Any, val topPx: Int)
++
++    private val entries = mutableStateMapOf<Any, Entry>()
++
++    internal fun report(key: Any, window: Any, topPx: Int) {
++        val entry = Entry(window, topPx)
++        if (entries[key] != entry) entries[key] = entry
++    }
++
++    internal fun clear(key: Any) {
++        entries.remove(key)
++    }
++
++    /**
++     * [window] 里登记着的输入区最高顶边（窗口坐标，px）；没有登记返回 null。
++     * 在组合里读会订阅变化：输入栏长高、键盘顶起来时跟着更新。
++     */
++    fun topIn(window: Any?): Int? {
++        if (window == null) return null
++        var top: Int? = null
++        for (entry in entries.values) {
++            if (entry.window !== window) continue
++            if (top == null || entry.topPx < top) top = entry.topPx
++        }
++        return top
++    }
++}
++
++/**
++ * 把当前节点（一条贴底的输入区，例如小岱对话的输入栏、半屏面板底部的输入栏）登记到 [BottomDock]：
++ * 位置随布局变化实时更新（输入法弹出、附件让输入栏长高都会重新量）；离开组合、页面不再可见
++ * （[LocalPageVisible] 为假）或 [active] 为假时撤销登记。只取节点在窗口里的顶边，节点本身画成什么样不限。
++ */
++@Composable
++fun Modifier.reportBottomDock(active: Boolean = true): Modifier {
++    val key = remember { Any() }
++    val window = LocalWindowInfo.current
++    val visible = active && LocalPageVisible.current.value
++    // 最近一次量到的顶边（px）：页面重新可见时布局不一定再变，靠它把旧位置补报上去
++    val lastTop = remember { intArrayOf(-1) }
++    DisposableEffect(key, window, visible) {
++        if (visible && lastTop[0] >= 0) BottomDock.report(key, window, lastTop[0])
++        onDispose { BottomDock.clear(key) }
++    }
++    return onGloballyPositioned { coordinates ->
++        if (!coordinates.isAttached) return@onGloballyPositioned
++        val top = coordinates.boundsInWindow().top.roundToInt()
++        lastTop[0] = top
++        if (visible) BottomDock.report(key, window, top)
 +    }
 +}
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/ChoiceTile.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/ChoiceTile.kt
