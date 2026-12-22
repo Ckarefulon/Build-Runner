@@ -10702,10 +10702,10 @@ index 000000000..24cd78bd9
 +}
 diff --git a/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkBarDockUiTest.kt b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkBarDockUiTest.kt
 new file mode 100644
-index 000000000..fe031a19d
+index 000000000..0278c0a6b
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkBarDockUiTest.kt
-@@ -0,0 +1,253 @@
+@@ -0,0 +1,255 @@
 +package com.xjtu.toolbox.main
 +
 +import android.app.Application
@@ -10822,7 +10822,7 @@ index 000000000..fe031a19d
 +
 +    private fun boundsOf(description: String): IntRect {
 +        val b = compose.onNodeWithContentDescription(description).getUnclippedBoundsInRoot()
-+        return IntRect(b.left.roundToInt(), b.top.roundToInt(), b.right.roundToInt(), b.bottom.roundToInt())
++        return IntRect(b.left.value.roundToInt(), b.top.value.roundToInt(), b.right.value.roundToInt(), b.bottom.value.roundToInt())
 +    }
 +
 +    /** 等消息条冒出来并演完进场动画。 */
@@ -10929,6 +10929,8 @@ index 000000000..fe031a19d
 +        val root = compose.onRoot()
 +        val before = root.captureToImage().asAndroidBitmap()
 +        val page = pageColor.toArgb()
++        val dragDistancePx = with(compose.density) { 160.dp.toPx() }
++        val dragDistance = dragDistancePx.toInt()
 +        // 右上角内侧（圆角以内、文字与图标以外的纯底色处）是消息条底板
 +        val probeX = bar.right - 24
 +        val probeY = bar.top + 8
@@ -10939,7 +10941,7 @@ index 000000000..fe031a19d
 +        try {
 +            compose.onNodeWithContentDescription(barDescription).performTouchInput {
 +                down(center)
-+                moveBy(Offset(-160.dp.toPx(), 0f))
++                moveBy(Offset(-dragDistancePx, 0f))
 +            }
 +            compose.mainClock.advanceTimeBy(64)
 +            compose.waitForIdle()
@@ -10947,7 +10949,7 @@ index 000000000..fe031a19d
 +            // 底板随手指左移了 160dp：原位置（消息条最右边那块）已经露出页面背景
 +            assertEquals("拖动中原来的位置上不该还留着消息条底板", page, during.getPixel(probeX, probeY))
 +            // 整条消息条确实在动：向左移过的地方仍能看到（半透明渐隐后的）底板，不是整块消失
-+            val movedX = probeX - 160.dp.toPx().toInt()
++            val movedX = probeX - dragDistance
 +            assertTrue("拖动中底板应跟着移到左侧", during.getPixel(movedX, probeY) != page)
 +        } finally {
 +            compose.onNodeWithContentDescription(barDescription).performTouchInput { up() }
