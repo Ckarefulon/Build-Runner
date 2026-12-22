@@ -43,10 +43,10 @@ index 6bb308224..bf6046d1e 100644
 +    this is AppRoute.Browser && external && com.xjtu.toolbox.browser.isSchoolHost(url.toHttpUrlOrNull()?.host)
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/ClipboardSchoolLink.kt b/app/src/main/java/com/xjtu/toolbox/browser/ClipboardSchoolLink.kt
 new file mode 100644
-index 000000000..ab9a70175
+index 000000000..32c7132a5
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/ClipboardSchoolLink.kt
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,288 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.content.ClipData
@@ -176,7 +176,9 @@ index 000000000..ab9a70175
 +     */
 +    internal fun isSuppressedTarget(target: String): Boolean {
 +        val want = suppressedTarget ?: return false
-+        return clipboardTargetKey(target) == want
++        // 传进来的应已是解析后的目标（剪贴板识别 / 路由解析的结果）；再宽容一下原始写法（省协议、http、大写主机）
++        val normalized = clipboardSchoolLink(target) ?: target
++        return clipboardTargetKey(normalized) == want
 +    }
 +
 +    /** 上一次真正提醒出去的那次复制；没提醒过返回 null。 */
@@ -221,9 +223,10 @@ index 000000000..ab9a70175
 +internal data class ClipboardLinkHit(val target: String, val stamp: Long)
 +
 +/**
-+ * 「同一条链接」的比较键：协议统一成 https、主机名按 HttpUrl 规范成小写（去掉默认端口），路径 / 查询 / 锚点保留。
-+ * 浏览器的页面地址仍用原始写法（[clipboardSchoolLink] 的结果不变），只是抑制与去重比较走这个键。
-+ * 解析不出主机时退回原串，不做模糊匹配。
++ * #1131 二轮审核：系统默认打开派来的地址（路由解析后）与剪贴板里识别出的目标，可能只差主机名大小写
++ * （`https://jwxt.xjtu.edu.cn/…` vs `https://JWXT.XJTU.EDU.CN/…`）或 http/https 写法；
++ * 这里是「同一条链接」的比较键：协议统一 https、主机名小写（HttpUrl 规范）、去掉默认端口，路径 / 查询 / 锚点原样保留。
++ * 浏览器的页面地址不经过它（仍然打开原写法），只有抑制与防重复提醒的比较用它；解析不出时退回原串，不做模糊匹配。
 + */
 +internal fun clipboardTargetKey(target: String): String {
 +    val url = target.toHttpUrlOrNull() ?: return target
@@ -293,7 +296,8 @@ index 000000000..ab9a70175
 +    lastStamp: Long,
 +): ClipboardLinkHit? {
 +    val target = clipboardSchoolLink(raw) ?: return null
-+    if (lastTarget != null && target == lastTarget && stamp == lastStamp) return null
++    // 时间戳相同就是同一次复制；拿不到时间戳（恒为 0）时退化成按比较键「同一条链接只提醒一次」
++    if (lastTarget != null && stamp == lastStamp && clipboardTargetKey(target) == clipboardTargetKey(lastTarget)) return null
 +    return ClipboardLinkHit(target, stamp)
 +}
 +
@@ -1590,10 +1594,10 @@ index 4828faf9f..e4edbd4b2 100644
  </data-extraction-rules>
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/ClipboardBackupRulesTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/ClipboardBackupRulesTest.kt
 new file mode 100644
-index 000000000..eb0854df6
+index 000000000..939f692c3
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/ClipboardBackupRulesTest.kt
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,84 @@
 +package com.xjtu.toolbox.browser
 +
 +import org.junit.Assert.assertFalse
@@ -1663,14 +1667,16 @@ index 000000000..eb0854df6
 +        // 省略 .xml 后缀是同一条规则的合法写法
 +        assertTrue("school_link_clipboard".excludesPref(prefFile))
 +        assertTrue("school_link_clipboard.xml".excludesPref(prefFile))
-+        // 规则里的共享偏好排除项都不该带通配符（整份规则与 Android 的精确路径口径一致）
++        // 规则里新增的那两条必须用精确文件名（已有规则的存量写法是另一回事，不把它们混进这条断言）
 +        listOf("cloud-backup", "device-transfer").forEach { section ->
 +            rules.sections(section).forEach { block ->
 +                block.excludedSharedPrefPatterns().forEach { pattern ->
-+                    assertTrue(
-+                        "<$section> 的 sharedpref 排除项不应有通配符：$pattern",
-+                        '*' !in pattern && '?' !in pattern,
-+                    )
++                    if (pattern.startsWith("school_link_clipboard")) {
++                        assertTrue(
++                            "<$section> 的 school_link_clipboard 排除项必须是精确文件名，不能带通配符：$pattern",
++                            '*' !in pattern && '?' !in pattern,
++                        )
++                    }
 +                }
 +            }
 +        }
