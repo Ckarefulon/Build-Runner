@@ -1,5 +1,5 @@
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/ClipboardSchoolLink.kt b/app/src/main/java/com/xjtu/toolbox/browser/ClipboardSchoolLink.kt
-index 18ec06dad..3cddf5975 100644
+index 18ec06dad..1e1a18251 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/ClipboardSchoolLink.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/ClipboardSchoolLink.kt
 @@ -25,7 +25,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -168,24 +168,41 @@ index 18ec06dad..3cddf5975 100644
      }
  
      /**
-@@ -272,10 +333,14 @@ internal object ClipboardSchoolLink {
+@@ -271,11 +332,30 @@ internal object ClipboardSchoolLink {
+      * 传进来的应已是解析后的目标（剪贴板识别 / 路由解析的结果）；这里**不**再调用 [clipboardSchoolLink]，
       * 免得把闸门拒绝还原、路由原样保留的登录中转地址又私自还原成目标地址（审核 #1131 三轮）。
       */
-     internal fun isSuppressedTarget(target: String): Boolean {
+-    internal fun isSuppressedTarget(target: String): Boolean {
 -        val want = suppression?.targetKey ?: return false
 -        return clipboardTargetKey(target) == want
-+        val key = clipboardTargetKey(target)
-+        return isSuppressedKeyLocked(key)
++    internal fun isSuppressedTarget(target: String): Boolean = synchronized(lock) {
++        isSuppressedKeyLocked(clipboardTargetKey(target))
++    }
++
++    /**
++     * 剪贴板里**这一份复制**（[stamp] 是它的剪贴板时间戳，0 = 读不到时间戳）是不是正被某次默认打开压着。
++     * 与 [isSuppressedTarget] 的区别：后者按地址问「有没有任何一次启动在压这条链接」（收回已显示的提醒、诊断用）；
++     * 这里还要过启动边界（[LaunchHold.covers]）：启动之后用户重新复制的同一条（时间戳晚于边界）不属于那次启动打开的那份复制，
++     * 不能被它压着——否则已落地待补结清的旧启动会让同一条链接的新复制一直等它结清，直到下一次切前后台（审核 #1131 五轮）。
++     * 监听器复核 / 认领 / 等待抑制都走这里。
++     */
++    internal fun isSuppressedCopy(target: String, stamp: Long): Boolean = synchronized(lock) {
++        isSuppressedCopyLocked(clipboardTargetKey(target), stamp)
      }
  
-+    /** 调用方必须持有 [lock]。这个比较键是不是正被某次默认打开压着（当前抑制，或已落地待补结清）。 */
++    /** 调用方必须持有 [lock]。这个比较键是不是正被某次默认打开压着（当前抑制，或已落地待补结清），不分是哪份复制。 */
 +    private fun isSuppressedKeyLocked(key: String): Boolean =
 +        suppression?.targetKey == key || landedPending.any { it.targetKey == key }
 +
++    /** 调用方必须持有 [lock]。这个比较键的这一份复制（[stamp]）是不是正被某次默认打开压着（按启动边界判断）。 */
++    private fun isSuppressedCopyLocked(key: String, stamp: Long): Boolean {
++        if (suppression?.let { it.targetKey == key && it.covers(stamp) } == true) return true
++        return landedPending.any { it.targetKey == key && it.covers(stamp) }
++    }
  
      /** 上一次真正提醒出去的那次复制；没提醒过返回 null。 */
      fun lastAlerted(context: Context): ClipboardLinkHit? {
-@@ -293,6 +358,26 @@ internal object ClipboardSchoolLink {
+@@ -293,6 +373,26 @@ internal object ClipboardSchoolLink {
          }
      }
  
@@ -195,7 +212,7 @@ index 18ec06dad..3cddf5975 100644
 +     * （例如匹配的默认打开落地结清）并清掉抑制；分开调 `isSuppressedTarget` 再 `markAlerted` 会漏掉这个变化，
 +     * 导致同一次复制被再弹一次（审核 #1131 五轮）。合并到同一把锁里后：
 +     * - 开关关了，或同一次复制已经提醒过 → [AlertClaim.AlreadyDone]；
-+     * - 正被默认打开抑制着 → [AlertClaim.Suppressed]（调用方挂起等抑制结束再复核）；
++     * - 这份复制正被默认打开压着（按启动边界判断，见 [isSuppressedCopy]）→ [AlertClaim.Suppressed]（调用方挂起等抑制结束再复核）；
 +     * - 否则写下已提醒并返回 [AlertClaim.Granted]，调用方随即把气泡 / 消息条显示出去。
 +     */
 +    internal fun claimAlerted(context: Context, hit: ClipboardLinkHit): AlertClaim = synchronized(lock) {
@@ -204,7 +221,7 @@ index 18ec06dad..3cddf5975 100644
 +        if (last != null && last.stamp == hit.stamp && clipboardTargetKey(last.target) == clipboardTargetKey(hit.target)) {
 +            return AlertClaim.AlreadyDone
 +        }
-+        if (isSuppressedKeyLocked(clipboardTargetKey(hit.target))) return AlertClaim.Suppressed
++        if (isSuppressedCopyLocked(clipboardTargetKey(hit.target), hit.stamp)) return AlertClaim.Suppressed
 +        writeAlertedLocked(context, hit)
 +        AlertClaim.Granted
 +    }
@@ -212,16 +229,66 @@ index 18ec06dad..3cddf5975 100644
      /** 调用方必须持有 [lock]。 */
      private fun writeAlertedLocked(context: Context, hit: ClipboardLinkHit) {
          prefs(context).edit()
-@@ -342,7 +427,7 @@ internal object ClipboardSchoolLink {
+@@ -329,30 +429,72 @@ internal object ClipboardSchoolLink {
+      *
+      * 复核和导航落地/撤销可能在两个线程上先后发生：如果分开调 `findNew` 再读 `isSuppressedTarget`，
+      * 中间可能恰好落地（已经记了已提醒）或撤销（已经该提醒），读到的是过期结论。合并到同一把锁里后：
++     * - 顺手用这份刚读到的快照把已落地待补结清的启动结清（[drainLandedWithSnapshotLocked]）：
++     *   扫描时探测失败、复核时读成功，不必等到下一次切前后台才解除旧启动的待结清；
+      * - 导航已落地记了已提醒 → [PendingRecheck.Done]；
+-     * - 仍被抑制着 → [PendingRecheck.Deferred]（继续等落地/撤销，不冒提醒）；
++     * - 这份复制仍被抑制着（按启动边界，启动后重新复制的同一条不算）→ [PendingRecheck.Deferred]（继续等落地/撤销，不冒提醒）；
+      * - 剪贴板变了 → [PendingRecheck.Changed]；
+      * - 开关关了 → [PendingRecheck.Done]。
+      */
+-    internal fun recheckPending(context: Context, hit: ClipboardLinkHit): PendingRecheck = synchronized(lock) {
++    internal fun recheckPending(context: Context, hit: ClipboardLinkHit): PendingRecheck =
++        recheckPending(context, hit) { readClipboardSnapshot(context) }
++
++    /**
++     * 同 [recheckPending]，但剪贴板读取由调用方提供（单测用来构造「启动后重新复制的同一条」这类真实时钟下不好摆的快照）。
++     * 读取成功即是一次实时焦点下的有效剪贴板读取：顺手把已落地待补结清的启动用这份快照结清
++     * （[drainLandedWithSnapshotLocked]），不必等到下一次切前后台扫描。
++     */
++    internal fun recheckPending(
++        context: Context,
++        hit: ClipboardLinkHit,
++        readSnapshot: () -> ClipboardSnapshot?,
++    ): PendingRecheck = synchronized(lock) {
+         if (!enabled) return PendingRecheck.Done
+-        val snapshot = readClipboardSnapshot(context) ?: return PendingRecheck.Done
++        val snapshot = readSnapshot() ?: return PendingRecheck.Done
++        drainLandedWithSnapshotLocked(context, snapshot)
+         val last = lastAlerted(context)
+         val now = announceableClipboardLink(snapshot.text, snapshot.stamp, last?.target, last?.stamp ?: 0L)
          when {
              now == null -> PendingRecheck.Done
              now != hit -> PendingRecheck.Changed(now)
 -            isSuppressedTarget(now.target) -> PendingRecheck.Deferred
-+            isSuppressedKeyLocked(clipboardTargetKey(now.target)) -> PendingRecheck.Deferred
++            isSuppressedCopyLocked(clipboardTargetKey(now.target), now.stamp) -> PendingRecheck.Deferred
              else -> PendingRecheck.Current
          }
      }
-@@ -352,7 +437,11 @@ internal object ClipboardSchoolLink {
+ 
++    /**
++     * 调用方必须持有 [lock]，且刚在实时焦点下成功读到 [snapshot]（不是 Unreadable / Absent）。
++     * 已落地待补结清的启动（当前抑制与待结清队列）按这次读到的快照逐个结清，与 [settleOwnedLocked] 的 Text 分支同一口径：
++     * 剪贴板里还是它启动时的那份复制（边界内）就记为已提醒；换成了别的复制或启动后重新复制的同一条就只解除抑制。
++     * 这样「扫描时探测失败、复核时读成功」不会把待结清项留到下一次切前后台（审核 #1131 五轮）。
++     */
++    private fun drainLandedWithSnapshotLocked(context: Context, snapshot: ClipboardSnapshot) {
++        val targets = landedPending.toList() + listOfNotNull(suppression?.takeIf { it.landed })
++        if (targets.isEmpty()) return
++        val enabledNow = isEnabled(context)
++        for (owner in targets) {
++            // 开关关着：不写盘，只解除抑制（与 settleOwnedLocked 同一口径）
++            if (enabledNow) recordLaunchedCopyLocked(context, owner, snapshot)
++            removeHoldLocked(owner)
++        }
++    }
++
+     /**
+      * 一次「默认打开」置下的抑制凭据（[suppressNextAlert] 返回）：[targetKey] 是那次打开的地址比较键。
       * 按对象身份认领（不是 data class，也不重写 equals）：同地址的两次启动各有各的凭据，
       * 前一次的结清 / 撤销不会动到后一次的抑制（审核 #1131 四轮）。
       */
@@ -231,10 +298,16 @@ index 18ec06dad..3cddf5975 100644
 +        /** 启动边界（System.currentTimeMillis()，与剪贴板时间戳同一时基）：晚于这一刻的复制是启动后重新复制的，推迟结清时不补记。 */
 +        internal val launchStamp: Long,
 +    ) {
++        /**
++         * 这份复制（剪贴板时间戳 [stamp]）是不是这次启动打开的那一份：不晚于启动边界才算。
++         * 读不到时间戳（0）分不出前后，沿用「同一条只提醒一次」的退化口径，按同一条压住。
++         */
++        internal fun covers(stamp: Long): Boolean = stamp == 0L || launchStamp == 0L || stamp <= launchStamp
++
          /**
           * 导航已经落地（浏览器页打开了），只差在前台有焦点时读一次剪贴板把那次复制记为已提醒。
           * 结清时窗口不在前台有焦点 / 读取失败就置位并保留抑制，由监听器前台有焦点的扫描补结清
-@@ -362,6 +451,18 @@ internal object ClipboardSchoolLink {
+@@ -362,6 +504,18 @@ internal object ClipboardSchoolLink {
      }
  }
  
@@ -439,7 +512,7 @@ index 8998ba2ae..92bf64ab5 100644
  internal fun settleSchoolLinkLaunch(
      context: Context,
 diff --git a/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt b/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt
-index 0d74713c0..6f8c64200 100644
+index 0d74713c0..3105b8a21 100644
 --- a/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/main/ClipboardLinkWatcher.kt
 @@ -16,6 +16,7 @@ import androidx.lifecycle.Lifecycle
@@ -559,6 +632,15 @@ index 0d74713c0..6f8c64200 100644
      active: () -> Boolean,
      onPendingChange: (ClipboardLinkHit?) -> Unit,
  ) {
+@@ -278,7 +300,7 @@ private suspend fun presentInBottomBar(
+     onPendingChange: (ClipboardLinkHit?) -> Unit,
+ ): PresentStep = when (val check = recheck(context, hit)) {
+     is PendingRecheck.Changed -> replacePending(check.next, onPendingChange)
+-    PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit.target)
++    PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit)
+     PendingRecheck.Done -> replacePending(null, onPendingChange)
+     PendingRecheck.Current -> publishBottomBar(hit, context, window, overlayHost, bubbleSlotReady, active, onPendingChange)
+ }
 @@ -298,13 +320,18 @@ private suspend fun publishBottomBar(
      val stillBottomBar = !OpenDrawers.anyWindowOpen && overlayHost?.blocking != true &&
          !(bubbleSlotReady() && !OpenDrawers.anyOpen)
@@ -573,7 +655,7 @@ index 0d74713c0..6f8c64200 100644
 +    // 在同一把锁里认领这次复制：既看抑制（新一次默认打开可能刚置位），也看已提醒记录
 +    // （别的组件可能刚把同一次复制记为已提醒并清掉抑制）——别抢在默认打开前冒出来，也别重复提醒（审核 #1131 五轮）。
 +    return when (ClipboardSchoolLink.claimAlerted(context, hit)) {
-+        AlertClaim.Suppressed -> awaitSuppressionThenRetry(hit.target)
++        AlertClaim.Suppressed -> awaitSuppressionThenRetry(hit)
 +        AlertClaim.AlreadyDone -> replacePending(null, onPendingChange)
 +        AlertClaim.Granted -> {
 +            // 带上本窗口的身份：消息条只在叫出它的这个窗口里画（主界面与独立页各挂一个宿主）
@@ -594,6 +676,15 @@ index 0d74713c0..6f8c64200 100644
      active: () -> Boolean,
      onPendingChange: (ClipboardLinkHit?) -> Unit,
  ): PresentStep {
+@@ -329,7 +356,7 @@ private suspend fun presentOnBubbleSlot(
+     if (toBottomBar) return PresentStep.Retry
+     return when (val check = recheck(context, hit)) {
+         is PendingRecheck.Changed -> replacePending(check.next, onPendingChange)
+-        PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit.target)
++        PendingRecheck.Deferred -> awaitSuppressionThenRetry(hit)
+         PendingRecheck.Done -> replacePending(null, onPendingChange)
+         PendingRecheck.Current -> publishBubble(hit, context, overlayHost, bubbleSlotReady, active, onPendingChange)
+     }
 @@ -342,10 +369,10 @@ private suspend fun presentOnBubbleSlot(
  private fun bubbleWaitState(
      bubbleSlotReady: () -> Boolean,
@@ -618,7 +709,7 @@ index 0d74713c0..6f8c64200 100644
 -    return PresentStep.Finished
 +    // 同一把锁里认领这次复制：抑制与已提醒记录都要现核（审核 #1131 五轮）
 +    return when (ClipboardSchoolLink.claimAlerted(context, hit)) {
-+        AlertClaim.Suppressed -> awaitSuppressionThenRetry(hit.target)
++        AlertClaim.Suppressed -> awaitSuppressionThenRetry(hit)
 +        AlertClaim.AlreadyDone -> replacePending(null, onPendingChange)
 +        AlertClaim.Granted -> {
 +            ProactiveBubbleHost.message = clipboardLinkMessage(hit.target)
@@ -629,20 +720,94 @@ index 0d74713c0..6f8c64200 100644
  }
  
  /** 复核发现剪贴板换成了新的一次复制（或 null 作废）：换成新的继续走 / 清掉待提醒，本次流程结束。 */
-@@ -390,6 +422,8 @@ private suspend fun awaitSuppressionThenRetry(target: String): PresentStep {
-  * 挂起直到「这次复制（[target]）不再被默认打开抑制」：导航落地记了已提醒 / 导航失败被撤销 / 开关关掉，
+@@ -380,20 +412,24 @@ private fun replacePending(next: ClipboardLinkHit?, onPendingChange: (ClipboardL
+     return PresentStep.Finished
+ }
+ 
+-/** 这次复制正被默认打开抑制着：挂起等抑制结束（落地记已提醒 / 撤销 / 关开关），再回到循环顶部复核。 */
+-private suspend fun awaitSuppressionThenRetry(target: String): PresentStep {
+-    awaitSuppressionChanged(target)
++/** 这份复制正被默认打开抑制着：挂起等抑制结束（落地记已提醒 / 撤销 / 关开关），再回到循环顶部复核。 */
++private suspend fun awaitSuppressionThenRetry(hit: ClipboardLinkHit): PresentStep {
++    awaitSuppressionChanged(hit)
+     return PresentStep.Retry
+ }
+ 
+ /**
+- * 挂起直到「这次复制（[target]）不再被默认打开抑制」：导航落地记了已提醒 / 导航失败被撤销 / 开关关掉，
++ * 挂起直到「这次复制（[hit] 的地址 + 时间戳）不再被默认打开抑制」：导航落地记了已提醒 / 导航失败被撤销 / 开关关掉，
   * 或者抑制被换成了**别的地址**的新启动（A 的抑制已被撤销，只是单例里还留着 B 的抑制在等 B 自己结清——
   * 不能因为 B 还没结清就压着 A 的提醒，审核 #1131 四轮）。
-+ * 已落地待补结清的启动同样按地址压着（[ClipboardSchoolLink.suppressedTarget] 包含待结清队列）：
++ * 已落地待补结清的启动同样压着**它启动时的那份复制**（按启动边界，见 [ClipboardSchoolLink.isSuppressedCopy]）：
 + * A 落地后还没补结清时 B 来了，剪贴板里仍是 A 时先等 A 补记完，而不是抢在补结清前把 A 再提醒一遍（审核 #1131 五轮）。
++ * 启动之后用户重新复制的同一条（时间戳晚于启动边界）不属于那次启动打开的那份复制，不在这里等：
++ * 复核读到它时已顺手把待结清项结清（[ClipboardSchoolLink.recheckPending]），它该照常提醒。
   * 返回后调用方回到循环顶部，按同一把锁里的复核结果决定照常显示还是作废。
   */
- private suspend fun awaitSuppressionChanged(target: String) {
+-private suspend fun awaitSuppressionChanged(target: String) {
+-    snapshotFlow { ClipboardSchoolLink.isSuppressedTarget(target) }.first { !it }
++private suspend fun awaitSuppressionChanged(hit: ClipboardLinkHit) {
++    snapshotFlow { ClipboardSchoolLink.isSuppressedCopy(hit.target, hit.stamp) }.first { !it }
+ }
+ 
+ /** 正在冒的剪贴板气泡说的是哪条链接；不是剪贴板气泡（或没在冒）返回 null。 */
+diff --git a/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesScreen.kt b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesScreen.kt
+index 8eb8b8e05..c80d2c5e0 100644
+--- a/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesScreen.kt
++++ b/app/src/main/java/com/xjtu/toolbox/officialservices/OfficialServicesScreen.kt
+@@ -4,6 +4,8 @@ import android.widget.Toast
+ import androidx.compose.foundation.ExperimentalFoundationApi
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.filled.Settings
+ import androidx.compose.material.icons.filled.Star
+ import androidx.compose.material.icons.filled.StarBorder
+ import androidx.compose.foundation.combinedClickable
+@@ -71,6 +73,7 @@ import com.xjtu.toolbox.ui.components.FullPageState
+ import com.xjtu.toolbox.ui.components.SkeletonList
+ import com.xjtu.toolbox.ui.components.appTonalButtonColors
+ import com.xjtu.toolbox.ui.components.enterOnce
++import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+ import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+ import com.xjtu.toolbox.util.searchRanked
+@@ -89,6 +92,9 @@ import kotlinx.coroutines.launch
+ 
+ private const val ALL = "全部"
+ 
++/** 一网通办官网（superapp）首页：顶栏齿轮直开这一页，宫格里没有的入口在官网自己找。 */
++private const val SUPERAPP_HOME_URL = "https://superapp.xjtu.edu.cn"
++
+ /**
+  * 官方服务：学校官方服务入口的宫格页。点服务在内置浏览器里打开，**带着 App 的统一认证
+  * 登录态**（TGC 由 BrowserScreen 注入 WebView）：登录态有效时，接入统一认证的服务直接放行。
+@@ -180,6 +186,13 @@ fun OfficialServicesScreen(
+         title = "官方服务",
+         onBack = onBack,
+         scrollBehavior = scrollBehavior,
++        actions = {
++            // 齿轮：直接进一网通办官网（superapp）。走 openUrl 才会先等统一认证补新、再由内置浏览器
++            // 注入 TGC，登录态有效时免密进官网；宫格之外的入口（专区、临时活动）在这里自己找。
++            CouiToolbarActionButton(onClick = { openUrl(SUPERAPP_HOME_URL) }) {
++                top.yukonga.miuix.kmp.basic.Icon(Icons.Default.Settings, contentDescription = "在浏览器打开一网通办官网")
++            }
++        },
+     ) { page ->
+         val glassTop = page.top
+         // 两个 Overlay 都放在这一层 Box 里
+@@ -580,4 +593,4 @@ private fun ServiceDetail(
+             }
+         }
+     }
+-}
+\ No newline at end of file
++}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/ClipboardSchoolLinkTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/ClipboardSchoolLinkTest.kt
-index adb59d196..38e7ce576 100644
+index adb59d196..4ddba86e8 100644
 --- a/app/src/test/java/com/xjtu/toolbox/browser/ClipboardSchoolLinkTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/ClipboardSchoolLinkTest.kt
-@@ -726,4 +726,139 @@ class ClipboardSchoolLinkTest {
+@@ -726,4 +726,211 @@ class ClipboardSchoolLinkTest {
          assertFalse(ClipboardSchoolLink.suppressed)
          assertEquals(link, ClipboardSchoolLink.lastAlerted(app)?.target)
      }
@@ -781,12 +946,92 @@ index adb59d196..38e7ce576 100644
 +        assertEquals(AlertClaim.AlreadyDone, ClipboardSchoolLink.claimAlerted(app, ClipboardLinkHit(link, newer.stamp + 1)))
 +        assertNull(ClipboardSchoolLink.lastAlerted(app))
 +    }
++
++    // ── 审核 #1147（#1145 五轮遗留）：启动边界同样管提醒抑制；已落地待结清的旧启动不能一直压着同一条链接的新复制 ──
++
++    @Test fun aRecopiedCopyIsNotSuppressedByAnEarlierLaunchWhoseSettlementWasDeferred() {
++        val a = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
++        val b = "https://ywtb.xjtu.edu.cn/main.html"
++        copy(a)
++        ClipboardSchoolLink.setEnabled(app, true)
++        val original = readClipboardSnapshot(app)!!
++        val holdA = ClipboardSchoolLink.suppressNextAlert(a)!!
++        assertTrue(ClipboardSchoolLink.markLaunchLanded(holdA))
++        // A 落地但此刻没焦点：结清推迟，A 记为已落地待补结清
++        assertEquals(LaunchSettlement.Deferred, ClipboardSchoolLink.commitSuppressedLaunch(app, a, holdA, canRead = { false }) { ClipboardProbe.Unreadable })
++        // 补结清前又来了校园启动 B：A 进待结清队列，B 是当前抑制
++        ClipboardSchoolLink.suppressNextAlert(b)
++        // 剪贴板里仍是 A 启动时那份复制：按 A 的边界压着，不会被当成没提醒过再弹
++        assertTrue("启动时那份复制仍被 A 的待结清压着", ClipboardSchoolLink.isSuppressedCopy(a, original.stamp))
++        // 读不到时间戳（0）的 ROM：分不出前后，退化成按同一条压住
++        assertTrue(ClipboardSchoolLink.isSuppressedCopy(a, 0L))
++        // 用户重新复制了同一条链接（时间戳晚于 A 的启动边界）：这是新的一份复制，不属于 A 打开的那份
++        val recopied = ClipboardSnapshot(a, holdA.launchStamp + 50L)
++        val fresh = ClipboardLinkHit(a, recopied.stamp)
++        assertFalse("启动后重新复制的同一条不被旧启动按地址压着", ClipboardSchoolLink.isSuppressedCopy(a, recopied.stamp))
++        assertEquals(AlertClaim.Granted, ClipboardSchoolLink.claimAlerted(app, fresh))
++        assertEquals(recopied.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
++        // B 还没落地，它的抑制仍在等它自己
++        assertTrue(ClipboardSchoolLink.isSuppressedCopy(b, 0L))
++    }
++
++    @Test fun recheckingWithAFreshCopyDrainsLandedPendingWithoutWaitingForTheNextForegroundScan() {
++        val a = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
++        val b = "https://ywtb.xjtu.edu.cn/main.html"
++        copy(a)
++        ClipboardSchoolLink.setEnabled(app, true)
++        val original = readClipboardSnapshot(app)!!
++        val holdA = ClipboardSchoolLink.suppressNextAlert(a)!!
++        assertTrue(ClipboardSchoolLink.markLaunchLanded(holdA))
++        // 扫描时探测失败（Unreadable）→ 推迟结清，A 待补结清
++        assertEquals(LaunchSettlement.Deferred, ClipboardSchoolLink.commitSuppressedLaunch(app, a, holdA) { ClipboardProbe.Unreadable })
++        ClipboardSchoolLink.suppressNextAlert(b)
++        assertTrue("A 待补结清", ClipboardSchoolLink.suppressed)
++        // 复核在实时焦点下读到了新复制：顺手把 A 的待结清结清（不补记这份新复制），新复制照常可显示
++        val recopied = ClipboardSnapshot(a, holdA.launchStamp + 50L)
++        val fresh = ClipboardLinkHit(a, recopied.stamp)
++        assertEquals(
++            PendingRecheck.Current,
++            ClipboardSchoolLink.recheckPending(app, fresh) { recopied },
++        )
++        assertNull("新复制没被补记成已提醒", ClipboardSchoolLink.lastAlerted(app))
++        assertFalse("A 的待结清已顺手结清：不再压着新复制", ClipboardSchoolLink.isSuppressedCopy(a, recopied.stamp))
++        assertEquals(AlertClaim.Granted, ClipboardSchoolLink.claimAlerted(app, fresh))
++        assertEquals(recopied.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
++    }
++
++    @Test fun recheckingWithTheCopyFromLaunchTimeAcknowledgesTheLandedPendingLaunchInsteadOfAlertingAgain() {
++        val a = "https://jwxt.xjtu.edu.cn/cjcx?xq=1"
++        copy(a)
++        ClipboardSchoolLink.setEnabled(app, true)
++        val original = readClipboardSnapshot(app)!!
++        val hold = ClipboardSchoolLink.suppressNextAlert(a)!!
++        assertTrue(ClipboardSchoolLink.markLaunchLanded(hold))
++        // 扫描时探测失败（Unreadable）→ 推迟结清，A 待补结清
++        assertEquals(LaunchSettlement.Deferred, ClipboardSchoolLink.commitSuppressedLaunch(app, a, hold) { ClipboardProbe.Unreadable })
++        assertTrue(ClipboardSchoolLink.suppressed)
++        // 复核在实时焦点下读到的仍是 A 启动时那份复制：顺手补记为已提醒，这次不再提醒
++        assertEquals(
++            PendingRecheck.Done,
++            ClipboardSchoolLink.recheckPending(app, ClipboardLinkHit(a, original.stamp)) { original },
++        )
++        assertEquals(original.stamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
++        assertFalse("待结清已顺手结清", ClipboardSchoolLink.suppressed)
++    }
  }
 diff --git a/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt
-index f5be9a042..5695bf506 100644
+index f5be9a042..67fb7f6db 100644
 --- a/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/main/ClipboardLinkWatcherUiTest.kt
-@@ -87,7 +87,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -21,6 +21,7 @@ import com.xjtu.toolbox.agent.ProactiveBubbleHost
+ import com.xjtu.toolbox.agent.ProactiveMessage
+ import com.xjtu.toolbox.browser.ClipboardLinkHit
+ import com.xjtu.toolbox.browser.ClipboardSchoolLink
++import com.xjtu.toolbox.browser.ClipboardSnapshot
+ import com.xjtu.toolbox.browser.clipboardLinkBubbleText
+ import com.xjtu.toolbox.browser.readClipboardSnapshot
+ import com.xjtu.toolbox.nav.AppRoute
+@@ -87,7 +88,7 @@ class ClipboardLinkWatcherUiTest {
          compose.setContent {
              MiuixTheme {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
@@ -795,7 +1040,7 @@ index f5be9a042..5695bf506 100644
                      ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                  }
              }
-@@ -250,7 +250,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -250,7 +251,7 @@ class ClipboardLinkWatcherUiTest {
          compose.setContent {
              MiuixTheme {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
@@ -804,7 +1049,7 @@ index f5be9a042..5695bf506 100644
                  }
              }
          }
-@@ -283,7 +283,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -283,7 +284,7 @@ class ClipboardLinkWatcherUiTest {
          compose.setContent {
              MiuixTheme {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
@@ -813,7 +1058,7 @@ index f5be9a042..5695bf506 100644
                  }
              }
          }
-@@ -314,7 +314,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -314,7 +315,7 @@ class ClipboardLinkWatcherUiTest {
          compose.setContent {
              MiuixTheme {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
@@ -822,7 +1067,7 @@ index f5be9a042..5695bf506 100644
                  }
              }
          }
-@@ -338,7 +338,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -338,7 +339,7 @@ class ClipboardLinkWatcherUiTest {
          compose.setContent {
              MiuixTheme {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
@@ -831,7 +1076,7 @@ index f5be9a042..5695bf506 100644
                      ClipboardLinkBarHost(onOpen = {})
                      LaunchedEffect(Unit) { ClipboardSchoolLink.enabled = true }
                  }
-@@ -383,7 +383,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -383,7 +384,7 @@ class ClipboardLinkWatcherUiTest {
          compose.setContent {
              MiuixTheme {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
@@ -840,7 +1085,7 @@ index f5be9a042..5695bf506 100644
                      ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                  }
              }
-@@ -440,7 +440,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -440,7 +441,7 @@ class ClipboardLinkWatcherUiTest {
          compose.setContent {
              MiuixTheme {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
@@ -849,7 +1094,7 @@ index f5be9a042..5695bf506 100644
                      ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                  }
              }
-@@ -474,7 +474,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -474,7 +475,7 @@ class ClipboardLinkWatcherUiTest {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
                      // 抽屉状态由 OverlayBottomSheet 包装自己登记（和 22 个调用处同一个入口）；
                      // 落点由 watcher 自己按 OpenDrawers 判定，这里只传「本来就有气泡位」（和 AppRoot 一样）
@@ -858,7 +1103,7 @@ index f5be9a042..5695bf506 100644
                      ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                      OverlayBottomSheet(show = drawerOpen, title = "主页设置", onDismissRequest = { drawerOpen = false }) {
                          top.yukonga.miuix.kmp.basic.Text(text = "抽屉内容")
-@@ -529,7 +529,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -529,7 +530,7 @@ class ClipboardLinkWatcherUiTest {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
                      TrackOpenDrawer(windowDrawerOpen, separateWindow = true)
                      // 只传「不在小岱页、不在压栈页、大屏小岱没开」这一份（和 AppRoot 一样）；抽屉盖没盖由 watcher 自己看
@@ -867,7 +1112,7 @@ index f5be9a042..5695bf506 100644
                      ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                  }
              }
-@@ -563,7 +563,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -563,7 +564,7 @@ class ClipboardLinkWatcherUiTest {
              MiuixTheme {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
                      TrackOpenDrawer(windowDrawerOpen, separateWindow = true)
@@ -876,7 +1121,7 @@ index f5be9a042..5695bf506 100644
                      ClipboardLinkBarHost(onOpen = {})
                  }
              }
-@@ -591,7 +591,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -591,7 +592,7 @@ class ClipboardLinkWatcherUiTest {
              MiuixTheme {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
                      TrackOpenDrawer(windowDrawerOpen, separateWindow = true)
@@ -885,7 +1130,7 @@ index f5be9a042..5695bf506 100644
                      ClipboardLinkBarHost(onOpen = {})
                  }
              }
-@@ -617,7 +617,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -617,7 +618,7 @@ class ClipboardLinkWatcherUiTest {
          compose.setContent {
              MiuixTheme {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
@@ -894,7 +1139,7 @@ index f5be9a042..5695bf506 100644
                      ClipboardLinkBarHost(onOpen = { link -> ClipboardLinkBar.clear(); opened += link })
                      OverlayBottomSheet(show = drawerOpen, title = "主页设置", onDismissRequest = { drawerOpen = false }) {
                          top.yukonga.miuix.kmp.basic.Text(text = "抽屉内容")
-@@ -665,7 +665,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -665,7 +666,7 @@ class ClipboardLinkWatcherUiTest {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
                      ClipboardLinkWatcher(
                          bubbleSlotReady = { slot },
@@ -903,7 +1148,7 @@ index f5be9a042..5695bf506 100644
                          recheck = { context, hit ->
                              rechecks++
                              if (rechecks == 1) {
-@@ -712,7 +712,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -712,7 +713,7 @@ class ClipboardLinkWatcherUiTest {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
                      ClipboardLinkWatcher(
                          bubbleSlotReady = { true },
@@ -912,7 +1157,7 @@ index f5be9a042..5695bf506 100644
                          recheck = { context, hit ->
                              rechecks++
                              com.xjtu.toolbox.browser.ClipboardSchoolLink.recheckPending(context, hit)
-@@ -761,7 +761,7 @@ class ClipboardLinkWatcherUiTest {
+@@ -761,7 +762,7 @@ class ClipboardLinkWatcherUiTest {
                  CompositionLocalProvider(LocalReducedEffects provides true) {
                      ClipboardLinkWatcher(
                          bubbleSlotReady = { true },
@@ -921,7 +1166,7 @@ index f5be9a042..5695bf506 100644
                          recheck = { context, hit ->
                              val result = com.xjtu.toolbox.browser.ClipboardSchoolLink.recheckPending(context, hit)
                              if (result == com.xjtu.toolbox.browser.PendingRecheck.Deferred) deferredChecks++ else settledChecks++
-@@ -806,15 +806,28 @@ class ClipboardLinkWatcherUiTest {
+@@ -806,15 +807,28 @@ class ClipboardLinkWatcherUiTest {
          clipboard.setPrimaryClip(ClipData.newPlainText("test", a))
          ClipboardSchoolLink.setEnabled(app, true)
          ClipboardSchoolLink.suppressNextAlert(a)
@@ -952,7 +1197,7 @@ index f5be9a042..5695bf506 100644
          // B 的启动到来：抑制换成 B，A 的抑制已被撤销
          compose.runOnIdle { ClipboardSchoolLink.suppressNextAlert(b) }
          // A 的提醒不必等 B 结清：B 的抑制一直留着（尚未落地），A 仍照常冒泡
-@@ -823,4 +836,155 @@ class ClipboardLinkWatcherUiTest {
+@@ -823,4 +837,234 @@ class ClipboardLinkWatcherUiTest {
          assertEquals(a, ClipboardSchoolLink.lastAlerted(app)?.target)
          assertTrue("B 的抑制还在等它自己落地", ClipboardSchoolLink.isSuppressedTarget(b))
      }
@@ -962,8 +1207,12 @@ index f5be9a042..5695bf506 100644
 +    @Test fun losingFocusWhileClipboardRecheckIsInFlightPublishesNothingAndRecordsNothing() {
 +        // 复核在 IO 上挂起期间失焦：等它返回时不能再用启动这次 effect 时的 focused 快照通过守卫，
 +        // 否则会记成已提醒、消息条却被失焦的宿主藏着，回前台后再带着新的 6 秒计时冒出来。
-+        var focused by mutableStateOf(true)
++        // 焦点用普通变量（不是 Compose 状态）：Watcher 只在组合期读一次 focused() 作重组 key，
++        // 这样中途失焦不会重启 / 取消正在挂起的复核 effect，真正走到 publishBottomBar 里的实时焦点守卫。
++        // （审核 #1147：之前用 mutableStateOf，失焦直接取消 effect，守卫有没有都一样通过。）
++        var focused = true
 +        var rechecks = 0
++        var guardReached = 0
 +        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
 +        ClipboardSchoolLink.setEnabled(app, true)
 +        compose.setContent {
@@ -975,6 +1224,8 @@ index f5be9a042..5695bf506 100644
 +                        recheck = { context, hit ->
 +                            rechecks++
 +                            if (rechecks == 1) gate.await()
++                            // 复核返回后再记一次焦点读取：active() 在 publishBottomBar 里被现读，这次读取必须已经看到失焦
++                            guardReached++
 +                            com.xjtu.toolbox.browser.ClipboardSchoolLink.recheckPending(context, hit)
 +                        },
 +                    )
@@ -983,10 +1234,11 @@ index f5be9a042..5695bf506 100644
 +            }
 +        }
 +        pumpUntil { rechecks == 1 }
-+        // 复核挂起中失焦（focused 是普通闭包读取的 state，不会重启 effect；active() 必须现读它）
++        // 复核挂起中失焦（普通变量：不触发重组、不取消 effect；active() 必须现读它）
 +        compose.runOnIdle { focused = false }
 +        compose.runOnIdle { gate.complete(Unit) }
 +        pumpFrames(rounds = 20)
++        assertEquals("复核应已返回并走过发布前守卫", 1, guardReached)
 +        assertNull("失焦后复核返回：不显示消息条", ClipboardLinkBar.target)
 +        assertNull("也不冒气泡", ProactiveBubbleHost.message)
 +        assertNull("没显示出去就不记已提醒", ClipboardSchoolLink.lastAlerted(app))
@@ -994,8 +1246,10 @@ index f5be9a042..5695bf506 100644
 +
 +    @Test fun losingFocusWhileBubbleRecheckIsInFlightPublishesNothingAndRecordsNothing() {
 +        // 主界面气泡这一路同理：复核返回时已失焦，不能把气泡写进宿主并记为已提醒。
-+        var focused by mutableStateOf(true)
++        // 同前：焦点用普通变量，失焦不取消挂起的 effect，守卫要真正走到 publishBubble。
++        var focused = true
 +        var rechecks = 0
++        var guardReached = 0
 +        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
 +        ClipboardSchoolLink.setEnabled(app, true)
 +        compose.setContent {
@@ -1007,6 +1261,7 @@ index f5be9a042..5695bf506 100644
 +                        recheck = { context, hit ->
 +                            rechecks++
 +                            if (rechecks == 1) gate.await()
++                            guardReached++
 +                            com.xjtu.toolbox.browser.ClipboardSchoolLink.recheckPending(context, hit)
 +                        },
 +                    )
@@ -1017,6 +1272,7 @@ index f5be9a042..5695bf506 100644
 +        compose.runOnIdle { focused = false }
 +        compose.runOnIdle { gate.complete(Unit) }
 +        pumpFrames(rounds = 20)
++        assertEquals("复核应已返回并走过发布前守卫", 1, guardReached)
 +        assertNull("失焦后复核返回：不冒气泡", ProactiveBubbleHost.message)
 +        assertNull("没显示出去就不记已提醒", ClipboardSchoolLink.lastAlerted(app))
 +    }
@@ -1107,20 +1363,89 @@ index f5be9a042..5695bf506 100644
 +        assertNull("A 已补记为提醒过：不再冒气泡", ProactiveBubbleHost.message)
 +        assertNull("也不弹消息条", ClipboardLinkBar.target)
 +    }
++
++    // ── 审核 #1147（#1145 五轮遗留）：已落地待结清的旧启动只压它启动时那份复制，不能一直压着启动后重新复制的同一条 ──
++
++    /**
++     * 场景：A 已落地但扫描时探测失败（结清推迟，进待结清队列），随后 B 成为当前抑制；
++     * 用户重新复制了同一条 A（时间戳晚于 A 的启动边界）。复核读到这份新复制时顺手把 A 的待结清结清（不补记这份新复制），
++     * 气泡 / 消息条当场就能出来，不必等下一次切前后台。
++     * 旧实现按地址压着：复核返回 Deferred 后一直挂在等抑制解除上，直到焦点变化才被放行。
++     */
++    private fun recopiedLinkIsNotHeldByAnOlderLandedPendingLaunch(bubbleSlotReady: Boolean) {
++        val a = link
++        val b = "https://ywtb.xjtu.edu.cn/main.html"
++        clipboard.setPrimaryClip(ClipData.newPlainText("test", a))
++        ClipboardSchoolLink.setEnabled(app, true)
++        val holdA = ClipboardSchoolLink.suppressNextAlert(a)!!
++        val freshStamp = holdA.launchStamp + 50L
++        val fresh = ClipboardSnapshot(a, freshStamp)
++        var rechecks = 0
++        compose.setContent {
++            MiuixTheme {
++                CompositionLocalProvider(LocalReducedEffects provides true) {
++                    ClipboardLinkWatcher(
++                        bubbleSlotReady = { bubbleSlotReady },
++                        focused = { true },
++                        recheck = { context, hit ->
++                            rechecks++
++                            if (rechecks == 1) {
++                                // 扫描已把剪贴板里那条当作待提醒；这里模拟扫描时探测失败 → A 已落地待补结清
++                                assertTrue(ClipboardSchoolLink.markLaunchLanded(holdA))
++                                assertEquals(
++                                    com.xjtu.toolbox.browser.LaunchSettlement.Deferred,
++                                    ClipboardSchoolLink.commitSuppressedLaunch(context, a, holdA, canRead = { false }) {
++                                        com.xjtu.toolbox.browser.ClipboardProbe.Unreadable
++                                    },
++                                )
++                                // 补结清前又来了校园启动 B：A 进待结清队列，B 成为当前抑制
++                                ClipboardSchoolLink.suppressNextAlert(b)
++                            }
++                            // 复核在实时焦点下读到了重新复制的那份 A（时间戳晚于 A 的启动边界）
++                            ClipboardSchoolLink.recheckPending(context, hit) { fresh }
++                        },
++                    )
++                    ClipboardLinkBarHost(onOpen = { l -> ClipboardLinkBar.clear(); opened += l })
++                }
++            }
++        }
++        if (bubbleSlotReady) waitForClipboardBubble() else waitForBottomBar()
++        assertTrue("复核至少走到第二次（换成新复制后重新复核）", rechecks >= 2)
++        if (bubbleSlotReady) {
++            assertEquals(expectedText, ProactiveBubbleHost.message?.text)
++            assertNull("气泡位露着就不走消息条", ClipboardLinkBar.target)
++        } else {
++            assertEquals(a, ClipboardLinkBar.target)
++            assertNull("不走气泡", ProactiveBubbleHost.message)
++        }
++        assertEquals("新复制被认领为已提醒", freshStamp, ClipboardSchoolLink.lastAlerted(app)?.stamp)
++        assertFalse("A 的待结清已顺手结清：不再压着这份新复制", ClipboardSchoolLink.isSuppressedCopy(a, freshStamp))
++        // B 还没落地，抑制仍在等它自己
++        assertTrue("B 的抑制还在", ClipboardSchoolLink.isSuppressedCopy(b, holdA.launchStamp + 1L))
++    }
++
++    @Test fun recopiedLinkIsPresentedAsBubbleWithoutWaitingForAnotherFocusChange() {
++        recopiedLinkIsNotHeldByAnOlderLandedPendingLaunch(bubbleSlotReady = true)
++    }
++
++    @Test fun recopiedLinkIsPresentedAsBottomBarWithoutWaitingForAnotherFocusChange() {
++        recopiedLinkIsNotHeldByAnOlderLandedPendingLaunch(bubbleSlotReady = false)
++    }
  }
 diff --git a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
-index 6f7c8e7f5..5cc66909f 100644
+index 6f7c8e7f5..2ac2ca51a 100644
 --- a/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
 +++ b/app/src/test/java/com/xjtu/toolbox/nav/ExternalEntrySecurityTest.kt
-@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
+@@ -10,6 +10,8 @@ import org.junit.Assert.assertFalse
  import org.junit.Assert.assertNotNull
  import org.junit.Assert.assertNull
  import org.junit.Assert.assertTrue
++import kotlinx.coroutines.Job
 +import kotlinx.coroutines.launch
  import org.junit.Test
  import org.junit.runner.RunWith
  import org.robolectric.RobolectricTestRunner
-@@ -275,4 +276,64 @@ class ExternalEntrySecurityTest {
+@@ -275,4 +277,59 @@ class ExternalEntrySecurityTest {
          // 非 LaunchRequest 的任意令牌不能误清
          assertTrue(MainActivity.launchRequestAfterConsumed(b, Any()) === b)
      }
@@ -1155,30 +1480,25 @@ index 6f7c8e7f5..5cc66909f 100644
 +    fun `已采纳的启动请求先交回所有权再结清，会话被拆时结清仍做完`() = kotlinx.coroutines.runBlocking {
 +        // 审核 #1131 五轮：切号会拆掉旧会话组合，已采纳的请求必须已经交回 Activity（新账号不再重放），
 +        // 且 IO 上的结清用 NonCancellable 包住：协程被取消时也会做完。
++        // 审核 #1147：取消必须发生在进入 IO 结清之前（onConsumed 里就地取消自己）——
++        // 若等结清已经阻塞在 IO 上再取消，去掉 NonCancellable 也会通过，测不出它保护的那种情况。
 +        val order = mutableListOf<String>()
-+        val settleStarted = java.util.concurrent.CountDownLatch(1)
-+        val finishSettle = java.util.concurrent.CountDownLatch(1)
 +        val settled = java.util.concurrent.atomic.AtomicBoolean(false)
 +        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
++            val self = kotlin.coroutines.coroutineContext[Job]!!
 +            com.xjtu.toolbox.main.completeAdoptedLaunch(
 +                markLanded = { order += "landed" },
-+                onConsumed = { order += "consumed" },
++                // 会话在交回所有权之后被拆：取消发生在进入 IO 结清之前
++                onConsumed = { order += "consumed"; self.cancel() },
 +                settle = {
-+                    settleStarted.countDown()
-+                    finishSettle.await(5, java.util.concurrent.TimeUnit.SECONDS)
 +                    order += "settled"
 +                    settled.set(true)
 +                },
 +            )
 +        }
-+        assertTrue("结清应已开始", settleStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
-+        assertEquals("交回所有权发生在结清之前", listOf("landed", "consumed"), order)
-+        // 会话被拆：取消协程，再放行结清
-+        job.cancel()
-+        finishSettle.countDown()
 +        job.join()
++        assertEquals("交回所有权发生在结清之前", listOf("landed", "consumed", "settled"), order)
 +        assertTrue("取消后结清仍做完", settled.get())
-+        assertEquals(listOf("landed", "consumed", "settled"), order)
 +        // 没有挂起时：顺序同样是先落地、再交回、最后结清
 +        val quick = mutableListOf<String>()
 +        com.xjtu.toolbox.main.completeAdoptedLaunch({ quick += "landed" }, { quick += "consumed" }, { quick += "settled" })
