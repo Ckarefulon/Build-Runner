@@ -70,10 +70,27 @@ index 3381ee3ca..2ca7ec152 100644
        - '.github/ISSUE_TEMPLATE/**'
        - '.github/DISCUSSION_TEMPLATE/**'
 diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
-index 34c86bdc1..fee164f42 100644
+index 08c5e9dc7..fee164f42 100644
 --- a/CONTRIBUTING.md
 +++ b/CONTRIBUTING.md
-@@ -219,7 +219,7 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
+@@ -203,16 +203,6 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
+ - 不得手动创建或删除 CI 生成的 Release/tag，不得修改其版本号或安装包附件；发布记录的止血操作按预览渠道文档执行。
+ - 预览渠道的止血与分发细节见 [`docs/release.md`](docs/release.md)。该文档如与本文冲突，以本文为准。
+ 
+-### 2.1 应用内公告
+-
+-- 标题不超过 20 字，正文不超过 120 字；详细内容发布于社区，公告附链接。
+-- 「重要」：影响使用、账号或数据安全，或需用户限期操作。
+-- 「必须更新」：旧版本无法正常使用或存在安全问题，停用原有更新渠道或服务，或版本有特别重大的改进。因重大改进使用的，须经开发组商定。
+-- 其他公告使用「通知」；面向开发者的内容发布于社区。
+-- 除「必须更新」外，均须设置截止时间，一般为 7 天，最长 30 天。
+-- 同一时间「重要」公告不超过 2 条。
+-- 发布前须在手机上预览，并由另一名成员复核。
+-
+ ## 3. 提交与 PR
+ 
+ - 提交信息使用 Conventional Commits 风格：`feat(scope): ...`、`fix(scope): ...`、`refactor(scope): ...`、`chore(scope): ...`、`docs: ...`、`test: ...`、`ci: ...`。
+@@ -229,7 +219,7 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
  - 涉及 Android 应用运行或界面的 PR，**应当**在最终确认合并前安装本 PR 最新且 `gate` 通过的 CI 构建包，在真机上完整走一遍改动涉及的流程；确有困难（如缺少特定系统环境或校内网络环境）时，至少安装检查相关界面与基础功能可正常打开不崩溃，并在 PR 中注明未覆盖项与原因。
  - 获取包时使用本 PR 最新 CI 构建包（如 Actions 运行产物或后续直链 / PR 更新渠道）。当前 PR Gate 仅产出带 `-PdebugSuffix` 的 Android Debug 包（包名 `com.xjtu.toolbox.debug`，默认 debug 签名，与正式版 / beta / Dev 数据隔离，未开 R8；R8 混淆与资源收缩问题仍由 §1.6 发版前 release 方式测试版兜底），不为每个 PR 全平台打包。草稿 PR 默认不出包，需贴 `ci/apk` 标签。
  - 无安卓真机兜底：PR 作者没有安卓真机时，可先使用 **Android 模拟器**安装本 PR 最新 CI 构建包自验改动涉及的界面与流程（在「机型 / 系统」处注明为模拟器及系统版本），同时在 PR 中 `@xjtu-dzhz/dzhz-dev` 或请合并人 / 有真机的协作者下载该 PR 最新 CI 包完成真机代验。
@@ -82,7 +99,7 @@ index 34c86bdc1..fee164f42 100644
  - 仅在 CI 排队、故障或下载受阻时允许例外改用本地构建包替代，并在 PR 中注明原因。
  - 证据要求：勾选 PR 模板并填写「机型 / 系统」（使用模拟器自验时注明模拟器及系统版本）；涉及 UI 改动所附的截图 / 录屏尽量来自该 CI 构建包。
  - 责任人与复测：合并前原则上由 PR 作者自验（无安卓真机时可按上述兜底由模拟器自验 + 协作者/合并人真机代验），且合并人需确认已有一方在真机上验过；合并前修 review 意见推新 commit 后，若影响运行逻辑应当基于新 CI 包复测。
-@@ -243,9 +243,9 @@ Review 与合并：
+@@ -253,9 +243,9 @@ Review 与合并：
  
  - CI 会运行 `pr-gate`：`:app` 必须能编译，`:core` 与 `:web` 必须能编译到 wasmJs，所有 KMP 模块的 `jvmTest` 以及 `:server`、`:desktop` 的测试都要通过。不要把 Android/JVM 专属依赖带进 `:core` 的 `commonMain`。
  - `String.format`、`toSortedMap`、`java.time`、`Dispatchers.IO` 在 JVM 上能编译、在 wasmJs 上不能，只看 import 查不出来。改共享层后应当真编一次 wasmJs，例如 `./gradlew :shared:model:compileKotlinWasmJs :feature:home:compileKotlinWasmJs`。
@@ -93,7 +110,7 @@ index 34c86bdc1..fee164f42 100644
  
  新功能写在哪：
  
-@@ -260,7 +260,6 @@ Review 与合并：
+@@ -270,7 +260,6 @@ Review 与合并：
  
  - `:feature:*` 只依赖 `:shared:{model,navigation,designsystem,network}`，功能模块之间不得互相依赖。例外是 `:feature:agent-rive`：它是 `:feature:agent` 里骨骼角色的画法，依赖后者，只由 `:app`、`:desktop`、`:web` 引用，`:core` 和 `:server` 不引用（免得把原生库带进去）；
  - 功能模块要的数据接口（`*Source`、`AgentTransport` 等）放 `:shared:model`，因为 `:shared:data` 没有 wasmJs 目标；实现由各平台壳注入（Android、桌面用 `:shared:data`，Web 用 `:shared:network` 的 serve 客户端，iOS 目前只有演示数据）；
@@ -101,7 +118,7 @@ index 34c86bdc1..fee164f42 100644
  - 搜索框做本地过滤时用 `String.matchesSearch`（`io.github.xjtudzhz.pinyin`，拼音、首字母都能搜），不再各写 `contains(query, ignoreCase = true)`；只用在名称、标题这类短字段上，正文、描述仍用 `contains`（长文里拼音前缀几乎处处命中）。要按匹配程度排序的列表用 `:shared:model` 的 `searchRanked`（原文 < 全拼 < 首字母）。注意空查询两者都算搜不到，空查询显示什么由调用方先判断。它来自另开的 [xjtu-dzhz/kmp-pinyin](https://github.com/xjtu-dzhz/kmp-pinyin)，暂时 vendor 在 `:thirdparty:pinyin`、经 `:shared:model` 的 `api` 带给各模块；要改匹配规则先改上游再同步过来（见 `thirdparty/pinyin/README.md`）；
  - `:core` 只放三端共用的应用壳（`shell/`）与演示模式（`demo/`），不放功能代码；
  - `:data` 放 Android、桌面与 serve 服务端共用、需要直连学校（经 `:shared:data` 的 OkHttp）的功能代码，例如学期手账、后台提醒检查、小岱工具、学辅资料。它只有 jvm 与 android 两个目标，网页端用不到；能做成纯 common 的代码仍应放进 `:feature:*` 或 `:shared:*`；
-@@ -295,9 +294,7 @@ Review 与合并：
+@@ -305,9 +294,7 @@ Review 与合并：
  | [`docs/pidai-rive.md`](docs/pidai-rive.md) | 小岱 Rive 角色原型：结论、素材属性、体积与开销 |
  | [`docs/plugins.md`](docs/plugins.md) | Android 插件：包格式、API、构建与安装、限制 |
  | [`docs/one-take-sharedview-kit.md`](docs/one-take-sharedview-kit.md) | 首页卡片「一镜到底」转场 |
