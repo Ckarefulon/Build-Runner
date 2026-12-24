@@ -265,7 +265,7 @@ index 8085bf203..e0fe0a3ae 100644
 -| [`docs/bundled-content.md`](docs/bundled-content.md) | 随包带的文本（校园指南等）：放哪、怎么读、各端怎么带 |
 -| [`iosApp/README.md`](iosApp/README.md) | iOS 骨架：运行方式、代码位置、开发提示 |
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index 93b1c0333..2e55040cd 100644
+index 0fc1e4efd..2e55040cd 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 @@ -20,6 +20,7 @@ import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
@@ -332,10 +332,16 @@ index 93b1c0333..2e55040cd 100644
                                      option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
                                          openInSystemBrowser(browserActionUrl(currentUrl))
                                      }
-@@ -1147,6 +1159,53 @@ fun BrowserScreen(
-             }
-         }
-     }
+@@ -1143,8 +1155,54 @@ fun BrowserScreen(
+             onDismissRequest = { confirmLeave = null }) {
+             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                 top.yukonga.miuix.kmp.basic.TextButton("留在页面", { confirmLeave = null }, modifier = Modifier.fillMaxWidth())
+-                top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, modifier = Modifier.fillMaxWidth(),
+-                    colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors())
++                top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, modifier = Modifier.fillMaxWidth())
++            }
++        }
++    }
 +    // 有多个外部浏览器可选时由应用内挑（#1123）：系统选择器在域名被本应用接管后查不到浏览器，见 ExternalBrowser.kt。
 +    // 放在 Scaffold 外面：点任意一行只做「收起选择单 + 显式拉起那个浏览器」，不依赖 MIUIX 浮层的内容作用域。
 +    val picker = externalBrowserPicker
@@ -380,13 +386,10 @@ index 93b1c0333..2e55040cd 100644
 +                        )
 +                    }
 +                }
-+            }
-+        }
-+    }
- }
- 
- /** 默认按桌面版打开的站点：电子凭证平台的表单只按桌面宽度排，手机宽度下文字挤成竖排。 */
-@@ -1181,61 +1240,6 @@ internal fun isStaleMainFrameFailure(failing: String, current: String, started:
+             }
+         }
+     }
+@@ -1182,61 +1240,6 @@ internal fun isStaleMainFrameFailure(failing: String, current: String, started:
      return c.isNotEmpty() && c != "about:blank" && f != c
  }
  
@@ -450,10 +453,10 @@ index 93b1c0333..2e55040cd 100644
  if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/ExternalBrowser.kt b/app/src/main/java/com/xjtu/toolbox/browser/ExternalBrowser.kt
 new file mode 100644
-index 000000000..fea7d42a5
+index 000000000..ce80a5bdf
 --- /dev/null
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/ExternalBrowser.kt
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,106 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.content.ComponentName
@@ -511,7 +514,8 @@ index 000000000..fea7d42a5
 +    ownPackage: String,
 +    candidates: List<ComponentName>,
 +): ExternalBrowserPlan {
-+    val others = candidates.filter { it.packageName != ownPackage }.distinctBy { it.packageName }
++    // 按包名排序，选择单里的顺序不随系统返回候选的先后而变
++    val others = candidates.filter { it.packageName != ownPackage }.distinctBy { it.packageName }.sortedBy { it.packageName }
 +    if (others.isEmpty()) return ExternalBrowserPlan.Unavailable
 +    val preferred = defaultHandler?.takeIf { d ->
 +        d.packageName != ownPackage && d.packageName != "android" && others.any { it.packageName == d.packageName }
@@ -777,6 +781,132 @@ index 04320c944..594cc8ebe 100644
                          Spacer(Modifier.height(16.dp))
                          Text("正在授权登录…", color = MiuixTheme.colorScheme.onSurface)
                      }
+diff --git a/app/src/main/java/com/xjtu/toolbox/sports/CampusSportsScreen.kt b/app/src/main/java/com/xjtu/toolbox/sports/CampusSportsScreen.kt
+index c89b0108d..98b7f23fc 100644
+--- a/app/src/main/java/com/xjtu/toolbox/sports/CampusSportsScreen.kt
++++ b/app/src/main/java/com/xjtu/toolbox/sports/CampusSportsScreen.kt
+@@ -218,11 +218,10 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
+                             else "请先刷新学校记录并核实结果。记录相同或未变化，都不能证明学校已停止处理。",
+                             style = MiuixTheme.textStyles.body2,
+                         )
+-                        if (vm.writeReleaseCandidate != null) TextLink(
++                        if (vm.writeReleaseCandidate != null) TextButton(
+                             if (vm.unknownWrite) "恢复损坏日志" else "手动解除本地限制",
+                             { releaseCandidate = vm.writeReleaseCandidate },
+-                            modifier = Modifier.fillMaxWidth().morphSource(releaseAnchor, cornerRadius = TextLinkDefaults.CornerRadius),
+-                            contentPadding = TextLinkDefaults.TouchPadding,
++                            modifier = Modifier.morphSource(releaseAnchor, cornerRadius = ButtonDefaults.CornerRadius),
+                         )
+                     }
+                 }
+@@ -284,7 +283,6 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
+                         releaseCandidate = null
+                         vm.confirmReviewedWrite(candidate, recoverUnknown = candidate?.kind == "unknown")
+                     }, enabled = schoolRecordsChecked && releaseRiskAccepted && !vm.busy,
+-                        colors = appDangerTextButtonColors(),
+                         modifier = Modifier.weight(1f))
+                 }
+             }
+diff --git a/app/src/main/java/com/xjtu/toolbox/sports/SportsCoursesContent.kt b/app/src/main/java/com/xjtu/toolbox/sports/SportsCoursesContent.kt
+index a88831e6d..09f7a7c05 100644
+--- a/app/src/main/java/com/xjtu/toolbox/sports/SportsCoursesContent.kt
++++ b/app/src/main/java/com/xjtu/toolbox/sports/SportsCoursesContent.kt
+@@ -62,8 +62,7 @@ internal fun LazyListScope.sportsCourse(page: SportsCourseDetail, vm: CampusSpor
+                 enabled = !vm.busy && !vm.writeUncertain, modifier = Modifier.fillMaxWidth(),
+                 colors = appTonalTextButtonColors(),
+             )
+-            TextButton("课程成绩", { vm.open(SportsDestination.CourseScore(page.course.id, page.termId)) }, enabled = !vm.busy,
+-                modifier = Modifier.fillMaxWidth(), colors = appTonalTextButtonColors())
++            TextButton("课程成绩", { vm.open(SportsDestination.CourseScore(page.course.id, page.termId)) }, enabled = !vm.busy, modifier = Modifier.fillMaxWidth())
+         }
+     }
+ }
+diff --git a/app/src/main/java/com/xjtu/toolbox/sports/SportsFitnessContent.kt b/app/src/main/java/com/xjtu/toolbox/sports/SportsFitnessContent.kt
+index cfd3fb9f7..cf149c6e4 100644
+--- a/app/src/main/java/com/xjtu/toolbox/sports/SportsFitnessContent.kt
++++ b/app/src/main/java/com/xjtu/toolbox/sports/SportsFitnessContent.kt
+@@ -1,7 +1,5 @@
+ package com.xjtu.toolbox.sports
+ 
+-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+-import com.xjtu.toolbox.ui.components.TextLink
+ import androidx.compose.foundation.Image
+ import androidx.compose.foundation.layout.*
+ import androidx.compose.foundation.lazy.LazyListScope
+@@ -24,16 +22,8 @@ internal fun LazyListScope.sportsFitnessNotices(rows: List<SportsFitnessRecord>,
+     if (rows.isEmpty()) item { EmptyState("暂无体测公告") }
+     else item { SportsSectionTitle("学校公告") }
+     itemsIndexed(rows) { _, row -> SportsChoice(row.title, row.summary, { vm.open(SportsDestination.Notice(row.id)) }, icon = Icons.Outlined.Campaign) }
+-    val hasPrevious = target.page > 1
+-    val hasNext = rows.size >= 10
+-    if (hasPrevious || hasNext) item {
+-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-            if (hasPrevious) TextLink("上一页", { vm.open(target.copy(page = target.page - 1), replace = true) },
+-                modifier = Modifier.weight(1f), contentPadding = TextLinkDefaults.TouchPadding)
+-            if (hasNext) TextLink("下一页", { vm.open(target.copy(page = target.page + 1), replace = true) },
+-                modifier = Modifier.weight(1f), contentPadding = TextLinkDefaults.TouchPadding)
+-        }
+-    }
++    if (target.page > 1) item { TextButton("上一页", { vm.open(target.copy(page = target.page - 1), replace = true) }) }
++    if (rows.size >= 10) item { TextButton("下一页", { vm.open(target.copy(page = target.page + 1), replace = true) }) }
+ }
+ 
+ @Composable
+diff --git a/app/src/main/java/com/xjtu/toolbox/sports/SportsRunContent.kt b/app/src/main/java/com/xjtu/toolbox/sports/SportsRunContent.kt
+index 852f91bc3..24ef22418 100644
+--- a/app/src/main/java/com/xjtu/toolbox/sports/SportsRunContent.kt
++++ b/app/src/main/java/com/xjtu/toolbox/sports/SportsRunContent.kt
+@@ -1,7 +1,5 @@
+ package com.xjtu.toolbox.sports
+ 
+-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+-import com.xjtu.toolbox.ui.components.TextLink
+ import androidx.compose.foundation.layout.*
+ import androidx.compose.foundation.lazy.LazyListScope
+ import androidx.compose.runtime.*
+@@ -83,16 +81,15 @@ private fun LazyListScope.sportsRunRecords(
+         }
+         if (groups.isEmpty()) item("run-record-empty") {
+             EmptyState(if (records.items.isEmpty()) "该学期暂无乐跑记录" else "没有符合筛选的记录")
+-            if (kind != null || month.isNotBlank()) TextLink("清除筛选", { onKind(null); onMonth("") },
+-                modifier = Modifier.fillMaxWidth(), contentPadding = TextLinkDefaults.TouchPadding)
++            if (kind != null || month.isNotBlank()) TextButton("清除筛选", { onKind(null); onMonth("") },
++                modifier = Modifier.fillMaxWidth())
+         }
+         groups.forEach { (label, rows) ->
+             item("run-month-$label") { RunMonthCard(label, rows) { vm.open(SportsDestination.RunRecord(it)) } }
+         }
+         if (records.hasMore) item("run-record-more") {
+-            TextLink(if (vm.state.loadingMore) "正在加载更多…" else "加载更多记录", vm::moreRecords,
+-                enabled = !vm.state.loading, modifier = Modifier.fillMaxWidth(),
+-                contentPadding = TextLinkDefaults.TouchPadding)
++            TextButton(if (vm.state.loadingMore) "正在加载更多…" else "加载更多记录", vm::moreRecords,
++                enabled = !vm.state.loading, modifier = Modifier.fillMaxWidth())
+         }
+     }
+     if (page.records == null && page.recordsError == null) item { EmptyState("暂无可用记录") }
+diff --git a/app/src/main/java/com/xjtu/toolbox/sports/SportsRunQueryComponents.kt b/app/src/main/java/com/xjtu/toolbox/sports/SportsRunQueryComponents.kt
+index 0d988c17c..2b2f2ea30 100644
+--- a/app/src/main/java/com/xjtu/toolbox/sports/SportsRunQueryComponents.kt
++++ b/app/src/main/java/com/xjtu/toolbox/sports/SportsRunQueryComponents.kt
+@@ -1,7 +1,5 @@
+ package com.xjtu.toolbox.sports
+ 
+-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+-import com.xjtu.toolbox.ui.components.TextLink
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.*
+@@ -136,8 +134,7 @@ internal fun RunQueryNotice(title: String, message: String, onRetry: () -> Unit)
+             Text(title, style = MiuixTheme.textStyles.body2, color = tone.foreground, fontWeight = FontWeight.SemiBold)
+         }
+         Text(message, style = MiuixTheme.textStyles.footnote1, color = tone.foreground)
+-        TextLink("重试", onRetry, modifier = Modifier.align(Alignment.End), color = tone.foreground,
+-            contentPadding = TextLinkDefaults.TouchPadding)
++        TextButton("重试", onRetry, modifier = Modifier.align(Alignment.End))
+     }
+ }
+ 
 diff --git a/app/src/main/java/com/xjtu/toolbox/ui/components/AvatarCropper.kt b/app/src/main/java/com/xjtu/toolbox/ui/components/AvatarCropper.kt
 index 7c89ef935..ee561381e 100644
 --- a/app/src/main/java/com/xjtu/toolbox/ui/components/AvatarCropper.kt
@@ -802,10 +932,10 @@ index 7c89ef935..ee561381e 100644
                  image = remember(bitmap) { bitmap.asImageBitmap() },
                  busy = false, aspect = 1f, circular = true, maxOutput = 512,
 diff --git a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-index 2c847328b..1f79c6f53 100644
+index a60183fe4..1f79c6f53 100644
 --- a/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt
-@@ -40,13 +40,10 @@ object AppChangelog {
+@@ -40,15 +40,11 @@ object AppChangelog {
                  "🎨" to "新增主题，第一套是「小猫」：首页头图、整屏背景、三十多张功能卡片、图标、开关、加载动画一起换；主色和壁纸仍可另选（设置 → 主题）",
                  "🐈" to "小猫主题自带一只橘猫小岱，会踱步、招手、扒在屏幕边探头，拎起来会淌成一条；不用这个主题也能单独选它",
                  "🏠" to "首页头部重做：头图铺满顶端，大卡下面多一行最急的事，点开能看到接下来所有待办、考试和公告；问好上就能下拉刷新",
@@ -817,14 +947,312 @@ index 2c847328b..1f79c6f53 100644
 -                "🧶" to "各页的加载、空白、出错画面统一了，都跟着主题走；学校说「没开放」「没到时间」时不再当成出错",
 -                "🐾" to "小猫主题多了几句自己的话；点不了的按钮、短提示的颜色也跟着主题走",
                  "🖐️" to "拎起小岱时它跟在指尖、不再打转；Clawd 会轮着举钳子抗议",
+-                "🔘" to "整理了各页的灰色小按钮：重试、翻页、显示更多改成文字，弹窗里的确认键用主色、清除用红色；叠放小组件的上移、下移、移除换成图标",
              ),
          ),
+         "6.6.7" to VersionChangelog(
+diff --git a/app/src/main/java/com/xjtu/toolbox/widget/StackWidgetConfigActivity.kt b/app/src/main/java/com/xjtu/toolbox/widget/StackWidgetConfigActivity.kt
+index a76d46886..106b739b2 100644
+--- a/app/src/main/java/com/xjtu/toolbox/widget/StackWidgetConfigActivity.kt
++++ b/app/src/main/java/com/xjtu/toolbox/widget/StackWidgetConfigActivity.kt
+@@ -1,16 +1,5 @@
+ package com.xjtu.toolbox.widget
+ 
+-import androidx.compose.ui.graphics.vector.ImageVector
+-import androidx.compose.runtime.Composable
+-import androidx.compose.material.icons.filled.KeyboardArrowUp
+-import androidx.compose.material.icons.filled.KeyboardArrowDown
+-import androidx.compose.material.icons.filled.Close
+-import androidx.compose.material.icons.Icons
+-import top.yukonga.miuix.kmp.basic.IconButton
+-import top.yukonga.miuix.kmp.basic.Icon
+-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+-import com.xjtu.toolbox.ui.components.TextLink
+ import android.appwidget.AppWidgetManager
+ import android.content.Intent
+ import android.os.Bundle
+@@ -76,28 +65,26 @@ class StackWidgetConfigActivity : AppWindowActivity() {
+                         verticalAlignment = Alignment.CenterVertically,
+                     ) {
+                         Text("${index + 1}. ${stringResource(card.label)}", modifier = Modifier.weight(1f))
+-                        CardAction(Icons.Default.KeyboardArrowUp, "上移", enabled = !saving && index > 0) {
++                        TextButton(text = "上移", enabled = !saving && index > 0, onClick = {
+                             selection = StackWidgetCard.encode(cards.toMutableList().apply {
+                                 add(index - 1, removeAt(index))
+                             })
+-                        }
+-                        CardAction(Icons.Default.KeyboardArrowDown, "下移", enabled = !saving && index < cards.lastIndex) {
++                        })
++                        TextButton(text = "下移", enabled = !saving && index < cards.lastIndex, onClick = {
+                             selection = StackWidgetCard.encode(cards.toMutableList().apply {
+                                 add(index + 1, removeAt(index))
+                             })
+-                        }
+-                        CardAction(Icons.Default.Close, "移除", enabled = !saving && cards.size > 1) {
++                        })
++                        TextButton(text = "移除", enabled = !saving && cards.size > 1, onClick = {
+                             selection = StackWidgetCard.encode(cards - card)
+-                        }
++                        })
+                     }
+                 }
+                 (StackWidgetCard.entries - cards.toSet()).forEach { card ->
+-                    TextLink(
++                    TextButton(
+                         text = "添加 ${stringResource(card.label)}",
+                         enabled = !saving,
+                         onClick = { selection = StackWidgetCard.encode(cards + card) },
+-                        modifier = Modifier.fillMaxWidth(),
+-                        contentPadding = TextLinkDefaults.TouchPadding,
+                     )
+                 }
+                 if (saveFailed) Text("保存失败，请重试", color = MiuixTheme.colorScheme.error)
+@@ -107,7 +94,6 @@ class StackWidgetConfigActivity : AppWindowActivity() {
+                     )
+                     TextButton(
+                         text = "保存", enabled = !saving, modifier = Modifier.weight(1f),
+-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                         onClick = {
+                             saving = true
+                             saveFailed = false
+@@ -142,12 +128,3 @@ class StackWidgetConfigActivity : AppWindowActivity() {
+         }
+     }
+ }
+-
+-/** 卡片行尾的图标按钮。点按范围和原来的文字胶囊一样大，三个挨着也不容易点错。 */
+-@Composable
+-private fun CardAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+-    IconButton(onClick = onClick, enabled = enabled, minWidth = 66.dp, minHeight = 48.dp) {
+-        val tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
+-        Icon(icon, contentDescription = label, tint = if (enabled) tint else tint.copy(alpha = 0.38f))
+-    }
+-}
+diff --git a/app/src/test/java/com/xjtu/toolbox/PlainTextButtonGuardTest.kt b/app/src/test/java/com/xjtu/toolbox/PlainTextButtonGuardTest.kt
+deleted file mode 100644
+index 2d69688b1..000000000
+--- a/app/src/test/java/com/xjtu/toolbox/PlainTextButtonGuardTest.kt
++++ /dev/null
+@@ -1,100 +0,0 @@
+-package com.xjtu.toolbox
+-
+-import org.junit.Assert.assertEquals
+-import org.junit.Assert.assertTrue
+-import org.junit.Test
+-import java.io.File
+-
+-/**
+- * 拦住没设计过的窄灰胶囊：`TextButton` 不给颜色、也不撑满宽度，画出来就是一块默认灰底
+- * （约定见 `docs/ui-guidelines.md` 的「按钮」）。
+- *
+- * 只拦这一种，因为它一眼能从源码看出来。弹窗里成对的「取消 / 确定」用了 `weight`，整行按钮用了 `fillMaxWidth`，
+- * 该不该是灰的要看场景，这里不管。桌面和网页自己的页面（`desktop/`、`web/`）也不管。
+- *
+- * 放在 `:app`：只改 feature 的 PR 会跑这里的单测，不会跑 `:shared:designsystem` 的。
+- */
+-class PlainTextButtonGuardTest {
+-
+-    /** 查过、可以保留的文件 → 为什么。 */
+-    private val reviewed = mapOf(
+-        "app/src/main/java/com/xjtu/toolbox/plugin/PluginUiRenderer.kt" to "按插件给的描述画按钮，宽度由传进来的 modifier 决定",
+-    )
+-
+-    @Test
+-    fun `不留没设计过的窄灰胶囊`() {
+-        val repoRoot = File("..").canonicalFile
+-        val sources = productionSources(repoRoot)
+-        assertTrue("没扫到源码，仓库根认错了：$repoRoot", sources.size > 500)
+-        val offenders = sources.flatMap { f ->
+-            val path = f.relativeTo(repoRoot).invariantSeparatorsPath
+-            if (path in reviewed) emptyList() else findOffenders(f.readText()).map { "$path:$it" }
+-        }
+-        assertTrue(
+-            "这些 TextButton 会画成默认灰胶囊。次要动作换成 TextLink，和主按钮并排的加 appTonalTextButtonColors()：\n" +
+-                offenders.joinToString("\n"),
+-            offenders.isEmpty(),
+-        )
+-    }
+-
+-    @Test
+-    fun `检查本身认得出违规写法`() {
+-        val src = """
+-            import top.yukonga.miuix.kmp.basic.TextButton
+-            // TextButton(text = "注释里的不算", onClick = {})
+-            TextButton(text = "重试", onClick = onRetry)
+-            TextButton(
+-                text = "a)", // 括号和注释（colors = 
+-                onClick = { go() },
+-            )
+-            TextButton(text = "取消", onClick = {}, modifier = Modifier.weight(1f))
+-            TextButton(text = "关闭", onClick = {}, modifier = Modifier.fillMaxWidth())
+-            TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {})
+-            CouiToolbarTextButton(text = "x", onClick = {})
+-            /* TextButton(text = "块注释", onClick = {}) */
+-            val sample = "TextButton(onClick = {})"
+-            fun TextButton(text: String) = Unit
+-        """.trimIndent()
+-        assertEquals(listOf(3, 4), findOffenders(src))
+-    }
+-
+-    private val call = Regex("""(?<!\w)(?<!fun )TextButton\s*\(""")
+-    private val styled = Regex("""\bcolors\s*=|\bfillMaxWidth\s*\(|\bweight\s*\(""")
+-
+-    /** 违规调用所在行号。 */
+-    private fun findOffenders(src: String): List<Int> {
+-        val code = stripStringsAndComments(src)
+-        return call.findAll(code)
+-            .filterNot { styled.containsMatchIn(arguments(code, it.range.last + 1)) }
+-            .map { m -> code.substring(0, m.range.first).count { it == '\n' } + 1 }
+-            .toList()
+-    }
+-
+-    /** 从左括号后面取到配对的右括号。 */
+-    private fun arguments(code: String, start: Int): String {
+-        var depth = 1
+-        for (i in start until code.length) {
+-            when (code[i]) {
+-                '(', '{', '[' -> depth++
+-                ')', '}', ']' -> if (--depth == 0) return code.substring(start, i)
+-            }
+-        }
+-        return code.substring(start)
+-    }
+-
+-    /** 各模块的生产源集：KMP 模块是 `src/<xxx>Main/`，安卓模块是 `src/main/`。 */
+-    private fun productionSources(root: File): List<File> =
+-        root.walkTopDown()
+-            .onEnter { dir ->
+-                dir == root || !(dir.name == "build" || dir.name.startsWith(".") || dir.name == "node_modules" ||
+-                    dir.parentFile == root && (dir.name == "desktop" || dir.name == "web"))
+-            }
+-            .filter { f ->
+-                f.isFile && f.extension == "kt" &&
+-                    f.relativeTo(root).invariantSeparatorsPath.split('/').let { parts ->
+-                        val i = parts.indexOf("src")
+-                        i >= 0 && i + 1 < parts.size && (parts[i + 1] == "main" || parts[i + 1].endsWith("Main"))
+-                    }
+-            }
+-            .toList()
+-}
+diff --git a/app/src/test/java/com/xjtu/toolbox/SerializableCompanionGuardTest.kt b/app/src/test/java/com/xjtu/toolbox/SerializableCompanionGuardTest.kt
+index b6aa74b8d..d67d71ea5 100644
+--- a/app/src/test/java/com/xjtu/toolbox/SerializableCompanionGuardTest.kt
++++ b/app/src/test/java/com/xjtu/toolbox/SerializableCompanionGuardTest.kt
+@@ -94,4 +94,52 @@ class SerializableCompanionGuardTest {
+     }
+ 
+     private val serializableAnnotation = Regex("""@(kotlinx\.serialization\.)?Serializable\b""")
++
++    /** 把字符串和注释替换成空格（保留换行），免得里面的花括号干扰计数。 */
++    private fun stripStringsAndComments(src: String): String {
++        val out = StringBuilder(src.length)
++        var i = 0
++        fun blank(until: Int) {
++            while (i < until && i < src.length) {
++                out.append(if (src[i] == '\n') '\n' else ' ')
++                i++
++            }
++        }
++        while (i < src.length) {
++            when {
++                src.startsWith("//", i) -> blank(src.indexOf('\n', i).let { if (it < 0) src.length else it })
++                src.startsWith("/*", i) -> blank(src.indexOf("*/", i + 2).let { if (it < 0) src.length else it + 2 })
++                src.startsWith("\"\"\"", i) -> blank(src.indexOf("\"\"\"", i + 3).let { if (it < 0) src.length else it + 3 })
++                src[i] == '"' -> blank(stringEnd(src, i))
++                src[i] == '\'' -> blank(src.indexOf('\'', if (src.getOrNull(i + 1) == '\\') i + 3 else i + 2).let { if (it < 0) src.length else it + 1 })
++                else -> { out.append(src[i]); i++ }
++            }
++        }
++        return out.toString()
++    }
++
++    /** 普通字符串的结束位置（含结尾引号），跳过转义和 `${…}` 模板里嵌套的字符串。 */
++    private fun stringEnd(src: String, start: Int): Int {
++        var i = start + 1
++        while (i < src.length) {
++            when {
++                src[i] == '\\' -> i += 2
++                src.startsWith("\${", i) -> {
++                    var depth = 1
++                    i += 2
++                    while (i < src.length && depth > 0) {
++                        when (src[i]) {
++                            '{' -> depth++
++                            '}' -> depth--
++                            '"' -> { i = stringEnd(src, i) - 1 }
++                        }
++                        i++
++                    }
++                }
++                src[i] == '"' -> return i + 1
++                else -> i++
++            }
++        }
++        return src.length
++    }
+ }
+diff --git a/app/src/test/java/com/xjtu/toolbox/SourceGuardText.kt b/app/src/test/java/com/xjtu/toolbox/SourceGuardText.kt
+deleted file mode 100644
+index 770ea0b47..000000000
+--- a/app/src/test/java/com/xjtu/toolbox/SourceGuardText.kt
++++ /dev/null
+@@ -1,49 +0,0 @@
+-package com.xjtu.toolbox
+-
+-/** 把字符串和注释替换成空格（保留换行），扫源码的检查测试用它，免得注释、文案里的内容被当成代码。 */
+-internal fun stripStringsAndComments(src: String): String {
+-    val out = StringBuilder(src.length)
+-    var i = 0
+-    fun blank(until: Int) {
+-        while (i < until && i < src.length) {
+-            out.append(if (src[i] == '\n') '\n' else ' ')
+-            i++
+-        }
+-    }
+-    while (i < src.length) {
+-        when {
+-            src.startsWith("//", i) -> blank(src.indexOf('\n', i).let { if (it < 0) src.length else it })
+-            src.startsWith("/*", i) -> blank(src.indexOf("*/", i + 2).let { if (it < 0) src.length else it + 2 })
+-            src.startsWith("\"\"\"", i) -> blank(src.indexOf("\"\"\"", i + 3).let { if (it < 0) src.length else it + 3 })
+-            src[i] == '"' -> blank(stringEnd(src, i))
+-            src[i] == '\'' -> blank(src.indexOf('\'', if (src.getOrNull(i + 1) == '\\') i + 3 else i + 2).let { if (it < 0) src.length else it + 1 })
+-            else -> { out.append(src[i]); i++ }
+-        }
+-    }
+-    return out.toString()
+-}
+-
+-/** 普通字符串的结束位置（含结尾引号），跳过转义和 `${…}` 模板里嵌套的字符串。 */
+-private fun stringEnd(src: String, start: Int): Int {
+-    var i = start + 1
+-    while (i < src.length) {
+-        when {
+-            src[i] == '\\' -> i += 2
+-            src.startsWith("\${", i) -> {
+-                var depth = 1
+-                i += 2
+-                while (i < src.length && depth > 0) {
+-                    when (src[i]) {
+-                        '{' -> depth++
+-                        '}' -> depth--
+-                        '"' -> { i = stringEnd(src, i) - 1 }
+-                    }
+-                    i++
+-                }
+-            }
+-            src[i] == '"' -> return i + 1
+-            else -> i++
+-        }
+-    }
+-    return src.length
+-}
 diff --git a/app/src/test/java/com/xjtu/toolbox/browser/ExternalBrowserTest.kt b/app/src/test/java/com/xjtu/toolbox/browser/ExternalBrowserTest.kt
 new file mode 100644
-index 000000000..cc34777c7
+index 000000000..d79bd4322
 --- /dev/null
 +++ b/app/src/test/java/com/xjtu/toolbox/browser/ExternalBrowserTest.kt
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,166 @@
 +package com.xjtu.toolbox.browser
 +
 +import android.app.Application
@@ -975,6 +1403,10 @@ index 000000000..cc34777c7
 +    @Test fun launchExplicitlyTargetsChosenExternalBrowser() {
 +        val context = app()
 +        val url = "https://jwxt.xjtu.edu.cn/cjcx"
++        // Robolectric 的 startActivity 会核对组件已注册
++        registerBrowser(ownMain, listOf("xjtu.edu.cn", "*.xjtu.edu.cn"))
++        registerBrowser(chrome)
++        registerBrowser(firefox)
 +        assertTrue(launchExternalBrowser(context, url, chrome))
 +        val started = shadowOf(context).nextStartedActivity
 +        assertNotNull("应真的发出 startActivity", started)
@@ -3396,13 +3828,27 @@ index a22d57971..000000000
 -
 -不导出就提交的话，`CatThemeTest` 会报错。
 diff --git a/docs/ui-guidelines.md b/docs/ui-guidelines.md
-index fe1188d20..ac69ec946 100644
+index e01eeb01b..ac69ec946 100644
 --- a/docs/ui-guidelines.md
 +++ b/docs/ui-guidelines.md
-@@ -65,24 +65,6 @@
+@@ -65,38 +65,6 @@
  - 卡片底色用 `AppCardColor`，卡内嵌块用 `AppInsetColor`，其余取 `MiuixTheme.colorScheme`；状态色、分组色见上文「颜色」。
  - 选色用 `AppColorPicker`。MIUIX 的 `ColorPalette`、`ColorPicker` 内置透明度滑条且无法关闭，而颜色只存 `#RRGGBB`，拖出半透明色后色块与 Hex 对不上（#311）。
  
+-### 按钮
+-
+-| 场景 | 用什么 |
+-|---|---|
+-| 整页唯一的主操作 | `Button` + `buttonColorsPrimary()` |
+-| 和主按钮并排、同样要占一块的次要按钮 | `TextButton` + `appTonalTextButtonColors()` |
+-| 标题行、列表底、卡片里的次要动作（全部、重试、显示更多、翻页） | `TextLink`，只有文字、不画底 |
+-| 弹窗的确认键 | `TextButton` + `textButtonColorsPrimary()`；旁边的「取消」用默认灰 |
+-| 删除、清除、放弃编辑这类做了回不去的确认键 | `TextButton` + `appDangerTextButtonColors()` |
+-
+-- 不单独放默认的灰 `TextButton`：没给颜色、又没撑满宽度时，它是一块孤零零的灰胶囊。`PlainTextButtonGuardTest`（`app` 的单测）会拦；整行灰按钮和弹窗配色看场景，检查不管，写的时候照上表。
+-- `TextLink` 自己占一块地方时传 `contentPadding = TextLinkDefaults.TouchPadding`，点按范围才不比 `TextButton` 小；超过四个字的再加 `fillMaxWidth()`。紧挨标题的用默认值。
+-- 有底色的提示条里，`TextLink` 的 `color` 跟着提示条的文字色走，不用主色。
+-
 -## 没有内容时
 -
 -一块地方没有内容可看，只有四种原因，对应 `shared/designsystem/.../ui/components/StateComponents.kt` 里的四个组件。页面不自己拼图标和文字，主题的图、颜色、字号都在这几个组件里接。
@@ -3424,6 +3870,78 @@ index fe1188d20..ac69ec946 100644
  ## 触屏与键鼠
  
  手感分两档，由主题按平台放进 `LocalInputProfile`：安卓 `Touch`，桌面和 Web `Pointer`。差别都在 `:shared:designsystem` 的组件里，页面不判断平台。指针档只是多出键鼠操作，触屏手势照样能用。
+diff --git a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt b/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt
+index 43591d0fa..e1d162059 100644
+--- a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt
++++ b/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt
+@@ -1,7 +1,5 @@
+ package com.xjtu.toolbox.account
+ 
+-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+-import com.xjtu.toolbox.ui.components.TextLink
+ import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.components.pageBackgroundColor
+ 
+@@ -735,7 +733,7 @@ private fun StatusNotice(text: String, onRetry: (() -> Unit)? = null) {
+             color = MiuixTheme.colorScheme.primary,
+             fontWeight = FontWeight.Bold
+         )
+-        onRetry?.let { TextLink(text = "重试", onClick = it, modifier = Modifier.align(Alignment.End), contentPadding = TextLinkDefaults.TouchPadding) }
++        onRetry?.let { TextButton(text = "重试", onClick = it, modifier = Modifier.padding(horizontal = 16.dp)) }
+     }
+ }
+ 
+diff --git a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/auth/LoginScreen.kt b/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/auth/LoginScreen.kt
+index 8c66b8285..5837cbc9f 100644
+--- a/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/auth/LoginScreen.kt
++++ b/feature/account/src/commonMain/kotlin/com/xjtu/toolbox/auth/LoginScreen.kt
+@@ -1,7 +1,5 @@
+ package com.xjtu.toolbox.auth
+ 
+-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+-import com.xjtu.toolbox.ui.components.TextLink
+ import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Arrangement
+@@ -140,10 +138,8 @@ fun LoginScreen(
+                 }
+             }
+ 
+-            if (onOpenSettings != null || onOpenAccounts != null) Row {
+-                onOpenSettings?.let { TextLink(text = "设置", onClick = it, enabled = !busy, contentPadding = TextLinkDefaults.TouchPadding) }
+-                onOpenAccounts?.let { TextLink(text = "账号管理", onClick = it, enabled = !busy, contentPadding = TextLinkDefaults.TouchPadding) }
+-            }
++            onOpenSettings?.let { TextButton(text = "设置", onClick = it, enabled = !busy) }
++            onOpenAccounts?.let { TextButton(text = "账号管理", onClick = it, enabled = !busy) }
+ 
+             footer?.let {
+                 Spacer(Modifier.height(4.dp))
+@@ -220,7 +216,6 @@ fun MfaCodeDialog(
+                         if (code.length != 6) localError = "请输入 6 位验证码" else onSubmit(code)
+                     },
+                     enabled = phone != null && code.length == 6,
+-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                     modifier = Modifier.weight(1f),
+                 )
+             }
+diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt
+index 14b379b14..4fd5042bd 100644
+--- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt
++++ b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentScreen.kt
+@@ -105,12 +105,7 @@ fun AgentScreen(
+                 }
+                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                     TextButton(text = "拒绝", onClick = { vm.answerExternalTool(false) }, modifier = Modifier.weight(1f))
+-                    TextButton(
+-                        text = "允许这一次",
+-                        onClick = { vm.answerExternalTool(true) },
+-                        modifier = Modifier.weight(1f),
+-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+-                    )
++                    TextButton(text = "允许这一次", onClick = { vm.answerExternalTool(true) }, modifier = Modifier.weight(1f))
+                 }
+             }
+         }
 diff --git a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentWelcome.kt b/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentWelcome.kt
 index 648096611..0dde48649 100644
 --- a/feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/AgentWelcome.kt
@@ -3990,18 +4508,20 @@ index bb6862331..e407f82e7 100644
          // 内容铺到顶栏下面；各列表自己把 page.top 放进 contentPadding
          when {
 diff --git a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt
-index 1668d60da..116cc913a 100644
+index 3f6124735..116cc913a 100644
 --- a/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt
 +++ b/feature/campus/src/commonMain/kotlin/com/xjtu/toolbox/card/CampusCardScreen.kt
-@@ -1,7 +1,6 @@
+@@ -1,9 +1,6 @@
  package com.xjtu.toolbox.card
  
  
+-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+-import com.xjtu.toolbox.ui.components.TextLink
 -import com.xjtu.toolbox.platform.showBriefMessage
  import com.xjtu.toolbox.ui.input.cardShowsIndication
  import com.xjtu.toolbox.ui.input.appPressFeedbackType
  import androidx.compose.material.icons.automirrored.filled.MenuBook
-@@ -76,6 +75,9 @@ import top.yukonga.miuix.kmp.basic.IconButton
+@@ -78,6 +75,9 @@ import top.yukonga.miuix.kmp.basic.IconButton
  import com.xjtu.toolbox.ui.components.LinearProgressIndicator
  import top.yukonga.miuix.kmp.basic.ListPopupColumn
  import top.yukonga.miuix.kmp.basic.PopupPositionProvider
@@ -4011,7 +4531,7 @@ index 1668d60da..116cc913a 100644
  import top.yukonga.miuix.kmp.basic.Surface
  import top.yukonga.miuix.kmp.basic.Text
  import top.yukonga.miuix.kmp.basic.TextButton
-@@ -130,6 +132,7 @@ fun CampusCardScreen(
+@@ -132,6 +132,7 @@ fun CampusCardScreen(
      /** 「干饭人账单」海报怎么存图（Android 分享、桌面存 PNG）；null（Web）就不显示这个入口。 */
      mealReportExport: MealReportExport? = null,
  ) {
@@ -4019,7 +4539,7 @@ index 1668d60da..116cc913a 100644
      val authExpiry = LocalAuthExpiry.current
      val vm: CampusCardViewModel = viewModel {
          CampusCardViewModel(source, savedState(), onBalanceChanged)
-@@ -157,7 +160,9 @@ fun CampusCardScreen(
+@@ -159,7 +160,9 @@ fun CampusCardScreen(
                  // 会话失效：与校历/体测/成绩同一条缝（:app 注入 AppLoginState.handleAuthExpired）
                  CampusCardEvent.AuthExpired -> authExpiry.onAuthExpired(AppRoute.CampusCard, onBack)
                  CampusCardEvent.CacheUpdated -> onCacheUpdated()
@@ -4030,7 +4550,7 @@ index 1668d60da..116cc913a 100644
              }
          }
      }
-@@ -245,6 +250,7 @@ fun CampusCardScreen(
+@@ -247,6 +250,7 @@ fun CampusCardScreen(
              }
          },
          scrollBehavior = scrollBehavior,
@@ -4038,7 +4558,25 @@ index 1668d60da..116cc913a 100644
      ) { page ->
          val rangeDates = shown?.let { it.start to it.end } ?: vm.range
          CustomRangeDialog(
-@@ -890,7 +896,15 @@ private fun TransactionTab(
+@@ -455,7 +459,7 @@ private fun StaleTransactionsBar(shown: ShownRange?, error: String, onRetry: ()
+         "流水没更新成功，显示的是${shown.label}（$time）的数据"
+     }
+     Row(
+-        Modifier.fillMaxWidth().padding(start = 16.dp),
++        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+         verticalAlignment = Alignment.CenterVertically,
+     ) {
+         Text(
+@@ -465,7 +469,7 @@ private fun StaleTransactionsBar(shown: ShownRange?, error: String, onRetry: ()
+             maxLines = 2,
+             modifier = Modifier.weight(1f),
+         )
+-        TextLink(text = "重试", onClick = onRetry, contentPadding = TextLinkDefaults.TouchPadding)
++        TextButton(text = "重试", onClick = onRetry)
+     }
+ }
+ 
+@@ -892,7 +896,15 @@ private fun TransactionTab(
          }
          if (filtered.isEmpty() && searchQuery.isNotBlank()) {
              item {
@@ -4341,6 +4879,54 @@ index 18aabeb0e..2725d721e 100644
              else -> {
                  // 按时段分组（同一时段可能有多个场地）
                  val slotsByTime = remember(availableSlots) {
+diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityScreen.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityScreen.kt
+index ea64c9ae9..864fff13e 100644
+--- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityScreen.kt
++++ b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/community/CommunityScreen.kt
+@@ -1,7 +1,5 @@
+ package com.xjtu.toolbox.community
+ 
+-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+-import com.xjtu.toolbox.ui.components.TextLink
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+ import androidx.compose.ui.platform.LocalClipboardManager
+ import androidx.compose.ui.text.AnnotatedString
+@@ -377,7 +375,7 @@ private fun CommunityLoginScreen(
+                             Spacer(Modifier.width(8.dp))
+                             Text("授权完成后会自动登录", style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+                         }
+-                        TextLink(text = "取消", onClick = { authorization = null }, contentPadding = TextLinkDefaults.TouchPadding)
++                        TextButton(text = "取消", onClick = { authorization = null })
+                     }
+                 }
+             }
+diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/feedback/FeedbackPromptCard.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/feedback/FeedbackPromptCard.kt
+index 4351f5e8b..f4106ad7a 100644
+--- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/feedback/FeedbackPromptCard.kt
++++ b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/feedback/FeedbackPromptCard.kt
+@@ -1,8 +1,5 @@
+ package com.xjtu.toolbox.feedback
+ 
+-import androidx.compose.ui.Alignment
+-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+-import com.xjtu.toolbox.ui.components.TextLink
+ import com.xjtu.toolbox.platform.BackHandler
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
+@@ -163,11 +160,10 @@ fun FeedbackPromptSheet(
+                 )
+             }
+             if (privacyNotice != null) {
+-                TextLink(
++                TextButton(
+                     text = "恢复原文",
+                     onClick = { note = beforeScrub; unguarded = beforeScrub; privacyNotice = null },
+-                    modifier = Modifier.padding(top = 6.dp).align(Alignment.End),
+-                    contentPadding = TextLinkDefaults.TouchPadding,
++                    modifier = Modifier.padding(top = 6.dp),
+                 )
+             }
+             Spacer(Modifier.height(12.dp))
 diff --git a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt b/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt
 index 123342d76..f67a35247 100644
 --- a/feature/community/src/commonMain/kotlin/com/xjtu/toolbox/social/MatchScreen.kt
@@ -4414,6 +5000,105 @@ index 92abaf9bd..bdac3ca32 100644
                  } else {
                      Column(
                          Modifier
+diff --git a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/go/GoScreen.kt b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/go/GoScreen.kt
+index 8b04da636..9a6eeefdd 100644
+--- a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/go/GoScreen.kt
++++ b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/go/GoScreen.kt
+@@ -1,6 +1,5 @@
+ package com.xjtu.toolbox.game.go
+ 
+-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
+ import androidx.compose.foundation.Canvas
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Box
+@@ -637,12 +636,11 @@ private fun GoOnlineSection(
+                 verticalAlignment = Alignment.CenterVertically,
+             ) {
+                 Text("对方提议按现有盘面数子", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
+-                TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {
++                TextButton(text = "拒绝", onClick = {
+                     match.pendingDrawFromPeer = false
+                     scope.launch { activeSession.answerDraw(false) }
+                 })
+-                Spacer(Modifier.width(8.dp))
+-                TextButton(text = "同意", colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
++                TextButton(text = "同意", onClick = {
+                     match.pendingDrawFromPeer = false
+                     scope.launch { activeSession.answerDraw(true) }
+                     match.result = GoScoring.score(board, emptySet())
+diff --git a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/gomoku/GomokuScreen.kt b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/gomoku/GomokuScreen.kt
+index 3b39c356e..f14460585 100644
+--- a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/gomoku/GomokuScreen.kt
++++ b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/gomoku/GomokuScreen.kt
+@@ -1,6 +1,5 @@
+ package com.xjtu.toolbox.game.gomoku
+ 
+-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.verticalScroll
+@@ -643,12 +642,11 @@ private fun GomokuOnlineSection(
+                 verticalAlignment = Alignment.CenterVertically,
+             ) {
+                 Text("对方提议和棋", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
+-                TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {
++                TextButton(text = "拒绝", onClick = {
+                     online.pendingDrawFromPeer = false
+                     scope.launch { activeSession.answerDraw(false) }
+                 })
+-                Spacer(Modifier.width(8.dp))
+-                TextButton(text = "同意", colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
++                TextButton(text = "同意", onClick = {
+                     online.pendingDrawFromPeer = false
+                     scope.launch { activeSession.answerDraw(true) }
+                     online.outcome = GomokuOutcome.DRAW
+diff --git a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/ui/ClearGameRecordButton.kt b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/ui/ClearGameRecordButton.kt
+index 89499937d..b6bf7e4f0 100644
+--- a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/ui/ClearGameRecordButton.kt
++++ b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/ui/ClearGameRecordButton.kt
+@@ -1,6 +1,5 @@
+ package com.xjtu.toolbox.game.ui
+ 
+-import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxWidth
+@@ -52,7 +51,7 @@ internal fun ConfirmGameRecordClear(title: String, summary: String, onDismiss: (
+     ) {
+         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+             TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = onDismiss)
+-            TextButton(text = "清除", modifier = Modifier.weight(1f), colors = appDangerTextButtonColors(), onClick = onClear)
++            TextButton(text = "清除", modifier = Modifier.weight(1f), onClick = onClear)
+         }
+     }
+ }
+diff --git a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/xiangqi/XiangqiScreen.kt b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/xiangqi/XiangqiScreen.kt
+index 83dc45b42..8ee178c04 100644
+--- a/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/xiangqi/XiangqiScreen.kt
++++ b/feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/xiangqi/XiangqiScreen.kt
+@@ -1,7 +1,5 @@
+ package com.xjtu.toolbox.game.xiangqi
+ 
+-import androidx.compose.foundation.layout.Spacer
+-import com.xjtu.toolbox.ui.components.appTonalTextButtonColors
+ import com.xjtu.toolbox.ui.theme.AppFontFamily
+ import androidx.compose.foundation.gestures.detectTapGestures
+ import androidx.compose.animation.core.animateFloatAsState
+@@ -700,12 +698,11 @@ private fun XiangqiOnlineSection(
+                 verticalAlignment = Alignment.CenterVertically,
+             ) {
+                 Text("对方提议和棋", style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
+-                TextButton(text = "拒绝", colors = appTonalTextButtonColors(), onClick = {
++                TextButton(text = "拒绝", onClick = {
+                     match.pendingDrawFromPeer = false
+                     scope.launch { activeSession.answerDraw(false) }
+                 })
+-                Spacer(Modifier.width(8.dp))
+-                TextButton(text = "同意", colors = ButtonDefaults.textButtonColorsPrimary(), onClick = {
++                TextButton(text = "同意", onClick = {
+                     match.pendingDrawFromPeer = false
+                     scope.launch { activeSession.answerDraw(true) }
+                     game.agreeDraw()
 diff --git a/feature/game/src/iosMain/kotlin/com/xjtu/toolbox/game/GameAudio.ios.kt b/feature/game/src/iosMain/kotlin/com/xjtu/toolbox/game/GameAudio.ios.kt
 deleted file mode 100644
 index 75d9bd5a3..000000000
@@ -4971,11 +5656,49 @@ index ca26dd261..86da32c0a 100644
                      // 宽屏教材卡分两三列（见 AdaptiveCardGrid）
                      else -> AdaptiveCardGrid(
                          state = listState,
+diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1AnnotationPage.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1AnnotationPage.kt
+index 425b9c807..bb59ced1a 100644
+--- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1AnnotationPage.kt
++++ b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1AnnotationPage.kt
+@@ -1,6 +1,5 @@
+ package com.xjtu.toolbox.jiaocai1
+ 
+-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+ import androidx.compose.foundation.Canvas
+ import androidx.compose.foundation.Image
+ import androidx.compose.foundation.layout.Arrangement
+@@ -365,8 +364,7 @@ private fun TextbookNoteEditor(target: NoteEditor, onDismiss: () -> Unit, onSave
+                 maxLines = 5, modifier = Modifier.fillMaxWidth())
+             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                 TextButton("取消", onDismiss, modifier = Modifier.weight(1f))
+-                TextButton("保存", { onSave(note.trim()) }, modifier = Modifier.weight(1f), enabled = note.isNotBlank(),
+-                    colors = ButtonDefaults.textButtonColorsPrimary())
++                TextButton("保存", { onSave(note.trim()) }, modifier = Modifier.weight(1f), enabled = note.isNotBlank())
+             }
+         }
+     }
 diff --git a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt
-index 157009642..6bc83fbe6 100644
+index 2bb2e39c4..6bc83fbe6 100644
 --- a/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt
 +++ b/feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai1/Jiaocai1ReaderScreen.kt
-@@ -76,6 +76,7 @@ import com.xjtu.toolbox.ui.components.LoadingState
+@@ -1,8 +1,6 @@
+ package com.xjtu.toolbox.jiaocai1
+ 
+ 
+-import androidx.compose.foundation.layout.fillMaxHeight
+-import com.xjtu.toolbox.ui.components.TextLink
+ import com.xjtu.toolbox.ui.glass.PageScaffold
+ import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+ import com.xjtu.toolbox.ui.glass.tabContentPadding
+@@ -67,7 +65,6 @@ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+-import androidx.compose.ui.unit.sp
+ import androidx.lifecycle.viewmodel.compose.viewModel
+ import com.xjtu.toolbox.auth.LocalAuthExpiry
+ import com.xjtu.toolbox.ui.components.AppDropdownMenu
+@@ -79,10 +76,12 @@ import com.xjtu.toolbox.ui.components.LoadingState
  import kotlin.math.roundToInt
  import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.launch
@@ -4983,7 +5706,50 @@ index 157009642..6bc83fbe6 100644
  import top.yukonga.miuix.kmp.basic.Icon
  import top.yukonga.miuix.kmp.basic.Slider
  import top.yukonga.miuix.kmp.basic.SliderDefaults
-@@ -609,13 +610,29 @@ private fun PageImage(
+ import top.yukonga.miuix.kmp.basic.Text
++import top.yukonga.miuix.kmp.basic.TextButton
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
+ import com.xjtu.toolbox.nav.AppRoute
+ import com.xjtu.toolbox.ui.glass.toPaddingValues
+@@ -428,10 +427,6 @@ private fun ReaderContent(
+ 
+ }
+ 
+-/** 画笔栏高度固定、旁边还要给颜色圆点留位置：文字按钮撑满栏高，左右只留到和原来的胶囊差不多宽（多出的 0.5dp 是给字宽取整的余量）。 */
+-private val AnnotationBarLinkPadding: PaddingValues
+-    @Composable get() = with(LocalDensity.current) { PaddingValues(horizontal = 16.5.dp + 3.sp.toDp()) }
+-
+ @Composable
+ private fun TextbookAnnotationBar(
+     pen: TextbookPenControls,
+@@ -478,11 +473,10 @@ private fun TextbookAnnotationBar(
+         if (width != null && widths != null) {
+             Box {
+                 var widthMenu by remember(tool) { mutableStateOf(false) }
+-                TextLink(
++                TextButton(
+                     "笔宽",
+                     { widthMenu = true },
+-                    modifier = Modifier.fillMaxHeight().semantics { stateDescription = "${width.roundToInt()}%" },
+-                    contentPadding = AnnotationBarLinkPadding,
++                    modifier = Modifier.semantics { stateDescription = "${width.roundToInt()}%" },
+                 )
+                 AppDropdownMenu(
+                     expanded = widthMenu,
+@@ -527,10 +521,8 @@ private fun TextbookAnnotationBar(
+                 color = if (editor?.error == null) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.error,
+             )
+         }
+-        TextLink("撤销", { editor?.undo() }, enabled = editor?.canUndo == true,
+-            modifier = Modifier.fillMaxHeight(), contentPadding = AnnotationBarLinkPadding)
+-        TextLink("重做", { editor?.redo() }, enabled = editor?.canRedo == true,
+-            modifier = Modifier.fillMaxHeight(), contentPadding = AnnotationBarLinkPadding)
++        TextButton("撤销", { editor?.undo() }, enabled = editor?.canUndo == true)
++        TextButton("重做", { editor?.redo() }, enabled = editor?.canRedo == true)
+     }
+ }
+ 
+@@ -618,13 +610,29 @@ private fun PageImage(
                  modifier = Modifier.fillMaxSize(),
                  contentScale = ContentScale.Fit,
              )
@@ -5285,19 +6051,21 @@ index c060cb2da..e3993a0b8 100644
                                  }
                                  topics != null -> {
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsActivityList.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsActivityList.kt
-index c07b4be79..a26afb858 100644
+index 72a8dcfc2..a26afb858 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsActivityList.kt
 +++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsActivityList.kt
-@@ -1,8 +1,5 @@
+@@ -1,10 +1,5 @@
  package com.xjtu.toolbox.lms
  
+-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+-import com.xjtu.toolbox.ui.components.TextLink
 -import com.xjtu.toolbox.ui.components.LoadingState
 -import com.xjtu.toolbox.ui.components.ErrorState
 -import com.xjtu.toolbox.ui.components.EmptyState
  import com.xjtu.toolbox.ui.input.appCombinedClickable
  import com.xjtu.toolbox.ui.components.sharedText
  import androidx.compose.ui.graphics.Shape
-@@ -316,9 +313,9 @@ internal fun ActivityListPage(
+@@ -318,9 +313,9 @@ internal fun ActivityListPage(
              when {
                  // 两边都到了才出列表：先回来的一边单独露面，另一边再插进来，整页会跳
                  isLoading && (cache.activities[course.id] == null || cache.bulletins[course.id] == null) ->
@@ -5310,6 +6078,54 @@ index c07b4be79..a26afb858 100644
                  else -> {
                      // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
                      AdaptiveCardGrid(
+@@ -334,12 +329,7 @@ internal fun ActivityListPage(
+                         fullLineItem(key = "hero") { CourseHero(course) }
+                         errorMsg?.let { message ->
+                             fullLineItem(key = "activity_retry") {
+-                                TextLink(
+-                                    text = "$message · 重试",
+-                                    onClick = { loadActivities() },
+-                                    modifier = Modifier.fillMaxWidth(),
+-                                    contentPadding = TextLinkDefaults.TouchPadding,
+-                                )
++                                TextButton(text = "$message · 重试", onClick = { loadActivities() }, modifier = Modifier.fillMaxWidth())
+                             }
+                         }
+                         val batch = batchState
+diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsClassroomSection.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsClassroomSection.kt
+index 7b4ded5fb..76b868f41 100644
+--- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsClassroomSection.kt
++++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsClassroomSection.kt
+@@ -1,7 +1,5 @@
+ package com.xjtu.toolbox.lms
+ 
+-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+-import com.xjtu.toolbox.ui.components.TextLink
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxWidth
+@@ -16,6 +14,7 @@ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.unit.dp
+ import kotlinx.coroutines.CancellationException
+ import top.yukonga.miuix.kmp.basic.Text
++import top.yukonga.miuix.kmp.basic.TextButton
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
+ 
+ /** 课堂签到（[attendance]）或课堂互动。进行中和历史独立加载，单个接口异常不隐藏另一项；刷新后重新核对。 */
+@@ -81,12 +80,7 @@ private fun ClassroomResult(label: String, load: suspend () -> List<LmsClassroom
+             items.take(limit).forEach { item ->
+                 RecordLine(listOfNotNull(item.title, item.status, item.time).joinToString(" · "))
+             }
+-            if (items.size > limit) TextLink(
+-                text = "显示更多",
+-                onClick = { limit += 10 },
+-                modifier = Modifier.fillMaxWidth(),
+-                contentPadding = TextLinkDefaults.TouchPadding,
+-            )
++            if (items.size > limit) TextButton(text = "显示更多", onClick = { limit += 10 })
+         }
+     }
+ }
 diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsCourseList.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsCourseList.kt
 index 7e771c3a2..1a0129219 100644
 --- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsCourseList.kt
@@ -5450,6 +6266,39 @@ index 1e1fcb5d0..52c506be4 100644
  /** 当前思源页的入口路由（带课程、活动深链参数）：会话过期重新登录后回到同一处，而不是课程列表。 */
  val LocalLmsRoute = androidx.compose.runtime.staticCompositionLocalOf { AppRoute.Lms() }
  
+diff --git a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsStudyStatsSection.kt b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsStudyStatsSection.kt
+index 5735b8a5c..ad30cc5c4 100644
+--- a/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsStudyStatsSection.kt
++++ b/feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsStudyStatsSection.kt
+@@ -1,13 +1,12 @@
+ package com.xjtu.toolbox.lms
+ 
+-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+-import com.xjtu.toolbox.ui.components.TextLink
+ import androidx.compose.foundation.layout.*
+ import androidx.compose.runtime.*
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.unit.dp
+ import kotlinx.coroutines.CancellationException
+ import top.yukonga.miuix.kmp.basic.Text
++import top.yukonga.miuix.kmp.basic.TextButton
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
+ 
+ @Composable
+@@ -63,12 +62,7 @@ private fun <T> StatsResult(label: String, load: suspend () -> T, content: @Comp
+         current.isSuccess -> content(current.getOrThrow())
+         else -> {
+             val reason = if (current.exceptionOrNull() is UnknownStudyStats) "格式无法识别" else "加载失败"
+-            TextLink(
+-                text = "$label$reason，点击重试",
+-                onClick = { attempt++ },
+-                modifier = Modifier.fillMaxWidth(),
+-                contentPadding = TextLinkDefaults.TouchPadding,
+-            )
++            TextButton(text = "$label$reason，点击重试", onClick = { attempt++ }, modifier = Modifier.fillMaxWidth())
+         }
+     }
+ }
 diff --git a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NotificationScreen.kt b/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NotificationScreen.kt
 index e3109d818..1c18ab7c1 100644
 --- a/feature/notice/src/commonMain/kotlin/com/xjtu/toolbox/notification/NotificationScreen.kt
@@ -5485,6 +6334,68 @@ index 2bd6f09a9..6c8cb3cb7 100644
                  }
                  else -> {
                      val currentTerm = terms.getOrNull(selectedTermIndex) ?: terms.first()
+diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/CustomCourseDialog.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/CustomCourseDialog.kt
+index 9caecc85d..d5d4facec 100644
+--- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/CustomCourseDialog.kt
++++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/CustomCourseDialog.kt
+@@ -1,7 +1,5 @@
+ package com.xjtu.toolbox.schedule
+ 
+-import com.xjtu.toolbox.ui.components.TextLinkDefaults
+-import com.xjtu.toolbox.ui.components.TextLink
+ import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
+ import com.xjtu.toolbox.util.formatTwoDigits
+ import com.xjtu.toolbox.platform.BackHandler
+@@ -328,30 +326,24 @@ fun CustomCourseDialog(
+                 if (slots.size > 1) {
+                     val selected = activeSlotIndex
+                     SectionHeader("时段 ${selected + 1} / ${slots.size}")
+-                    // 三个平分一行，宽度由 weight 给，左右内边距收窄免得「移除这段」折行
+-                    val slotActionPadding = PaddingValues(
+-                        horizontal = 4.dp,
+-                        vertical = TextLinkDefaults.TouchPadding.calculateTopPadding(),
+-                    )
+                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-                        TextLink("上一段", onClick = { slots = allSlots(); openSlot(selected - 1) },
+-                            enabled = selected > 0, modifier = Modifier.weight(1f), contentPadding = slotActionPadding)
+-                        TextLink("下一段", onClick = { slots = allSlots(); openSlot(selected + 1) },
+-                            enabled = selected < slots.lastIndex, modifier = Modifier.weight(1f), contentPadding = slotActionPadding)
+-                        TextLink("移除这段", onClick = {
++                        TextButton("上一段", onClick = { slots = allSlots(); openSlot(selected - 1) },
++                            enabled = selected > 0, modifier = Modifier.weight(1f))
++                        TextButton("下一段", onClick = { slots = allSlots(); openSlot(selected + 1) },
++                            enabled = selected < slots.lastIndex, modifier = Modifier.weight(1f))
++                        TextButton("移除这段", onClick = {
+                             slots = allSlots().filterIndexed { index, _ -> index != selected }
+                             openSlot(selected.coerceAtMost(slots.lastIndex))
+-                        }, modifier = Modifier.weight(1f), color = MiuixTheme.colorScheme.error, contentPadding = slotActionPadding)
++                        }, modifier = Modifier.weight(1f))
+                     }
+                 }
+-                TextLink(
++                TextButton(
+                     text = "添加时段",
+                     onClick = {
+                         slots = allSlots() + currentSlot().copy(location = "")
+                         openSlot(slots.lastIndex)
+                     },
+                     modifier = Modifier.fillMaxWidth(),
+-                    contentPadding = TextLinkDefaults.TouchPadding,
+                 )
+             }
+             TextField(
+diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleCalendarSync.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleCalendarSync.kt
+index 3dc728e0b..8c900e31b 100644
+--- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleCalendarSync.kt
++++ b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleCalendarSync.kt
+@@ -233,7 +233,6 @@ internal fun ScheduleCalendarSyncDialog(sync: ScheduleCalendarSync) {
+             if (renaming) TextButton(
+                 text = "确认改名", enabled = !sync.busy, onClick = { sync.rename(review, alias) },
+                 modifier = Modifier.fillMaxWidth(),
+-                colors = ButtonDefaults.textButtonColorsPrimary(),
+             ) else if (changes.isNotEmpty()) TextButton(
+                 text = if (sync.busy) "处理中…" else "确认同步",
+                 enabled = !sync.busy,
 diff --git a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt b/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
 index 5ae8e2c1b..90c571209 100644
 --- a/feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt
@@ -8020,6 +8931,81 @@ index 2a162f251..fc4f78c99 100644
 -
 -/** 主题图多宽：最宽 118dp、最高 84dp，紧凑时按七成。 */
 -internal fun artWidth(aspect: Float, compact: Boolean): Dp = minOf(118f, 84f * aspect).let { if (compact) it * 0.7f else it }.dp
+diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TextLink.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TextLink.kt
+index 386f2c4bf..062eb5dc7 100644
+--- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TextLink.kt
++++ b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/TextLink.kt
+@@ -1,7 +1,5 @@
+ package com.xjtu.toolbox.ui.components
+ 
+-import androidx.compose.foundation.layout.PaddingValues
+-import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+@@ -16,11 +14,9 @@ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.semantics.Role
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.unit.dp
+-import androidx.compose.ui.unit.sp
+ import top.yukonga.miuix.kmp.basic.Icon
+ import top.yukonga.miuix.kmp.basic.Text
+ import top.yukonga.miuix.kmp.theme.MiuixTheme
+@@ -33,10 +29,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
+  * 会像一块没设计过的砖。这里只留主色文字，需要时带一个小箭头；点按区域靠内边距撑开，不画底。
+  *
+  * 整页唯一的主操作仍用 `Button` + `buttonColorsPrimary()`。和主按钮并排的次要按钮用
+- * [appTonalTextButtonColors]，不要退回默认灰胶囊。完整约定见 `docs/ui-guidelines.md` 的「按钮」。
+- *
+- * @param contentPadding 点按区域。紧挨标题的用默认的 [TextLinkDefaults.InlinePadding]；自己占一块地方的
+- *   （重试、显示更多、翻页）用 [TextLinkDefaults.TouchPadding]，点按范围不小于 miuix 的 TextButton。
++ * [appTonalTextButtonColors]，不要退回默认灰胶囊。
+  */
+ @Composable
+ fun TextLink(
+@@ -46,16 +39,13 @@ fun TextLink(
+     enabled: Boolean = true,
+     chevron: Boolean = false,
+     color: Color = MiuixTheme.colorScheme.primary,
+-    contentPadding: PaddingValues = TextLinkDefaults.InlinePadding,
+ ) {
+     val tint = if (enabled) color else color.copy(alpha = 0.38f)
+     Row(
+         modifier
+-            .clip(RoundedCornerShape(TextLinkDefaults.CornerRadius))
++            .clip(RoundedCornerShape(10.dp))
+             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+-            .padding(contentPadding),
+-        // 外面给了宽度（撑满一行、平分一行）时文字居中
+-        horizontalArrangement = Arrangement.Center,
++            .padding(horizontal = 10.dp, vertical = 8.dp),
+         verticalAlignment = Alignment.CenterVertically,
+     ) {
+         Text(
+@@ -75,19 +65,3 @@ fun TextLink(
+         }
+     }
+ }
+-
+-object TextLinkDefaults {
+-    val CornerRadius = 10.dp
+-
+-    /** 嵌在标题行里：贴着标题，不把行撑高。 */
+-    val InlinePadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+-
+-    /**
+-     * 单独放的文字按钮。字比 TextButton 小，差的那点由内边距补回来（`TextLinkSizeTest` 量过）。
+-     * 差的是字，所以跟着字号放大。只够补四个字以内的，更长的再加 `fillMaxWidth()`。
+-     */
+-    val TouchPadding: PaddingValues
+-        @Composable get() = with(LocalDensity.current) {
+-            PaddingValues(horizontal = 16.dp + 8.sp.toDp(), vertical = 13.dp + 3.sp.toDp())
+-        }
+-}
 diff --git a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/WallpaperCover.kt b/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/WallpaperCover.kt
 index cc25abcba..d6f754b91 100644
 --- a/shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/WallpaperCover.kt
@@ -10809,6 +11795,76 @@ index 3728d70fc..000000000
 -        } finally {
 -            scene.close()
 -        }
+-    }
+-}
+diff --git a/shared/designsystem/src/jvmTest/kotlin/com/xjtu/toolbox/ui/components/TextLinkSizeTest.kt b/shared/designsystem/src/jvmTest/kotlin/com/xjtu/toolbox/ui/components/TextLinkSizeTest.kt
+deleted file mode 100644
+index 71753d2ca..000000000
+--- a/shared/designsystem/src/jvmTest/kotlin/com/xjtu/toolbox/ui/components/TextLinkSizeTest.kt
++++ /dev/null
+@@ -1,64 +0,0 @@
+-package com.xjtu.toolbox.ui.components
+-
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.PaddingValues
+-import androidx.compose.runtime.Composable
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.ImageComposeScene
+-import androidx.compose.ui.layout.onSizeChanged
+-import androidx.compose.ui.platform.LocalDensity
+-import androidx.compose.ui.unit.Density
+-import androidx.compose.ui.unit.IntSize
+-import androidx.compose.ui.unit.dp
+-import androidx.compose.ui.unit.sp
+-import top.yukonga.miuix.kmp.basic.TextButton
+-import top.yukonga.miuix.kmp.theme.MiuixTheme
+-import kotlin.test.Test
+-import kotlin.test.assertTrue
+-
+-/** 灰胶囊换成 [TextLink] 只是不画底，点按范围不能比 miuix 的 TextButton 小。 */
+-class TextLinkSizeTest {
+-    /** 单独放、宽度随文字走的都在四个字以内；更长的撑满一行，不用量。 */
+-    private val labels = listOf("重试", "取消", "设置", "上一页", "显示更多", "恢复原文", "账号管理")
+-
+-    private val fontScales = listOf(0.85f, 1f, 1.3f, 1.5f, 2f)
+-
+-    @Test
+-    fun touchPaddingIsNotSmallerThanTextButton() {
+-        for (fontScale in fontScales) for (label in labels) {
+-            val (old, new) = measure(label, fontScale) { TextLinkDefaults.TouchPadding }
+-            assertTrue(new.width >= old.width && new.height >= old.height, "「$label」字号 $fontScale 倍：原来 $old，现在 $new")
+-        }
+-    }
+-
+-    /** 教材画笔栏的高度由栏撑满，只看宽度。 */
+-    @Test
+-    fun annotationBarPaddingKeepsWidth() {
+-        for (fontScale in fontScales) for (label in listOf("笔宽", "撤销", "重做")) {
+-            val (old, new) = measure(label, fontScale) {
+-                with(LocalDensity.current) { PaddingValues(horizontal = 16.5.dp + 3.sp.toDp()) }
+-            }
+-            assertTrue(new.width >= old.width, "「$label」字号 $fontScale 倍：原来 $old，现在 $new")
+-        }
+-    }
+-
+-    private fun measure(label: String, fontScale: Float, padding: @Composable () -> PaddingValues): Pair<IntSize, IntSize> {
+-        var old = IntSize.Zero
+-        var new = IntSize.Zero
+-        val scene = ImageComposeScene(width = 1200, height = 600, density = Density(2f, fontScale)) {
+-            MiuixTheme {
+-                Column {
+-                    TextButton(text = label, onClick = {}, modifier = Modifier.onSizeChanged { old = it })
+-                    TextLink(text = label, onClick = {}, modifier = Modifier.onSizeChanged { new = it }, contentPadding = padding())
+-                }
+-            }
+-        }
+-        try {
+-            scene.render().close()
+-        } finally {
+-            scene.close()
+-        }
+-        assertTrue(old != IntSize.Zero && new != IntSize.Zero, "没量到尺寸")
+-        return old to new
 -    }
 -}
 diff --git a/shared/designsystem/src/jvmTest/kotlin/com/xjtu/toolbox/ui/skin/CatThemeTest.kt b/shared/designsystem/src/jvmTest/kotlin/com/xjtu/toolbox/ui/skin/CatThemeTest.kt
