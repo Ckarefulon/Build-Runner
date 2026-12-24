@@ -682,7 +682,7 @@ index e1692c71b..d94b8ce90 100644
          val page = repo.list(CommunityRepo.OWNER, CommunityRepo.NAME, null)
              .getOrElse { return "error: 连不上社区：${it.message.orEmpty()}" }
 diff --git a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
-index 0fc1e4efd..2e55040cd 100644
+index 0fc1e4efd..72d2aef35 100644
 --- a/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 +++ b/app/src/main/java/com/xjtu/toolbox/browser/BrowserScreen.kt
 @@ -20,6 +20,7 @@ import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
@@ -749,7 +749,7 @@ index 0fc1e4efd..2e55040cd 100644
                                      option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
                                          openInSystemBrowser(browserActionUrl(currentUrl))
                                      }
-@@ -1143,8 +1155,54 @@ fun BrowserScreen(
+@@ -1143,8 +1155,55 @@ fun BrowserScreen(
              onDismissRequest = { confirmLeave = null }) {
              Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                  top.yukonga.miuix.kmp.basic.TextButton("留在页面", { confirmLeave = null }, modifier = Modifier.fillMaxWidth())
@@ -758,55 +758,56 @@ index 0fc1e4efd..2e55040cd 100644
 +                top.yukonga.miuix.kmp.basic.TextButton("仍要离开", { val leave = confirmLeave; confirmLeave = null; leave?.invoke() }, modifier = Modifier.fillMaxWidth())
 +            }
 +        }
-+    }
-+    // 有多个外部浏览器可选时由应用内挑（#1123）：系统选择器在域名被本应用接管后查不到浏览器，见 ExternalBrowser.kt。
-+    // 放在 Scaffold 外面：点任意一行只做「收起选择单 + 显式拉起那个浏览器」，不依赖 MIUIX 浮层的内容作用域。
-+    val picker = externalBrowserPicker
-+    if (picker != null) {
-+        OverlayBottomSheet(
-+            show = true,
-+            title = "选择浏览器",
-+            onDismissRequest = { externalBrowserPicker = null },
-+        ) {
-+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
-+                picker.options.forEach { option ->
-+                    Row(
-+                        Modifier
-+                            .fillMaxWidth()
-+                            .clickable {
-+                                externalBrowserPicker = null
-+                                if (!runCatching { launchExternalBrowser(context, picker.url, option.component) }.getOrDefault(false)) {
-+                                    com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
++        // 有多个外部浏览器可选时由应用内挑（#1123）：系统选择器在域名被本应用接管后查不到浏览器，见 ExternalBrowser.kt。
++        // 必须写在 Scaffold 的内容作用域里：MIUIX 的 Overlay* 靠组合里最近的 Scaffold 宿主渲染，写在它外面
++        // （根层）拿不到宿主，弹层静默不出现——点了「在外部浏览器打开」什么都不发生。
++        val picker = externalBrowserPicker
++        if (picker != null) {
++            OverlayBottomSheet(
++                show = true,
++                title = "选择浏览器",
++                onDismissRequest = { externalBrowserPicker = null },
++            ) {
++                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
++                    picker.options.forEach { option ->
++                        Row(
++                            Modifier
++                                .fillMaxWidth()
++                                .clickable {
++                                    externalBrowserPicker = null
++                                    if (!runCatching { launchExternalBrowser(context, picker.url, option.component) }.getOrDefault(false)) {
++                                        com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
++                                    }
 +                                }
++                                .padding(horizontal = 20.dp, vertical = 12.dp),
++                            verticalAlignment = Alignment.CenterVertically,
++                        ) {
++                            val icon = option.icon
++                            if (icon != null) {
++                                Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(32.dp))
++                            } else {
++                                Icon(
++                                    Icons.AutoMirrored.Filled.OpenInNew,
++                                    contentDescription = null,
++                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
++                                    modifier = Modifier.size(32.dp),
++                                )
 +                            }
-+                            .padding(horizontal = 20.dp, vertical = 12.dp),
-+                        verticalAlignment = Alignment.CenterVertically,
-+                    ) {
-+                        val icon = option.icon
-+                        if (icon != null) {
-+                            Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(32.dp))
-+                        } else {
-+                            Icon(
-+                                Icons.AutoMirrored.Filled.OpenInNew,
-+                                contentDescription = null,
-+                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-+                                modifier = Modifier.size(32.dp),
++                            Spacer(Modifier.width(14.dp))
++                            Text(
++                                option.label,
++                                style = MiuixTheme.textStyles.body1,
++                                color = MiuixTheme.colorScheme.onSurface,
++                                maxLines = 1,
++                                overflow = TextOverflow.Ellipsis,
 +                            )
 +                        }
-+                        Spacer(Modifier.width(14.dp))
-+                        Text(
-+                            option.label,
-+                            style = MiuixTheme.textStyles.body1,
-+                            color = MiuixTheme.colorScheme.onSurface,
-+                            maxLines = 1,
-+                            overflow = TextOverflow.Ellipsis,
-+                        )
 +                    }
 +                }
              }
          }
      }
-@@ -1182,61 +1240,6 @@ internal fun isStaleMainFrameFailure(failing: String, current: String, started:
+@@ -1182,61 +1241,6 @@ internal fun isStaleMainFrameFailure(failing: String, current: String, started:
      return c.isNotEmpty() && c != "about:blank" && f != c
  }
  
